@@ -9,7 +9,7 @@
 
 <p align="center">
   <a href="https://jvideo.imfourj.cn/"><b>官网</b></a> ·
-  <a href="https://download.imfourj.cn/jvideo/releases/v0.2.2/jvideo-setup-0.2.2-amd64.exe"><b>下载 Windows 版</b></a> ·
+  <a href="https://download.imfourj.cn/jvideo/releases/v0.3.0/jvideo-setup-0.3.0-amd64.exe"><b>下载 Windows 版</b></a> ·
   <a href="CHANGELOG.md">更新说明</a> ·
   <a href="https://github.com/deepfry666/jvideo/issues">反馈问题</a>
 </p>
@@ -59,7 +59,7 @@
 
 | 渠道 | 链接 |
 | --- | --- |
-| **国内直连镜像**（不用代理） | [jvideo-setup-0.2.2-amd64.exe](https://download.imfourj.cn/jvideo/releases/v0.2.2/jvideo-setup-0.2.2-amd64.exe) · [SHA256SUMS.txt](https://download.imfourj.cn/jvideo/releases/v0.2.2/SHA256SUMS.txt) · [latest.json](https://download.imfourj.cn/jvideo/latest.json) |
+| **国内直连镜像**（不用代理） | [jvideo-setup-0.3.0-amd64.exe](https://download.imfourj.cn/jvideo/releases/v0.3.0/jvideo-setup-0.3.0-amd64.exe) · [SHA256SUMS.txt](https://download.imfourj.cn/jvideo/releases/v0.3.0/SHA256SUMS.txt) · [latest.json](https://download.imfourj.cn/jvideo/latest.json) |
 | GitHub Release | [最新正式版](https://github.com/deepfry666/jvideo/releases/latest) |
 
 - **Windows SmartScreen 提示**：安装包暂无商业代码签名，若提示「Windows 已保护你的电脑」，点击「更多信息 → 仍要运行」即可。
@@ -67,7 +67,7 @@
 - **SHA-256 校验**（PowerShell）：
 
 ```powershell
-Get-FileHash .\jvideo-setup-0.2.2-amd64.exe -Algorithm SHA256
+Get-FileHash .\jvideo-setup-0.3.0-amd64.exe -Algorithm SHA256
 ```
 
 ## 内置模式
@@ -83,11 +83,12 @@ Get-FileHash .\jvideo-setup-0.2.2-amd64.exe -Algorithm SHA256
 
 ## 主要特性
 
+- **按需安装与运行组件补齐**：安装器支持按需勾选要启用的平台，未启用模块启动时跳过初始化，并自动检测补齐缺失的 WebView2 与 HEVC 组件。
 - **跨平台搜索与统一历史**：一次搜索同时检索各平台结果并分组展示，观看历史统一记录。
 - **原生界面与系统硬解**：使用 Go + MyGo 原生绘制，直接调用 Windows Media Foundation 硬件解码，无需 Electron 或 FFmpeg。
 - **独立配置与启动记忆**：自动记住上次退出/切换时的模式（首次启动默认进入抖音），配置文件与缓存位于 `%APPDATA%\Jvideo`。
 - **全局老板键与托盘驻留**：可在「设置 → 播放 / 快捷键」中按需自定义全局老板键，按下立即暂停播放并隐藏到系统托盘，再按恢复窗口；支持自定义关窗行为。
-- **应用内更新**：在「设置 → 更新」检查新版本，校验安装包后可在应用内直接升级。
+- **应用内更新**：在「设置 → 更新」检查新版本与历史更新说明，校验安装包后可在应用内直接升级。
 
 ## 开发与构建
 

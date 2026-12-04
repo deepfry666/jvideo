@@ -398,13 +398,24 @@ func TestParseChangelogAndMarkdownNotes(t *testing.T) {
 	if err != nil {
 		t.Fatalf("read repo CHANGELOG.md: %v", err)
 	}
+	cfgRaw, err := os.ReadFile(filepath.Join("..", "..", "mygo.json"))
+	if err != nil {
+		t.Fatalf("read repo mygo.json: %v", err)
+	}
+	var cfg struct {
+		Version string `json:"version"`
+	}
+	if err := json.Unmarshal(cfgRaw, &cfg); err != nil {
+		t.Fatalf("parse repo mygo.json: %v", err)
+	}
 	releases := parseChangelog(string(raw))
 	if len(releases) < 4 {
 		t.Fatalf("expected at least 4 Jvideo releases, got %d", len(releases))
 	}
-	if releases[0].Version != "0.2.2" {
-		t.Fatalf("expected newest release 0.2.2, got %q", releases[0].Version)
+	if releases[0].Version != cfg.Version {
+		t.Fatalf("expected newest release %s (from mygo.json), got %q", cfg.Version, releases[0].Version)
 	}
+	byVersion := make(map[string]changelogRelease, len(releases))
 	for _, rel := range releases {
 		if rel.Version == "0.2.67" || rel.Version == "0.2.66" {
 			t.Fatalf("upstream MyDouyin version %s leaked into Jvideo changelog", rel.Version)
@@ -419,12 +430,16 @@ func TestParseChangelogAndMarkdownNotes(t *testing.T) {
 				}
 			}
 		}
+		byVersion[rel.Version] = rel
 	}
-	if releases[0].Items[0].Lead != "抖音下载体验" {
-		t.Fatalf("expected first lead 抖音下载体验, got %+v", releases[0].Items[0])
+	if releases[0].Items[0].Lead == "" {
+		t.Fatalf("expected newest release %s first item to have a bold lead, got %+v", cfg.Version, releases[0].Items[0])
 	}
-	if releases[1].Version != "0.2.1" || releases[1].Items[0].Lead != "更新与安装" {
-		t.Fatalf("expected 0.2.1 period-separated lead 更新与安装, got %+v", releases[1])
+	if r022, ok := byVersion["0.2.2"]; !ok || len(r022.Items) == 0 || r022.Items[0].Lead != "抖音下载体验" {
+		t.Fatalf("expected 0.2.2 first lead 抖音下载体验, got %+v", r022)
+	}
+	if r021, ok := byVersion["0.2.1"]; !ok || len(r021.Items) == 0 || r021.Items[0].Lead != "更新与安装" {
+		t.Fatalf("expected 0.2.1 period-separated lead 更新与安装, got %+v", r021)
 	}
 }
 
