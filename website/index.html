@@ -4,12 +4,12 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Jvideo：四个平台，一个窗口</title>
-<meta name="description" content="Jvideo 把抖音、红果短剧、哔哩哔哩和网易云音乐装进一个 Windows 原生桌面客户端。免费开源，系统硬件解码。">
+<meta name="description" content="Jvideo 把抖音、红果短剧、哔哩哔哩和网易云音乐装进一个 Windows / macOS 原生桌面客户端。免费开源，系统硬件解码。">
 <meta name="theme-color" content="#f5f3ef">
 <link rel="canonical" href="https://jvideo.imfourj.cn/">
 <meta property="og:type" content="website">
 <meta property="og:title" content="Jvideo：四个平台，一个窗口">
-<meta property="og:description" content="抖音、红果短剧、哔哩哔哩、网易云音乐，一个 Windows 原生客户端。">
+<meta property="og:description" content="抖音、红果短剧、哔哩哔哩、网易云音乐，一个 Windows / macOS 原生客户端。">
 <meta property="og:url" content="https://jvideo.imfourj.cn/">
 <meta property="og:image" content="https://jvideo.imfourj.cn/assets/og.png">
 <meta name="twitter:card" content="summary_large_image">
@@ -58,11 +58,11 @@
     <div class="wrap">
       <div class="pitch">
         <h1 data-lines>四个平台，<br>一个窗口。</h1>
-        <p class="lead">一个 Windows 原生客户端，装下你每天在看、在听的四个平台。没有 Electron，也不用安卓模拟器。</p>
+        <p class="lead">一个 Windows / macOS 原生客户端，装下你每天在看、在听的四个平台。没有 Electron，也不用安卓模拟器。</p>
         <ul class="four" aria-label="支持的平台"><li><img src="assets/icon-douyin.svg" width="30" height="30" alt="">抖音</li><li><img src="assets/icon-hongguo.svg" width="30" height="30" alt="">红果短剧</li><li><img src="assets/icon-bilibili.svg" width="30" height="30" alt="">哔哩哔哩</li><li><img src="assets/icon-netease.svg" width="30" height="30" alt="">网易云音乐</li></ul>
         <div class="cta">
-          <a class="btn" data-dl href="https://download.imfourj.cn/jvideo/releases/v0.2.2/jvideo-setup-0.2.2-amd64.exe"><svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path class="drop" d="M12 4v11m0 0 4.5-4.5M12 15l-4.5-4.5"/><path d="M5 20h14"/></g></svg>下载 Windows 版</a>
-          <p class="meta"><span data-ver>0.2.2</span>，<span data-size>25 MB</span> · <a class="meta-link" href="#changelog">更新内容</a><br>Windows 10 / 11 x64，免费开源</p>
+          <a class="btn" data-dl="hero" href="https://download.imfourj.cn/jvideo/releases/v0.2.2/jvideo-setup-0.2.2-amd64.exe"><svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path class="drop" d="M12 4v11m0 0 4.5-4.5M12 15l-4.5-4.5"/><path d="M5 20h14"/></g></svg><span data-hero-dl-label>下载 Windows 版</span></a>
+          <p class="meta"><span data-ver>0.2.2</span>，<span data-hero-size data-size>25 MB</span> · <a class="meta-link" href="#changelog">更新内容</a><br><span data-hero-platform>Windows 10 / 11 x64</span> · <a class="meta-link" href="#download">macOS / 全部平台</a></p>
         </div>
       </div>
       <div class="mark"><svg aria-hidden="true" class="ink" viewBox="0 0 808 702" width="808" height="702"><g class="written"><use class="full" href="#stroke" fill="url(#silk)"/><g clip-path="url(#shape)"><path class="pen" pathLength="1" d="M0 455C90 500 190 530 245 505C300 480 262 330 290 220C310 130 340 100 410 100C520 105 690 230 694 330C690 420 560 440 490 490C430 535 385 600 385 720C430 640 540 490 660 490C720 490 760 540 820 580" stroke="url(#silk)"/><circle class="glint" r="250" fill="url(#light)"/></g></g><g class="layer"><g transform="translate(-171.9 -225.4) scale(1.116)"><path class="play" d="M488 450C488 437 502 429 513 436L601 488C612 495 612 511 601 518L513 570C502 577 488 569 488 556Z" fill="url(#red)"/></g></g></svg><a class="next" href="#story" aria-label="看看四个平台"></a></div>
@@ -125,7 +125,7 @@
       <dl>
         <div><dt data-size>25 MB</dt><dd>整个安装包的大小，四个平台都在里面。</dd></div>
         <div><dt>Go + MyGo</dt><dd>界面由原生代码绘制，不是套了壳的网页。没有 Electron，没有安卓模拟器。</dd></div>
-        <div><dt>系统硬解</dt><dd>不附带 FFmpeg。缺少 HEVC 解码器时，应用内可以一键安装微软的扩展。</dd></div>
+        <div><dt>系统硬解</dt><dd>不附带 FFmpeg。Windows 调用 Media Foundation（缺 HEVC 时应用内一键补齐），macOS 调用 AVFoundation。</dd></div>
       </dl>
     </div>
     <div class="pipe">
@@ -133,7 +133,7 @@
       <ol>
         <li><b>平台视频流</b><span>按你的网络和屏幕挑清晰度</span></li>
         <li><b>本机内存代理</b><span>只在内存里把音视频接成一路</span></li>
-        <li><b>Media Foundation</b><span>交给 Windows 自己硬件解码</span></li>
+        <li><b>系统硬件解码</b><span>Media Foundation / AVFoundation 硬件解码</span></li>
         <li><b>你的屏幕</b><span>原生窗口直接显示</span></li>
       </ol>
     </div>
@@ -201,7 +201,7 @@
 
   <section class="faq wrap" id="faq">
     <h2 data-lines>常见问题</h2>
-    <div class="qa"><details name="faq" data-r><summary>不登录能用吗？<svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d="M5 12h14M12 5v14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></summary><p>能。四个平台都可以先浏览，红果不登录就能看免费短剧和漫剧。点赞、收藏、评论、关注列表这些和账号有关的功能，需要登录对应平台；抖音的搜索也要登录。</p></details><details name="faq" data-r><summary>收费吗？<svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d="M5 12h14M12 5v14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></summary><p>Jvideo 免费，以 Apache-2.0 许可开源。平台自己的会员内容，仍按各平台的规则。</p></details><details name="faq" data-r><summary>安装时提示「Windows 已保护你的电脑」？<svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d="M5 12h14M12 5v14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></summary><p>安装包暂时没有商业代码签名。点「更多信息」，再点「仍要运行」。下载后可以用下面的 SHA-256 校验文件。</p></details><details name="faq" data-r><summary>怎么从 0.2.0 升级？<svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d="M5 12h14M12 5v14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></summary><p>退出 Jvideo，运行新版安装器，保留原来的安装目录即可。0.2.1 之后可以在应用内升级。</p></details><details name="faq" data-r><summary>有 Mac 版吗？<svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d="M5 12h14M12 5v14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></summary><p>目前只发布 Windows 10 / 11 x64 安装包。</p></details></div>
+    <div class="qa"><details name="faq" data-r><summary>不登录能用吗？<svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d="M5 12h14M12 5v14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></summary><p>能。四个平台都可以先浏览，红果不登录就能看免费短剧和漫剧。点赞、收藏、评论、关注列表这些和账号有关的功能，需要登录对应平台；抖音的搜索也要登录。</p></details><details name="faq" data-r><summary>收费吗？<svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d="M5 12h14M12 5v14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></summary><p>Jvideo 免费，以 Apache-2.0 许可开源。平台自己的会员内容，仍按各平台的规则。</p></details><details name="faq" data-r><summary>安装时提示「Windows 已保护你的电脑」？<svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d="M5 12h14M12 5v14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></summary><p>安装包暂时没有商业代码签名。点「更多信息」，再点「仍要运行」。下载后可以用下面的 SHA-256 校验文件。</p></details><details name="faq" data-r><summary>怎么从 0.2.0 升级？<svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d="M5 12h14M12 5v14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></summary><p>退出 Jvideo，运行新版安装器，保留原来的安装目录即可。0.2.1 之后可以在应用内升级。</p></details><details name="faq" data-r><summary>有 Mac 版吗？<svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d="M5 12h14M12 5v14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></summary><p>有。提供 macOS（Apple Silicon M 系列与 Intel）原生 <code>.dmg</code> 安装镜像。安装包暂为 ad-hoc 签名，拖入「应用程序」后若遇系统提示「无法验证开发者」或「已损坏」，在终端执行 <code>xattr -dr com.apple.quarantine /Applications/Jvideo.app</code> 或在「系统设置 → 隐私与安全性」点击「仍要打开」即可。</p></details></div>
   </section>
 
   <section class="final" id="download" data-dark>
@@ -209,13 +209,19 @@
       <svg class="end-mark" viewBox="0 0 808 702" aria-hidden="true"><g clip-path="url(#shape)"><path class="pen" pathLength="1" d="M0 455C90 500 190 530 245 505C300 480 262 330 290 220C310 130 340 100 410 100C520 105 690 230 694 330C690 420 560 440 490 490C430 535 385 600 385 720C430 640 540 490 660 490C720 490 760 540 820 580" stroke="url(#porcelain)"/></g><g transform="translate(-171.9 -225.4) scale(1.116)"><path class="play" d="M488 450C488 437 502 429 513 436L601 488C612 495 612 511 601 518L513 570C502 577 488 569 488 556Z" fill="url(#red)"/></g></svg>
       <div class="get">
         <h2 data-lines>开一个窗口吧。</h2>
-        <p class="lead" data-r>Jvideo <span data-ver>0.2.2</span>，适用于 Windows 10 / 11 x64。</p>
+        <p class="lead" data-r>Jvideo <span data-ver>0.2.2</span>，<span data-final-desc>适用于 Windows 10 / 11 x64</span>。</p>
+        <div class="dl-tabs" role="tablist" aria-label="选择系统平台">
+          <button type="button" role="tab" aria-selected="true" class="on" data-os-btn="win" data-url="https://download.imfourj.cn/jvideo/releases/v0.2.2/jvideo-setup-0.2.2-amd64.exe" data-size="25 MB" data-sha="7a9a2f148cae377386337c41d10e1a2b8097755aa0f265ad476cc99451e51d0e" data-hero-label="下载 Windows 版" data-final-label="国内直连下载 Windows 版" data-desc="适用于 Windows 10 / 11 x64" data-short-desc="Windows 10 / 11 x64">Windows x64</button>
+          <button type="button" role="tab" aria-selected="false" data-os-btn="mac-arm64" data-url="https://download.imfourj.cn/jvideo/releases/v0.3.1/jvideo-0.3.1-arm64.dmg" data-size="" data-sha="" data-hero-label="下载 macOS 版" data-final-label="国内直连下载 macOS (Apple Silicon)" data-desc="适用于 macOS Apple Silicon (M 系列)" data-short-desc="macOS Apple Silicon">macOS (Apple Silicon)</button>
+          <button type="button" role="tab" aria-selected="false" data-os-btn="mac-amd64" data-url="https://download.imfourj.cn/jvideo/releases/v0.3.1/jvideo-0.3.1-amd64.dmg" data-size="" data-sha="" data-hero-label="下载 macOS Intel 版" data-final-label="国内直连下载 macOS (Intel)" data-desc="适用于 macOS Intel (x64)" data-short-desc="macOS Intel">macOS (Intel)</button>
+        </div>
         <div class="ways">
-          <a class="btn" data-dl href="https://download.imfourj.cn/jvideo/releases/v0.2.2/jvideo-setup-0.2.2-amd64.exe"><svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path class="drop" d="M12 4v11m0 0 4.5-4.5M12 15l-4.5-4.5"/><path d="M5 20h14"/></g></svg>国内直连下载</a>
+          <a class="btn" data-dl="final" href="https://download.imfourj.cn/jvideo/releases/v0.2.2/jvideo-setup-0.2.2-amd64.exe"><svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path class="drop" d="M12 4v11m0 0 4.5-4.5M12 15l-4.5-4.5"/><path d="M5 20h14"/></g></svg><span data-final-dl-label>国内直连下载 Windows 版</span></a>
           <a class="btn line" href="https://github.com/deepfry666/jvideo/releases/latest">从 GitHub 下载</a>
         </div>
         <p class="meta">两个渠道的安装包完全一致，国内直连不用代理。<a class="meta-link" href="#changelog">查看更新记录</a></p>
-        <p class="sha"><span>SHA-256</span><code data-sha>7a9a2f148cae377386337c41d10e1a2b8097755aa0f265ad476cc99451e51d0e</code><button type="button" class="copy">复制</button></p>
+        <p class="dl-tip" data-mac-tip hidden>macOS 首次打开若提示拦截，可在终端运行 <code>xattr -dr com.apple.quarantine /Applications/Jvideo.app</code>。</p>
+        <p class="sha" data-sha-row><span>SHA-256</span><code data-sha>7a9a2f148cae377386337c41d10e1a2b8097755aa0f265ad476cc99451e51d0e</code><button type="button" class="copy">复制</button></p>
       </div>
     </div>
     <footer class="wrap">

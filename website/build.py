@@ -255,22 +255,59 @@ def fetch(url):
         return r.read().decode("utf-8")
 
 
+def parse_sums(sums_text: str) -> dict[str, str]:
+    out = {}
+    for line in sums_text.splitlines():
+        parts = line.strip().split()
+        if len(parts) >= 2 and re.fullmatch(r"[0-9a-f]{64}", parts[0].lower()):
+            out[parts[-1].lstrip("*")] = parts[0].lower()
+    return out
+
+
+def set_btn_attrs(html: str, os_key: str, url: str, size: str, sha: str) -> str:
+    pattern = re.compile(rf'(<button\b[^>]*data-os-btn="{re.escape(os_key)}"[^>]*>)')
+
+    def repl(match):
+        tag = match.group(1)
+        for attr, val in (("data-url", url), ("data-size", size), ("data-sha", sha)):
+            tag = re.sub(rf'{attr}="[^"]*"', f'{attr}="{html_lib.escape(val, quote=True)}"', tag)
+        return tag
+
+    return pattern.sub(repl, html, count=1)
+
+
 def stamp(html, latest, sums):
     version = latest["tag_name"].removeprefix("v")
     if not re.fullmatch(r"\d+\.\d+\.\d+", version):
         raise ValueError(f"unexpected version {version!r}")
-    name = f"jvideo-setup-{version}-amd64.exe"
-    asset = next(a for a in latest["assets"] if a["name"] == name)
-    sha = next(l.split()[0] for l in sums.splitlines() if l.split()[1:] == [name])
+    by_name = {a["name"]: a for a in latest.get("assets", []) if a.get("name")}
+    sha_map = parse_sums(sums)
+
+    win_name = f"jvideo-setup-{version}-amd64.exe"
+    asset = by_name[win_name]
+    sha = sha_map.get(win_name, "")
     if not re.fullmatch(r"[0-9a-f]{64}", sha):
         raise ValueError("unexpected SHA-256")
     old = re.search(r'data-version="([^"]+)"', html)[1]
+    win_url = f"{MIRROR}/releases/v{version}/{win_name}"
+    win_size = f"{round(asset['size'] / 1e6)} MB"
+
     html = html.replace(f"/v{old}/jvideo-setup-{old}-", f"/v{version}/jvideo-setup-{version}-")
     html = html.replace(f'data-version="{old}"', f'data-version="{version}"')
     html = html.replace(f"<span data-ver>{old}<", f"<span data-ver>{version}<")
-    size = f"{round(asset['size'] / 1e6)} MB"
-    html = re.sub(r"(data-size>)[^<]+", rf"\g<1>{size}", html)
+    html = re.sub(r"(data-size>)[^<]+", rf"\g<1>{win_size}", html)
     html = re.sub(r"(data-sha>)[^<]+", rf"\g<1>{sha}", html)
+    html = set_btn_attrs(html, "win", win_url, win_size, sha)
+
+    for os_key, arch in (("mac-arm64", "arm64"), ("mac-amd64", "amd64")):
+        dmg_name = f"jvideo-{version}-{arch}.dmg"
+        dmg_asset = by_name.get(dmg_name)
+        dmg_sha = sha_map.get(dmg_name, "")
+        if dmg_asset and re.fullmatch(r"[0-9a-f]{64}", dmg_sha):
+            dmg_url = f"{MIRROR}/releases/v{version}/{dmg_name}"
+            dmg_size = f"{round(dmg_asset['size'] / 1e6)} MB"
+            html = set_btn_attrs(html, os_key, dmg_url, dmg_size, dmg_sha)
+
     return html, version
 
 

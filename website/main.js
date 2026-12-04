@@ -31,7 +31,7 @@ if (motion) {
 }
 
 /* ---------- 平台切换 ---------- */
-const tabs = $$('[role="tab"]');
+const tabs = $$('.tabs [role="tab"]');
 const bar = $(".tabs");
 const chaps = $(".chaps");
 const story = $(".story");
@@ -455,6 +455,62 @@ function syncLatestChangelog(version, body) {
   tick();
 }
 
+const osBtns = $$("[data-os-btn]");
+const detectDefaultOS = () => {
+  const plat = (navigator.userAgentData?.platform || navigator.platform || navigator.userAgent || "").toLowerCase();
+  if (plat.includes("mac")) {
+    const macBtn = osBtns.find((b) => b.dataset.osBtn === "mac-arm64" && b.dataset.sha);
+    if (macBtn) return "mac-arm64";
+  }
+  return "win";
+};
+let activeOS = detectDefaultOS();
+
+function applyOS(osKey, syncHero = false) {
+  const btn = osBtns.find((b) => b.dataset.osBtn === osKey) || osBtns[0];
+  if (!btn) return;
+  activeOS = btn.dataset.osBtn;
+  osBtns.forEach((b) => {
+    const on = b === btn;
+    b.classList.toggle("on", on);
+    b.setAttribute("aria-selected", String(on));
+  });
+  const finalLink = $('[data-dl="final"]');
+  const finalLabel = $("[data-final-dl-label]");
+  const finalDesc = $("[data-final-desc]");
+  const shaRow = $("[data-sha-row]");
+  const shaEl = $("[data-sha]");
+  const macTip = $("[data-mac-tip]");
+  if (finalLink && btn.dataset.url) finalLink.href = btn.dataset.url;
+  if (finalLabel && btn.dataset.finalLabel) finalLabel.textContent = btn.dataset.finalLabel;
+  if (finalDesc && btn.dataset.desc) finalDesc.textContent = btn.dataset.desc;
+  if (shaRow && shaEl) {
+    if (btn.dataset.sha) {
+      shaEl.textContent = btn.dataset.sha;
+      shaRow.hidden = false;
+    } else {
+      shaRow.hidden = true;
+    }
+  }
+  if (macTip) macTip.hidden = !activeOS.startsWith("mac-");
+
+  if (syncHero) {
+    const heroLink = $('[data-dl="hero"]');
+    const heroLabel = $("[data-hero-dl-label]");
+    const heroSize = $("[data-hero-size]");
+    const heroPlat = $("[data-hero-platform]");
+    if (heroLink && btn.dataset.url) heroLink.href = btn.dataset.url;
+    if (heroLabel && btn.dataset.heroLabel) heroLabel.textContent = btn.dataset.heroLabel;
+    if (heroSize && btn.dataset.size) heroSize.textContent = btn.dataset.size;
+    if (heroPlat && btn.dataset.shortDesc) heroPlat.textContent = btn.dataset.shortDesc;
+  }
+}
+
+osBtns.forEach((b) => {
+  b.addEventListener("click", () => applyOS(b.dataset.osBtn, false));
+});
+applyOS(activeOS, true);
+
 (async () => {
   const get = async (url) => {
     const r = await fetch(url);
@@ -464,18 +520,44 @@ function syncLatestChangelog(version, body) {
   try {
     const latest = await (await get("latest.json")).json();
     const version = latest.tag_name.replace(/^v/, "");
-    if (!/^\d+\.\d+\.\d+$/.test(version) || version === root.dataset.version) return;
-    const name = `jvideo-setup-${version}-amd64.exe`;
-    const asset = latest.assets.find((a) => a.name === name);
+    if (!/^\d+\.\d+\.\d+$/.test(version)) return;
     const sums = await (await get(`releases/v${version}/SHA256SUMS.txt`)).text();
-    const sha = sums.split("\n").map((l) => l.trim().split(/\s+/)).find((l) => l[1] === name)[0];
-    if (!/^[0-9a-f]{64}$/.test(sha)) return;
+    const shaMap = new Map();
+    for (const line of sums.split("\n")) {
+      const parts = line.trim().split(/\s+/);
+      if (parts.length >= 2 && /^[0-9a-f]{64}$/i.test(parts[0])) {
+        shaMap.set(parts[parts.length - 1].replace(/^\*/, ""), parts[0].toLowerCase());
+      }
+    }
+    const assetsByName = new Map((latest.assets || []).map((a) => [a.name, a]));
+    const winName = `jvideo-setup-${version}-amd64.exe`;
+    const winAsset = assetsByName.get(winName);
+    const winSha = shaMap.get(winName);
+    if (!winAsset || !winSha) return;
+
+    const map = [
+      ["win", winName],
+      ["mac-arm64", `jvideo-${version}-arm64.dmg`],
+      ["mac-amd64", `jvideo-${version}-amd64.dmg`],
+    ];
+    for (const [key, fname] of map) {
+      const asset = assetsByName.get(fname);
+      const sha = shaMap.get(fname);
+      const btn = osBtns.find((b) => b.dataset.osBtn === key);
+      if (btn && asset && sha) {
+        btn.dataset.url = `https://download.imfourj.cn/jvideo/releases/v${version}/${fname}`;
+        btn.dataset.size = `${Math.round(asset.size / 1e6)} MB`;
+        btn.dataset.sha = sha;
+      }
+    }
+
     const fill = (sel, text) => $$(sel).forEach((el) => { el.textContent = text; });
-    $$("[data-dl]").forEach((a) => { a.href = `https://download.imfourj.cn/jvideo/releases/v${version}/${name}`; });
     fill("[data-ver]", version);
-    fill("[data-size]", `${Math.round(asset.size / 1e6)} MB`);
-    fill("[data-sha]", sha);
-    syncLatestChangelog(version, latest.body);
-    root.dataset.version = version;
+    fill("[data-size]", `${Math.round(winAsset.size / 1e6)} MB`);
+    if (version !== root.dataset.version) {
+      syncLatestChangelog(version, latest.body);
+      root.dataset.version = version;
+    }
+    applyOS(detectDefaultOS(), true);
   } catch { /* 保留现有版本 */ }
 })();

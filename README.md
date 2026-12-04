@@ -9,7 +9,8 @@
 
 <p align="center">
   <a href="https://jvideo.imfourj.cn/"><b>官网</b></a> ·
-  <a href="https://download.imfourj.cn/jvideo/releases/v0.3.0/jvideo-setup-0.3.0-amd64.exe"><b>下载 Windows 版</b></a> ·
+  <a href="https://download.imfourj.cn/jvideo/releases/v0.3.1/jvideo-setup-0.3.1-amd64.exe"><b>下载 Windows 版</b></a> ·
+  <a href="https://download.imfourj.cn/jvideo/releases/v0.3.1/jvideo-0.3.1-arm64.dmg"><b>下载 macOS 版</b></a> ·
   <a href="CHANGELOG.md">更新说明</a> ·
   <a href="https://github.com/deepfry666/jvideo/issues">反馈问题</a>
 </p>
@@ -18,6 +19,7 @@
   <a href="https://github.com/deepfry666/jvideo/releases/latest"><img src="https://img.shields.io/github/v/release/deepfry666/jvideo?style=flat-square&label=%E6%9C%80%E6%96%B0%E7%89%88%E6%9C%AC&color=cf3325" alt="最新正式版"></a>
   <a href="LICENSE"><img src="https://img.shields.io/github/license/deepfry666/jvideo?style=flat-square&label=%E5%BC%80%E6%BA%90%E5%8D%8F%E8%AE%AE&color=191613" alt="Apache-2.0"></a>
   <img src="https://img.shields.io/badge/Windows-10%20%2F%2011%20x64-191613?style=flat-square" alt="Windows x64">
+  <img src="https://img.shields.io/badge/macOS-Apple%20Silicon%20%26%20Intel-191613?style=flat-square" alt="macOS">
 </p>
 
 # Jvideo
@@ -57,18 +59,19 @@
 
 两个渠道的安装包完全一致，国内网络推荐使用**国内直连镜像**（无需代理）：
 
-| 渠道 | 链接 |
-| --- | --- |
-| **国内直连镜像**（不用代理） | [jvideo-setup-0.3.0-amd64.exe](https://download.imfourj.cn/jvideo/releases/v0.3.0/jvideo-setup-0.3.0-amd64.exe) · [SHA256SUMS.txt](https://download.imfourj.cn/jvideo/releases/v0.3.0/SHA256SUMS.txt) · [latest.json](https://download.imfourj.cn/jvideo/latest.json) |
-| GitHub Release | [最新正式版](https://github.com/deepfry666/jvideo/releases/latest) |
+| 平台 | 国内直连镜像（不用代理） | GitHub Release |
+| --- | --- | --- |
+| **Windows (x64 安装包)** | [jvideo-setup-0.3.1-amd64.exe](https://download.imfourj.cn/jvideo/releases/v0.3.1/jvideo-setup-0.3.1-amd64.exe) | [GitHub 下载](https://github.com/deepfry666/jvideo/releases/download/v0.3.1/jvideo-setup-0.3.1-amd64.exe) |
+| **macOS (Apple Silicon / M 系列)** | [jvideo-0.3.1-arm64.dmg](https://download.imfourj.cn/jvideo/releases/v0.3.1/jvideo-0.3.1-arm64.dmg) | [GitHub 下载](https://github.com/deepfry666/jvideo/releases/download/v0.3.1/jvideo-0.3.1-arm64.dmg) |
+| **macOS (Intel)** | [jvideo-0.3.1-amd64.dmg](https://download.imfourj.cn/jvideo/releases/v0.3.1/jvideo-0.3.1-amd64.dmg) | [GitHub 下载](https://github.com/deepfry666/jvideo/releases/download/v0.3.1/jvideo-0.3.1-amd64.dmg) |
+| **校验文件 / 版本清单** | [SHA256SUMS.txt](https://download.imfourj.cn/jvideo/releases/v0.3.1/SHA256SUMS.txt) · [latest.json](https://download.imfourj.cn/jvideo/latest.json) | [全部版本](https://github.com/deepfry666/jvideo/releases/latest) |
 
+- **macOS 首次打开提示「无法验证开发者」或「已损坏」**：安装包目前为 ad-hoc 签名，打开 DMG 拖入「应用程序」后，如遇系统拦截可在终端执行 `xattr -dr com.apple.quarantine /Applications/Jvideo.app` 或在「系统设置 → 隐私与安全性」中点击「仍要打开」。
 - **Windows SmartScreen 提示**：安装包暂无商业代码签名，若提示「Windows 已保护你的电脑」，点击「更多信息 → 仍要运行」即可。
-- **从 0.2.0 升级**。退出 Jvideo 后运行新版安装器，保留原安装目录即可覆盖安装。从 0.2.1 起可在「设置 → 更新」检查后续版本。
-- **SHA-256 校验**（PowerShell）：
-
-```powershell
-Get-FileHash .\jvideo-setup-0.3.0-amd64.exe -Algorithm SHA256
-```
+- **从 0.2.0 升级**：退出 Jvideo 后运行新版安装器，保留原安装目录即可覆盖安装。从 0.2.1 起可在「设置 → 更新」检查后续版本。
+- **SHA-256 校验**：
+  - macOS：`shasum -a 256 jvideo-0.3.1-arm64.dmg`
+  - Windows PowerShell：`Get-FileHash .\jvideo-setup-0.3.1-amd64.exe -Algorithm SHA256`
 
 ## 内置模式
 
@@ -83,12 +86,12 @@ Get-FileHash .\jvideo-setup-0.3.0-amd64.exe -Algorithm SHA256
 
 ## 主要特性
 
-- **按需安装与运行组件补齐**：安装器支持按需勾选要启用的平台，未启用模块启动时跳过初始化，并自动检测补齐缺失的 WebView2 与 HEVC 组件。
+- **按需安装与运行组件补齐**：Windows 安装器支持按需勾选要启用的平台，未启用模块启动时跳过初始化，并自动检测补齐缺失的 WebView2 与 HEVC 组件。
 - **跨平台搜索与统一历史**：一次搜索同时检索各平台结果并分组展示，观看历史统一记录。
-- **原生界面与系统硬解**：使用 Go + MyGo 原生绘制，直接调用 Windows Media Foundation 硬件解码，无需 Electron 或 FFmpeg。
-- **独立配置与启动记忆**：自动记住上次退出/切换时的模式（首次启动默认进入抖音），配置文件与缓存位于 `%APPDATA%\Jvideo`。
+- **原生界面与系统硬解**：使用 Go + MyGo 原生绘制，Windows 调用 Media Foundation、macOS 调用 AVFoundation 硬件解码，无需 Electron 或 FFmpeg。
+- **独立配置与启动记忆**：自动记住上次退出/切换时的模式（首次启动默认进入抖音），配置文件与缓存位于 `%APPDATA%\Jvideo`（Windows）或 `~/Library/Application Support/Jvideo`（macOS）。
 - **全局老板键与托盘驻留**：可在「设置 → 播放 / 快捷键」中按需自定义全局老板键，按下立即暂停播放并隐藏到系统托盘，再按恢复窗口；支持自定义关窗行为。
-- **应用内更新**：在「设置 → 更新」检查新版本与历史更新说明，校验安装包后可在应用内直接升级。
+- **应用内更新**：在「设置 → 更新」检查新版本与历史更新说明，Windows 校验安装包后可在应用内直接升级，macOS 一键直达发布页下载。
 
 ## 开发与构建
 
@@ -107,6 +110,11 @@ go test ./internal/...
 主站是 [jvideo.imfourj.cn](https://jvideo.imfourj.cn/)，源码在 `website/`，用 `./scripts/deploy-website.sh` 发布。合并到 `main` 时，GitHub Actions 会同步一份到 [GitHub Pages](https://deepfry666.github.io/jvideo)。版本号、下载地址、体积和 SHA-256 取自国内镜像，不用手工改。
 
 ### 本地打包
+
+```sh
+# 在 macOS 上本地构建 Apple Silicon / Intel DMG 安装镜像
+./scripts/build-release.sh --platform darwin/arm64,darwin/amd64
+```
 
 ```powershell
 # 在 Windows (PowerShell 7) 上本地构建安装包
