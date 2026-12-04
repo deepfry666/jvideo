@@ -2663,9 +2663,30 @@ func (c *Client) DownloadWithProgress(ctx context.Context, u, dst string, onProg
 		}
 		onProgress(DownloadProgress{Downloaded: downloaded, Total: finalTotal})
 	}
-	if err := os.Rename(tmpPath, dst); err != nil {
+	if err := renameWithRetry(ctx, tmpPath, dst); err != nil {
 		_ = os.Remove(tmpPath)
 		return err
 	}
 	return nil
+}
+
+// renameWithRetry retries os.Rename briefly on transient Windows NTFS sharing/
+// access-denied errors (e.g. concurrent replace or antivirus scanning a newly
+// closed temp file).
+func renameWithRetry(ctx context.Context, oldpath, newpath string) error {
+	var err error
+	for attempt := range 20 {
+		err = os.Rename(oldpath, newpath)
+		if err == nil || !isTransientRenameErr(err) {
+			return err
+		}
+		t := time.NewTimer(time.Duration(attempt+1) * 10 * time.Millisecond)
+		select {
+		case <-ctx.Done():
+			t.Stop()
+			return ctx.Err()
+		case <-t.C:
+		}
+	}
+	return err
 }
