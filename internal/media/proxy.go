@@ -95,7 +95,8 @@ const (
 )
 
 type proxyRoute struct {
-	addr          string // host:port the route's player reaches the proxy at
+	addr          string       // host:port the route's player reaches the proxy at
+	requests      atomic.Int32 // the route's requests the proxy got, as logMFPlaybackFailure tells
 	source        string
 	sourceHost    string
 	sourcePrivate bool
@@ -157,7 +158,17 @@ func (r *proxyRoute) logMFPlaybackFailure(message string) {
 	// Once a failure, so always: the app's log, which 复制诊断信息 brings,
 	// has it without MYDOUYIN_VIDEO_DIAG (#52).
 	log.Print(line)
+	if strings.Contains(message, "0xc00d0035") {
+		// NS_E_SERVER_NOT_FOUND on every video of a machine (#193, #258): did
+		// Media Foundation reach the proxy at all, and what proxy would its
+		// network source go through, as the system's settings say. Once a run.
+		serverNotFoundOnce.Do(func() {
+			log.Printf("MF server not found: the stream's proxy got %d requests; system proxy: %s", r.requests.Load(), systemProxyShape())
+		})
+	}
 }
+
+var serverNotFoundOnce sync.Once
 
 func (r *proxyRoute) takeHeadRest() io.ReadCloser {
 	r.mu.Lock()
@@ -933,6 +944,7 @@ func (p *streamProxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
+	route.requests.Add(1)
 	if route.dash != nil {
 		reqCtx, cancel := context.WithCancel(r.Context())
 		defer cancel()
