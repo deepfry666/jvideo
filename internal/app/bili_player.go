@@ -4003,7 +4003,7 @@ func (a *app) biliPipContent(c *ui.Context, box ui.Element) (nav func(int)) {
 			errMsg = bp.pl.vp.Err().Error()
 		}
 		if errMsg != "" {
-			ui.Column(c.Key("bili-pip-err")).Absolute().Top(0).Left(0).Right(0).Bottom(0).Center().Padding(16).Gap(8).Children(func() {
+			ui.Column(c.Key("bili-pip-err")).Absolute().Top(0).Left(0).Right(0).Bottom(0).Center().Padding(16).Gap(8).PassThrough().Children(func() {
 				ui.Text(c, tl(errMsg)).FontSize(12).TextColor(white).MaxLines(2).TextAlign(ui.Center)
 				if ui.Button(c.Key("bili-pip-retry"), tl("重试")).Clicked() {
 					bp.errMsg = ""
@@ -4102,7 +4102,7 @@ func (a *app) biliPipContent(c *ui.Context, box ui.Element) (nav func(int)) {
 			errMsg = lp.pl.vp.Err().Error()
 		}
 		if errMsg != "" {
-			ui.Column(c.Key("bili-pip-live-err")).Absolute().Top(0).Left(0).Right(0).Bottom(0).Center().Padding(16).Gap(8).Children(func() {
+			ui.Column(c.Key("bili-pip-live-err")).Absolute().Top(0).Left(0).Right(0).Bottom(0).Center().Padding(16).Gap(8).PassThrough().Children(func() {
 				ui.Text(c, tl(errMsg)).FontSize(12).TextColor(white).MaxLines(2).TextAlign(ui.Center)
 				if ui.Button(c.Key("bili-pip-live-retry"), tl("重试")).Clicked() {
 					a.biliLoadLiveStream(lp)

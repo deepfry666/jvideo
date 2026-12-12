@@ -134,8 +134,9 @@ func (a *app) stealthApply(w stealthWindow, p mygo.Point, hold bool, now time.Ti
 		a.stealthPausePlayback(nowHid)
 		// The Windows switcher can show even a transparent window's last
 		// thumbnail. The main window owns our entry, including during PiP,
-		// unless B 站's 小窗 plays beside a main window still in use.
-		if runtime.GOOS == "windows" && a.win != nil && a.win.IsVisible() &&
+		// unless B 站's 小窗 plays beside a main window still in use. A full
+		// screen one stays: showing it again would lose its size.
+		if runtime.GOOS == "windows" && a.win != nil && a.win.IsVisible() && !a.win.IsFullScreen() &&
 			(nowHid == stealthWindow(a.win) || a.win.IsMinimized()) {
 			a.stealth.hidMain = true
 			a.win.Hide()
@@ -145,6 +146,9 @@ func (a *app) stealthApply(w stealthWindow, p mygo.Point, hold bool, now time.Ti
 			if a.win.IsMinimized() {
 				a.win.Minimize()
 			} else {
+				if a.win.IsMaximized() {
+					a.win.Maximize() // hidden, it only has ShowInactive keep it so
+				}
 				a.win.ShowInactive()
 			}
 		}

@@ -475,7 +475,7 @@ func (a *app) biliOpenLiveLine(lp *biliLivePlayer, first int) {
 			volumeNow.Store(a.loudness())
 			lp.applyVolume(a.sound(modeBili))
 			// Another line of the same room keeps playing or paused as the failed one was.
-			if lp.resumePaused || onOff(first > 0, lp.paused, pauseOnOpen()) {
+			if lp.resumePaused || pauseOnOpen() || first > 0 && lp.paused {
 				lp.resumePaused = false
 				lp.paused = true
 				lp.pl.vp.Pause()

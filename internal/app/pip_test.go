@@ -131,3 +131,27 @@ func TestBiliPipPictureClickAndDrag(t *testing.T) {
 		}
 	}
 }
+
+// 小窗 with an error over its picture still takes a drag, and its 重试 a click.
+func TestBiliPipErrorKeepsDragAndRetry(t *testing.T) {
+	t.Parallel()
+	a, _ := biliPipApp(t)
+	bp := a.bili.player
+	a.setPip(true)
+	bp.errMsg = "线路失败"
+	pt := ui.NewTester(a.pipView, 480, 270)
+	pt.Frame()
+	pt.Press(60, 60)
+	if !a.pipPress.down {
+		t.Fatal("the error covers the picture's drag")
+	}
+	pt.Release(60, 60)
+	bp.errMsg = "线路失败"
+	pt.Frame()
+	if err := pt.Click("重试"); err != nil {
+		t.Fatal(err)
+	}
+	if bp.errMsg != "" {
+		t.Fatal("重试 did not retry")
+	}
+}
