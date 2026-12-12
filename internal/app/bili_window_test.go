@@ -271,6 +271,14 @@ func TestBiliMultiWindowSideBySideOpenCloseAndIsolation(t *testing.T) {
 	if !w1.player.paused || w2.player.paused {
 		t.Fatalf("Space in w1: w1.paused=%v w2.paused=%v, want (true, false)", w1.player.paused, w2.player.paused)
 	}
+	start := fp1.Position()
+	w1T.KeyDown(ui.KeyRight)
+	w1T.Advance(time.Second)
+	w1T.KeyUp(ui.KeyRight)
+	w1T.Frame()
+	if !w1.player.paused || fp1.Position() != start+5*time.Second || len(fp2.seekLog()) != 0 {
+		t.Fatalf("paused hold in w1: w1 seeks=%v w2 seeks=%v", fp1.seekLog(), fp2.seekLog())
+	}
 	w1T.Key(0, ui.KeySpace)
 	w1T.Frame()
 	if w1.player.paused {
@@ -299,7 +307,7 @@ func TestBiliMultiWindowSideBySideOpenCloseAndIsolation(t *testing.T) {
 	w1T.Key(0, ui.KeyRight)
 	w1T.Frame()
 	w1T.Frame()
-	if len(fp1.seekLog()) == 0 || len(fp2.seekLog()) != 0 {
+	if fp1.Position() != start+10*time.Second || len(fp2.seekLog()) != 0 {
 		t.Fatalf("Right seek in w1: fp1 seeks=%v fp2 seeks=%v", fp1.seekLog(), fp2.seekLog())
 	}
 	w1T.KeyDown(ui.KeyRight)

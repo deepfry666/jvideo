@@ -1152,6 +1152,11 @@ func (bw *biliWindow) registerShortcuts(c *ui.Context, root ui.Element, blocked 
 		}
 		forward := func() {
 			if !c.ShortcutRepeated() && !bw.fwd.held {
+				if bp.paused {
+					a.biliSeek(bp, bp.currentPos()+5*time.Second)
+					bw.indicate("快进", "+5秒")
+					return
+				}
 				bw.fwd.held = true
 				bw.fwd.downAt = c.Now()
 				c.After(boostHoldDelay)
