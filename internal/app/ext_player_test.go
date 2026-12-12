@@ -825,3 +825,106 @@ func (h *handoffs) call(i int) handoffCall {
 	defer h.mu.Unlock()
 	return h.calls[i]
 }
+
+func TestHGHandoffSeries(t *testing.T) {
+	origin := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		fmt.Fprint(w, r.URL.Path)
+	}))
+	defer origin.Close()
+	svc := &playerStubHGService{resolveFn: func(_ context.Context, id string) (hg.Playback, error) {
+		return hg.Playback{EpisodeID: id, Duration: time.Minute, Streams: []hg.Stream{{URL: origin.URL + "/" + id + ".mp4", Codec: "h264"}}}, nil
+	}}
+	a, tt, opened, mu := newHGPlayerTestEnv(t, svc, time.Minute)
+	a.switchMode(modeHongguo)
+	tt.Frame()
+	eps := make([]hg.Episode, 100)
+	for i := range eps {
+		eps[i] = hg.Episode{ID: fmt.Sprint(i + 1), Index: i + 1, Duration: time.Minute}
+	}
+	a.hgOpenPlayer(hg.Series{ID: "series", Title: "漫剧", EpisodeCount: len(eps)}, eps, 41)
+	waitUntil(t, a, tt, "episode 42", func() bool { return a.hg.player != nil && a.hg.player.pl.vp != nil && !a.hg.player.loading })
+	mu.Lock()
+	(*opened)[0].player.setPos(12 * time.Second)
+	mu.Unlock()
+	a.exposeStream = func(_ context.Context, src string, _ media.StreamOptions, _ bool) (string, func(), error) {
+		return src, func() {}, nil
+	}
+	var args []string
+	a.launchExternalPlayer = func(p externalPlayer, u, title string, _ map[string]string) error {
+		var err error
+		_, args, err = buildExternalPlayerArgs(p, u, title, nil)
+		return err
+	}
+	launch := func(kind string) {
+		a.ext.players, a.ext.scanned = []externalPlayer{{ID: kind, Name: kind, Path: kind}}, true
+		a.hgHandoff()
+		waitUntil(t, a, tt, "series opened", func() bool { return !a.ext.handing })
+	}
+	defer func() {
+		if a.ext.release != nil {
+			a.ext.release()
+		}
+	}()
+	get := func(u string, code int) string {
+		t.Helper()
+		res, err := http.Get(u)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer res.Body.Close()
+		b, err := io.ReadAll(res.Body)
+		if err != nil || res.StatusCode != code {
+			t.Fatalf("status %d, want %d, err %v", res.StatusCode, code, err)
+		}
+		return string(b)
+	}
+	launch("mpv")
+	var urls []string
+	for _, arg := range args {
+		if u, ok := strings.CutPrefix(arg, "--playlist="); ok {
+			for line := range strings.Lines(get(u, 200)) {
+				if strings.HasPrefix(line, "http://") {
+					urls = append(urls, strings.TrimSpace(line))
+				}
+			}
+		} else if strings.HasPrefix(arg, "http://") {
+			urls = append(urls, arg)
+		}
+	}
+	if len(urls) != 100 || !slices.Contains(args, "--playlist-start=41") || !slices.Contains(args, "--start=12") {
+		t.Fatalf("mpv got %d entries, expected 100 starting at episode 42, 12s", len(urls))
+	}
+	if svc.resolveCount("100") != 0 || svc.totalResolves() > 2 {
+		t.Fatal("resolved future episodes before playback")
+	}
+	if get(urls[41], 200) != "/42.mp4" || get(urls[42], 200) != "/43.mp4" || get(urls[99], 200) != "/100.mp4" {
+		t.Fatal("wrong episode in external queue")
+	}
+	if get(urls[99], 200) != "/100.mp4" || svc.resolveCount("100") != 1 {
+		t.Fatal("a repeated request should reuse the episode stream")
+	}
+	launch("vlc")
+	get(urls[42], 404)
+	list := get(args[len(args)-1], 200)
+	if !strings.HasPrefix(list, "#EXTM3U") || strings.Count(list, "#EXTINF:") != 59 || !strings.Contains(list, "漫剧 第42集") || strings.Count(list, "#EXTVLCOPT:start-time=12") != 1 {
+		t.Fatal("expected VLC playlist from episode 42 to 100 with one resume point")
+	}
+}
+
+func TestExternalPlayerPlaysPlaylist(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		p    externalPlayer
+		want bool
+	}{
+		{externalPlayer{ID: "mpv", Path: "/opt/homebrew/bin/mpv"}, true},
+		{externalPlayer{ID: "iina", Path: "/Applications/IINA.app"}, true},
+		{externalPlayer{ID: customExtPlayerID, Path: `D:\PotPlayer\PotPlayerMini64.exe`}, true},
+		{externalPlayer{ID: "mpvnet", Path: `C:\Program Files\mpv.net\mpvnet.exe`}, false},
+		{externalPlayer{ID: "infuse", Path: "/Applications/Infuse.app"}, false},
+	} {
+		if got := tc.p.playsPlaylist(); got != tc.want {
+			t.Errorf("%s plays a playlist: %v, want %v", tc.p.Path, got, tc.want)
+		}
+	}
+}

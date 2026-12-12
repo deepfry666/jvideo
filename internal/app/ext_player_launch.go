@@ -26,6 +26,25 @@ type externalPlayer struct {
 	Name string   `json:"name"`
 	Path string   `json:"path"`
 	Args []string `json:"args,omitempty"`
+	// Only set for a single mpv launch with an episode queue.
+	MPVPlaylist *extMPVPlaylist `json:"-"`
+}
+
+type extMPVPlaylist struct {
+	Before, After string
+	Index         int
+	StartSec      int
+}
+
+// playsPlaylist reports whether p can take a series as one queue (#591).
+// Others, as Infuse or mpv.net, whose own command line knows no --{ --}, get
+// the current episode alone.
+func (p externalPlayer) playsPlaylist() bool {
+	base := strings.ToLower(filepath.Base(strings.ReplaceAll(p.Path, `\`, "/")))
+	if strings.HasPrefix(base, "mpvnet") {
+		return false
+	}
+	return p.Kind() != "" || p.ID == "iina" || strings.HasPrefix(base, "iina")
 }
 
 // Kind is the family whose CLI options p takes: "mpv", "vlc", "potplayer", or
@@ -180,6 +199,18 @@ func buildExternalPlayerArgs(player externalPlayer, streamURL, title string, hea
 	args := opts
 	switch extPlayerKind(player) {
 	case "mpv":
+		queue := player.MPVPlaylist
+		if queue != nil {
+			args = append(args, "--loop-file=no", fmt.Sprintf("--playlist-start=%d", queue.Index))
+			if queue.Before != "" {
+				args = append(args, "--playlist="+queue.Before)
+			}
+			// Scope the title and resume time to the current episode.
+			args = append(args, "--{")
+			if queue.StartSec >= 3 {
+				args = append(args, fmt.Sprintf("--start=%d", queue.StartSec))
+			}
+		}
 		if title != "" {
 			args = append(args, "--force-media-title="+title)
 		}
@@ -193,7 +224,14 @@ func buildExternalPlayerArgs(player externalPlayer, streamURL, title string, hea
 		for _, h := range other {
 			args = append(args, "--http-header-fields-append="+h)
 		}
-		args = append(args, "--", streamURL)
+		if queue == nil {
+			args = append(args, "--", streamURL)
+		} else {
+			args = append(args, streamURL, "--}")
+			if queue.After != "" {
+				args = append(args, "--playlist="+queue.After)
+			}
+		}
 	case "vlc":
 		if title != "" {
 			args = append(args, "--meta-title="+title)
