@@ -3997,6 +3997,7 @@ func (a *app) biliPipContent(c *ui.Context, box ui.Element) (nav func(int)) {
 			c.After(500 * time.Millisecond)
 		}
 
+		a.pipPicture(c, a.biliTogglePlay)
 		errMsg := bp.errMsg
 		if errMsg == "" && bp.pl.vp != nil && bp.pl.vp.Err() != nil && !errors.Is(bp.pl.vp.Err(), io.EOF) {
 			errMsg = bp.pl.vp.Err().Error()
@@ -4095,6 +4096,7 @@ func (a *app) biliPipContent(c *ui.Context, box ui.Element) (nav func(int)) {
 		if lp.pl.vp != nil && !lp.paused {
 			c.After(500 * time.Millisecond)
 		}
+		a.pipPicture(c, nil)
 		errMsg := lp.errMsg
 		if errMsg == "" && lp.pl.vp != nil && lp.pl.vp.Err() != nil && !errors.Is(lp.pl.vp.Err(), io.EOF) {
 			errMsg = lp.pl.vp.Err().Error()
@@ -4143,6 +4145,7 @@ func (a *app) biliPipContent(c *ui.Context, box ui.Element) (nav func(int)) {
 		return nil
 	}
 
+	a.pipPicture(c, nil)
 	box.Center().Children(func() {
 		ui.Text(c, tl("在主窗口里选一个视频播放")).FontSize(13).TextColor(vid.muted)
 	})

@@ -546,7 +546,7 @@ func (b *blurResumeClick) consumeClick(now time.Time) bool {
 // there is one (抖音、红果和 B 站；网易云音乐为纯音频模式，不弹小窗).
 // 小窗 open already, 后台托盘/老板键隐藏, 锁屏 and a quit are left alone.
 func (a *app) leftApp() {
-	if a.pipOn || a.inTray || a.quitting || a.screenLocked {
+	if a.pipOn || a.stealth.hidMain || a.inTray || a.quitting || a.screenLocked {
 		return
 	}
 	a.blurClick.reset()
@@ -1084,7 +1084,8 @@ func (a *app) toggleBossHide() {
 	}
 	hidden := a.inTray
 	if a.win != nil {
-		hidden = hidden || !a.win.IsVisible() || a.win.IsMinimized()
+		// 隐身模式 hides it for the task switcher alone, the app still in use.
+		hidden = hidden || !a.win.IsVisible() && !a.stealth.hidMain || a.win.IsMinimized()
 	}
 	if hidden {
 		a.showFromTray()

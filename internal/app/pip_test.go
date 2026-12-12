@@ -105,3 +105,29 @@ func TestPipShape(t *testing.T) {
 		t.Fatalf("after a restart 小窗方向 is %q", next.pipShape)
 	}
 }
+
+// A click on B 站's picture in 小窗 pauses it and a drag moves the window
+// instead, as the other modes' do (#599).
+func TestBiliPipPictureClickAndDrag(t *testing.T) {
+	t.Parallel()
+	a, _ := biliPipApp(t)
+	bp := a.bili.player
+	a.setPip(true)
+	pt := ui.NewTester(a.pipView, 480, 270)
+	pt.Move(240, 100)
+	pt.Frame()
+	pt.Press(240, 100)
+	pt.Move(280, 110)
+	pt.Release(280, 110)
+	pt.Frame()
+	if bp.paused {
+		t.Fatal("dragging 小窗 paused the video")
+	}
+	for _, want := range []bool{true, false} {
+		pt.ClickAt(240, 100)
+		pt.Frame()
+		if bp.paused != want {
+			t.Fatalf("after a click on the picture: paused %v, want %v", bp.paused, want)
+		}
+	}
+}

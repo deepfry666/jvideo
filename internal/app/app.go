@@ -493,6 +493,7 @@ type app struct {
 	volumeHeld          bool         // the volume slider pressed: it stays open while the drag strays
 	pip                 *mygo.Window // 小窗, which shows the current video over other windows
 	pipOn               bool
+	pipPress            pipPress
 	pipUnpinned         bool      // false keeps 小窗 pinned over other windows by default (#531)
 	pipRatio            float64   // the width/height 小窗 was last shaped to (fitPip), 0 for none yet
 	pipShape            string    // 小窗方向, a pipShapes value: "" follows the picture (#371)
@@ -1808,6 +1809,7 @@ func (a *app) setPipMode(on, inactive bool) {
 		return
 	}
 	a.pipOn = on
+	a.pipPress = pipPress{}
 	if !on {
 		a.biliAutoPipActive = false
 		a.blurPip = false
@@ -1834,6 +1836,7 @@ func (a *app) setPipMode(on, inactive bool) {
 		MinWidth:        pipMinW,
 		MinHeight:       pipMinH,
 		StateKey:        "pip",
+		Panel:           runtime.GOOS == "windows", // only the main window belongs in Alt+Tab
 		Frameless:       true,
 		Hidden:          inactive,
 		BackgroundColor: "#000000",
@@ -1853,6 +1856,7 @@ func (a *app) setPipMode(on, inactive bool) {
 		if a.pip == w { // closed from its own window
 			a.pipVideo.hide()
 			a.pip, a.pipOn, a.biliAutoPipActive, a.blurPip = nil, false, false, false
+			a.pipPress = pipPress{}
 			a.stopDetachedBiliPip()
 			if a.mode != modeBili {
 				a.showMain()

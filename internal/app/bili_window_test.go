@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
 
 	"douyin/internal/bili"
@@ -639,6 +640,24 @@ func TestBiliMultiWindowJSONSettingsRoundTrip(t *testing.T) {
 	a.loadSettings(path)
 	if !a.biliMultiWindow() {
 		t.Fatal("expected biliWindowMode=multi from JSON file")
+	}
+	work := mygo.Rectangle{X: -1600, Width: 1600, Height: 900}
+	if r := a.biliWindowBounds(work); r.Width != 1180 || r.Height != 720 {
+		t.Fatalf("default window: %v", r)
+	}
+	a.settingsFile = path
+	a.settingsSave.biliWindowSize = [2]int{920, 630}
+	if err := a.flushSettings(); err != nil {
+		t.Fatal(err)
+	}
+	reopened := withRoots(&app{pages: []*page{stub("推荐", 1)}})
+	reopened.loadSettings(path)
+	if r := reopened.biliWindowBounds(work); r.Width != 920 || r.Height != 630 || r.X >= 0 {
+		t.Fatalf("reopened window on secondary display: %v", r)
+	}
+	small := mygo.Rectangle{X: 10, Y: 30, Width: 800, Height: 600}
+	if got := reopened.biliWindowBounds(small); got != small {
+		t.Fatalf("reopened window outside smaller display: %v", got)
 	}
 	// Unknown / malformed values normalize safely back to default single-window.
 	if err := os.WriteFile(path, []byte(`{"biliWindowMode":"bogus"}`), 0o644); err != nil {

@@ -67,6 +67,7 @@ type Profile[Enhance, TTS, Subtitle any] struct {
 	BiliGridDensity    string   `json:"biliGridDensity,omitempty"` // Bilibili feed card density: "", "medium", or "compact"
 	BiliWatchLayout    string   `json:"biliWatchLayout,omitempty"` // Bilibili watch page layout: "" (classic wide) or "immersive"
 	BiliWindowMode     string   `json:"biliWindowMode,omitempty"`  // Bilibili window mode: "" (single window) or "multi" (independent video windows, #541)
+	BiliWindowSize     [2]int   `json:"biliWindowSize,omitzero"`   // last normal video window size in DIPs
 	BiliRightClick     string   `json:"biliRightClick,omitempty"`  // a right click on the picture: a biliRightAction, "" for none (#361)
 	BiliRightDouble    string   `json:"biliRightDouble,omitempty"` // a right double click on it
 	BiliDrawerWidth    float32  `json:"biliDrawerWidth,omitempty"` // Bilibili video side panel width; 0 for default (#349)
