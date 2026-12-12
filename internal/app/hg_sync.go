@@ -548,6 +548,7 @@ type hgTrackEntry struct {
 	ContentType      int
 	InLocal, InCloud bool
 	InFanqie         bool
+	update           string
 }
 
 func (e hgTrackEntry) InHongguo() bool {

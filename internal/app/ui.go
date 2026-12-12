@@ -657,6 +657,8 @@ func (a *app) view(c *ui.Context) {
 							switch {
 							case p == a.picks:
 								a.tabsRow(c)
+							case p == a.live:
+								a.liveCategoriesRow(c)
 							case p == a.lv.page:
 								a.localHeader(c)
 							case p == a.follow:

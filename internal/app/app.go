@@ -391,6 +391,7 @@ type app struct {
 
 	// The dock's other roots, each a grid; nil where there is no client.
 	follow, friends, live, drama *page
+	liveNav                      dyLiveNav
 	mine                         map[string]*page // 我的's tabs, by name, once the account is known
 	mineTab                      string
 
@@ -699,6 +700,7 @@ type app struct {
 
 	hgStartPage     string // "", "rank", "filter", "new", "track"
 	hgAutoNextOff   bool   // false (default): auto-advance Hongguo episodes
+	hgWheelEpisode  bool   // false (default): wheel adjusts volume; true: switches episodes; Alt reverses
 	hgNextSeasonOff bool   // a season's last episode ends there, not on the next season's first (#189)
 	hgQuality       string // "" or 智能 for Hongguo's pick
 
@@ -5079,6 +5081,7 @@ func (a *app) attachDouyinClient(c *dy.Client) {
 	a.follow = a.followPage(c.FollowFeed)
 	a.friends = &page{title: "朋友", next: c.FriendFeed(), grid: true, restart: c.FriendFeed}
 	a.live = &page{title: "直播", next: c.LiveRooms(), grid: true, liveOnly: true, restart: c.LiveRooms, covers: liveCovers}
+	a.liveNav = dyLiveNav{}
 	a.drama = picksPage(c, "短剧", 300214) // 精选's 小剧场: Douyin's own 短剧 page comes rendered, with no list to read
 	a.setLiked, a.setSaved, a.likeComment = c.SetLiked, c.SetSaved, c.SetCommentLiked
 	a.setFollowed = c.SetFollowed

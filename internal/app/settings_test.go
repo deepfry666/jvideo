@@ -1323,3 +1323,33 @@ func TestSettingsLoadFailureDoesNotClobberExistingFile(t *testing.T) {
 		t.Fatalf("unreadable primary did not recover from backup: autoNext=%v theme=%q volume=%v", b.autoNext, b.theme, b.volume)
 	}
 }
+
+func TestSettingsHGWheelAction(t *testing.T) {
+	file := filepath.Join(t.TempDir(), "settings.json")
+	if err := os.WriteFile(file, []byte(`{"volume":0.5}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	a := withRoots(&app{pages: []*page{stub("推荐", 1)}})
+	a.loadSettings(file)
+	if a.hgWheelEpisode || a.current().HGWheelAction != "volume" {
+		t.Fatalf("legacy settings should keep volume wheel, got hgWheelEpisode=%v action=%q", a.hgWheelEpisode, a.current().HGWheelAction)
+	}
+	tt := newTester(a)
+	a.openSettings(settingsChannels)
+	tt.Frame()
+	for _, step := range []struct{ label, action string }{{"上下集切换", "episode"}, {"音量调节", "volume"}} {
+		tvClickScrolled(t, a, tt, step.label)
+		tt.Frame()
+		flushTestSettings(t, a)
+		raw, err := os.ReadFile(file)
+		var saved settings
+		if err != nil || json.Unmarshal(raw, &saved) != nil || saved.HGWheelAction != step.action {
+			t.Fatalf("%s saved as %q, read error %v", step.label, saved.HGWheelAction, err)
+		}
+		next := &app{}
+		next.loadSettings(file)
+		if next.hgWheelEpisode != (step.action == "episode") {
+			t.Fatalf("lost %s on restart", step.label)
+		}
+	}
+}

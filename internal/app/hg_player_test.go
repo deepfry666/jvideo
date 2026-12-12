@@ -2499,6 +2499,57 @@ func TestHGRemoteKeys(t *testing.T) {
 	}
 }
 
+func TestHGWheelEpisodeAndDrawer(t *testing.T) {
+	svc := &playerStubHGService{resolveFn: func(_ context.Context, id string) (hg.Playback, error) {
+		return hg.Playback{EpisodeID: id, Duration: time.Minute, ExpiresAt: time.Now().Add(time.Hour),
+			Streams: []hg.Stream{{Definition: "720p", Codec: "h264", URL: "https://cdn.example/" + id + ".mp4"}}}, nil
+	}}
+	a, tt, _, _ := newHGPlayerTestEnv(t, svc, time.Minute)
+	a.switchMode(modeHongguo)
+	a.hgWheelEpisode = true
+	tt.SetSize(1800, 390)
+	eps := make([]hg.Episode, 30)
+	for i := range eps {
+		eps[i] = hg.Episode{ID: fmt.Sprint(i + 1), Index: i + 1}
+	}
+	a.hgOpenPlayer(hg.Series{ID: "wheel", Title: "滚轮短剧"}, eps, 0)
+	hp := a.hg.player
+	hp.showEpisodes()
+	tt.Frame()
+	waitUntil(t, a, tt, "first episode", func() bool { return hp.pl.vp != nil && !hp.loading })
+	a.setVolume(0.5, false)
+	tt.Move(300, 200)
+	tt.Advance(250 * time.Millisecond)
+	tt.Wheel(300, 200, 0, 40)
+	tt.Frame()
+	waitUntil(t, a, tt, "second episode", func() bool { return hp.epIdx == 1 && hp.pl.vp != nil && !hp.loading })
+	if hp.epIdx != 1 || math.Abs(a.volume-0.5) > 1e-9 {
+		t.Fatalf("episode mode: episode %d, volume %v, want episode 2 and 50%%", hp.epIdx, a.volume)
+	}
+	tt.Move(300, 200)
+	tt.Frame()
+	for _, label := range []string{"弹幕内容", "第7集"} {
+		r, ok := tt.Find(label)
+		if !ok {
+			t.Fatalf("missing %s", label)
+		}
+		tt.Wheel(r.X+r.W/2, r.Y+r.H/2, 0, 40)
+		tt.Advance(300 * time.Millisecond)
+		if hp.epIdx != 1 || math.Abs(a.volume-0.5) > 1e-9 {
+			t.Fatalf("wheel over %s reached picture: episode %d, volume %v", label, hp.epIdx, a.volume)
+		}
+		if after, ok := tt.Find(label); label == "第7集" && ok && after.Y >= r.Y {
+			t.Fatal("episode list did not scroll")
+		}
+	}
+	tt.HoldModifiers(ui.Alt)
+	tt.Wheel(300, 200, 0, -40)
+	tt.HoldModifiers(0)
+	if hp.epIdx != 1 || math.Abs(a.volume-0.6) > 1e-9 || !tt.HasText("60%") {
+		t.Fatalf("Alt+wheel in episode mode: episode %d, volume %v, want episode 2 and 60%%", hp.epIdx, a.volume)
+	}
+}
+
 // Over a drama's picture (#194) the wheel turns the sound and leaves the
 // episode; a double click goes full screen with the first click's pause undone.
 func TestHGPictureWheelAndDoubleClick(t *testing.T) {
@@ -2525,6 +2576,14 @@ func TestHGPictureWheelAndDoubleClick(t *testing.T) {
 	tt.Frame()
 	if hp.epIdx != 0 || math.Abs(a.volume-0.6) > 1e-9 {
 		t.Fatalf("wheel up over the picture: episode index %d, volume %v; want episode 1 at 0.6", hp.epIdx, a.volume)
+	}
+
+	tt.HoldModifiers(ui.Alt)
+	tt.Wheel(x, y, 0, 40)
+	tt.HoldModifiers(0)
+	tt.Frame()
+	if hp.epIdx != 1 || math.Abs(a.volume-0.6) > 1e-9 {
+		t.Fatalf("Alt+wheel over the picture: episode index %d, volume %v; want episode 2 at 0.6", hp.epIdx, a.volume)
 	}
 
 	tt.ClickAt(x, y)
