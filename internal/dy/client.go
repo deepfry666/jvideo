@@ -3279,6 +3279,9 @@ func (c *Client) liveEnterCookie(ctx context.Context, forceRefresh bool) string 
 const liveWebQuery = "aid=6383&app_name=douyin_web&live_id=1&device_platform=web&language=zh-CN"
 
 func (c *Client) liveWebGet(ctx context.Context, path, encoded, referer string) ([]byte, error) {
+	if c == nil || c.http == nil {
+		return nil, errors.New("dy: nil http client")
+	}
 	get := func(forceRefresh bool) ([]byte, error) {
 		sig := ""
 		if c.signer != nil {

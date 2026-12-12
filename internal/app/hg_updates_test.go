@@ -167,3 +167,31 @@ func TestHGTrackChecksRotate(t *testing.T) {
 		t.Fatalf("batches: %v", batches)
 	}
 }
+
+func TestHGTrackAutoPollTimerSurvivesFirstCheck(t *testing.T) {
+	var calls atomic.Int32
+	s := hg.Series{ID: "6001", Title: "定时检测", EpisodeCount: 10}
+	svc := &stubHGService{batchFn: func(_ context.Context, ids []string) ([]hg.Series, error) {
+		calls.Add(1)
+		return []hg.Series{{ID: s.ID, EpisodeCount: 10}}, nil
+	}}
+	a, tt := newHGTestApp(t, svc)
+	h := a.ensureHG()
+	if _, err := h.hist.ToggleFavorite(s); err != nil {
+		t.Fatal(err)
+	}
+	a.switchMode(modeHongguo)
+	tt.Frame()
+	waitUntil(t, a, tt, "first check settles", func() bool { return calls.Load() == 1 && !a.hg.updates.busy })
+	// Advance without another redraw: the single post-check redraw rendered by waitUntil
+	// after saveTrackUpdates() bumped trackRev must keep the c.After timer armed.
+	tt.Advance(hgUpdateInterval + time.Minute)
+	deadline := time.Now().Add(2 * time.Second)
+	for calls.Load() < 2 && time.Now().Before(deadline) {
+		time.Sleep(5 * time.Millisecond)
+	}
+	if calls.Load() < 2 {
+		t.Fatalf("auto-poll timer was dropped after first check: calls=%d", calls.Load())
+	}
+	waitUntil(t, a, tt, "second check settles", func() bool { return !a.hg.updates.busy })
+}

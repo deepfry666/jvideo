@@ -34,7 +34,11 @@ func (a *app) liveCategoriesRow(c *ui.Context) {
 				ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
 				defer cancel()
 				tree := client.LiveCategories(ctx)
-				a.post(func() { nav.tree = tree })
+				a.post(func() {
+					if a.c == client {
+						a.liveNav.tree = tree
+					}
+				})
 			}()
 		}
 	}

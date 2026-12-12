@@ -47,6 +47,9 @@ func DefaultLiveCategories() []LiveCategory {
 }
 
 func (c *Client) LiveCategories(ctx context.Context) []LiveCategory {
+	if c == nil || c.http == nil {
+		return DefaultLiveCategories()
+	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, "https://live.douyin.com/", nil)
 	if err != nil {
 		return DefaultLiveCategories()

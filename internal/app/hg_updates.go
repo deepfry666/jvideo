@@ -130,7 +130,11 @@ func (a *app) hgUpdateTick(c *ui.Context, manual bool) {
 			u.unread++
 		}
 	}
-	if u.empty || u.busy || h.svc == nil || (!manual && now.Before(u.next)) {
+	if u.empty || u.busy || h.svc == nil {
+		return
+	}
+	if !manual && now.Before(u.next) {
+		c.After(u.next.Sub(now))
 		return
 	}
 	u.next = now.Add(hgUpdateInterval)
