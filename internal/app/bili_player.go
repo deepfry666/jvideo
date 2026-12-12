@@ -4075,6 +4075,7 @@ func (a *app) biliPipContent(c *ui.Context, box ui.Element) (nav func(int)) {
 
 	if b != nil && b.live != nil {
 		lp := b.live
+		a.biliLiveNextLine(lp) // the room's own page may draw nothing meanwhile
 		if lp.pl.vp != nil {
 			a.pipVideo.video(c, lp.pl.vp, false, ui.Element{}, 0).Fill().Fit(ui.Contain)
 			a.fitPip(lp.pl.vp.Size())
