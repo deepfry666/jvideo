@@ -750,6 +750,7 @@ func (a *app) biliLiveRoomGrid(c *ui.Context, b *biliApp, key string, l *biliLiv
 		return row
 	}
 
+	a.registerBackToTopList(&l.list)
 	ui.List(c.Key("bili-live-grid:"+key), &l.list, totalRows, func(row int) {
 		if row >= nRows-2 && l.hasMore && !l.loading && l.err == "" && onMore != nil {
 			onMore()

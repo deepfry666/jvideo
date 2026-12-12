@@ -475,6 +475,7 @@ func (a *app) view(c *ui.Context) {
 	}()
 
 	liveInputFocused := a.isShortVideo() && a.liveChat != nil && c.Focused(a.liveChat.input)
+	dmInputFocused := a.dms != nil && a.dms.open >= 0 && c.Focused(a.dms.input)
 	commentInputFocused := a.isShortVideo() && a.sheet != nil && a.sheet.tab == sheetTabComments && (c.Focused(a.sheet.draft.input) || a.sheet.draft.emojiOpen || a.sheet.draft.mention.open)
 	settingsInputFocused := c.Focused(a.hgSignerURLBox) || c.Focused(a.hgSignerTokenBox) || c.Focused(a.dmBlockBox) || c.Focused(a.sponsor.serverBox) ||
 		c.Focused(a.ext.argsBox) || c.Focused(a.settingsKeyBox) || c.Focused(a.uiFontBox) ||
@@ -490,7 +491,7 @@ func (a *app) view(c *ui.Context) {
 	fqInputFocused := a.mode == modeFanqie && a.fq != nil && a.fq.inputFocused(c)
 	collectFolderInput := a.collectFolders != nil && a.collectFolders.open && a.collectFolders.newOpen
 	modalOpen := a.settingsOpen || a.closePromptOpen || a.quitConfirmOpen || a.upd.modalOpen() || a.group.open || a.relations.open || a.picViewer.open || giftOpen || a.hgModalOpen() || a.biliModalOpen() || a.neteaseModalOpen() || a.fqModalOpen() || a.hubUI.open || a.dl.open || ((a.loginOpen || a.dlConfirm != nil || a.lv.modalOpen()) && a.isShortVideo())
-	textFocused := liveInputFocused || commentInputFocused || settingsInputFocused || hgSearchFocused || biliSearchFocused || biliPlayerInputFocused || neteaseSearchFocused || fqInputFocused || c.Focused(a.searchBox) || c.Focused(a.shareBox) || c.Focused(a.dmBox) || collectFolderInput || c.Focused(a.lv.catBox) || c.Focused(a.split.picker.searchBox)
+	textFocused := liveInputFocused || dmInputFocused || commentInputFocused || settingsInputFocused || hgSearchFocused || biliSearchFocused || biliPlayerInputFocused || neteaseSearchFocused || fqInputFocused || c.Focused(a.searchBox) || c.Focused(a.shareBox) || c.Focused(a.dmBox) || collectFolderInput || c.Focused(a.lv.catBox) || c.Focused(a.split.picker.searchBox)
 	if !modalOpen && !textFocused {
 		for _, k := range a.bound(actSplit).combos { // 分屏 (#288)
 			c.OnShortcut(k.mods, k.key, func() {
@@ -600,6 +601,8 @@ func (a *app) view(c *ui.Context) {
 			}
 		}
 		content := func() {
+			a.beginDockBackToTop()
+			defer a.finishDockBackToTop(c)
 			if a.mode != modeDouyin {
 				a.clearPictureClicks()
 			}
@@ -705,6 +708,7 @@ func (a *app) view(c *ui.Context) {
 					})
 				})
 			})
+			a.renderDockBackToTop(c)
 		}
 		root.Children(func() {
 			if a.guestSigner.wv != nil {
@@ -1392,6 +1396,7 @@ func (a *app) grid(c *ui.Context, p *page) {
 		}
 		return row
 	}
+	a.registerBackToTopList(&p.gridList)
 	var viewport ui.Element
 	viewport = ui.List(c.Key("grid:"+p.title), &p.gridList, totalRows, func(row int) {
 		if row >= nCardRows-2 && !p.done && p.msg == "" {
@@ -5383,7 +5388,7 @@ func (a *app) notePanel(c *ui.Context, n *notes) {
 
 // dmPanel is the inbox beside the page: the chats, each its peer and last
 // message, and a chat's messages once one is clicked, the user's on the
-// right. It only reads: replies are for the Douyin app.
+// right. Opening the inbox or a chat leaves messages unread; chats can send text replies.
 func (a *app) dmPanel(c *ui.Context, d *dms) {
 	ui.Column(c.Key("dms")).Width(360).Radius(12).Clip().Background(pal.raised).Children(func() {
 		var open *dy.Chat
@@ -5394,9 +5399,11 @@ func (a *app) dmPanel(c *ui.Context, d *dms) {
 			title := "私信"
 			if open != nil {
 				if iconButton(c.Key("inbox"), iconBack, 16, pal.muted, "返回私信列表").Clicked() {
-					d.open = -1
+					a.closeChat(d)
+					open = nil
+				} else {
+					title = open.Peer.Name
 				}
-				title = open.Peer.Name
 			}
 			ui.Text(c, tl(title)).FontSize(14).FontWeight(600).TextColor(pal.text).Grow(1).SingleLine().Shrink(1).MinWidth(0).Margin(0, 8)
 			if iconButton(c.Key("close"), iconClose, 16, pal.muted, "关闭私信").Clicked() {
@@ -5449,7 +5456,34 @@ func (a *app) dmPanel(c *ui.Context, d *dms) {
 				})
 			}
 		})
-		ui.Text(c, tl("只读，不会标为已读；回复请用抖音 App")).FontSize(11).TextColor(pal.faint).Margin(6, 16, 12, 16)
+		if open == nil {
+			ui.Text(c, tl("打开不会标为已读；点进会话可回复文本")).FontSize(11).TextColor(pal.faint).Margin(6, 16, 12, 16)
+		} else {
+			a.dmReplyInput(c, d, open)
+		}
+	})
+}
+
+func (a *app) dmReplyInput(c *ui.Context, d *dms, open *dy.Chat) {
+	ui.Column(c.Key("dm-compose")).Padding(8, 14, 12, 14).Gap(6).Children(func() {
+		ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
+			in := ui.TextInputBase(c.Key("dm-input"), &d.draft).Bind(&d.input).Grow(1).Shrink(1).MinWidth(0).
+				Height(32).PaddingX(9).Radius(7).Background(pal.hover).FontSize(13).
+				Placeholder(tl("回复私信…")).Label(tl("私信回复内容")).Disabled(d.sending)
+			button := ui.Button(c.Key("dm-send"), tl(onOff(d.sending, "发送中…", "发送"))).Label(tl("发送私信")).
+				Disabled(d.sending || strings.TrimSpace(d.draft) == "" || open.ShortID == 0)
+			if in.Changed() {
+				d.sendError = ""
+			}
+			if (in.Submitted() && !in.Composing()) || button.Clicked() {
+				a.sendDirectMessage(d)
+			}
+		})
+		if d.sendError != "" {
+			ui.Text(c, tl(d.sendError)).FontSize(11).TextColor(commentLinkColor)
+		} else {
+			ui.Text(c, tl("打开不会标为已读")).FontSize(11).TextColor(pal.faint)
+		}
 	})
 }
 
@@ -5728,6 +5762,7 @@ var (
 	iconGrid        = strokeIcon(`<rect x="3.5" y="3.5" width="7" height="7" rx="1.5"/><rect x="13.5" y="3.5" width="7" height="7" rx="1.5"/><rect x="3.5" y="13.5" width="7" height="7" rx="1.5"/><rect x="13.5" y="13.5" width="7" height="7" rx="1.5"/>`)
 	iconSpark       = strokeIcon(`<path d="M12 3v4"/><path d="M12 17v4"/><path d="M3 12h4"/><path d="M17 12h4"/><path d="m6 6 2.5 2.5"/><path d="m15.5 15.5 2.5 2.5"/><path d="m6 18 2.5-2.5"/><path d="m15.5 8.5 2.5-2.5"/>`)
 	iconBack        = strokeIcon(`<path d="m15 18-6-6 6-6"/>`)
+	iconBackToTop   = strokeIcon(`<path d="M5 5h14"/><path d="M12 19V9"/><path d="m7 14 5-5 5 5"/>`)
 	iconComment     = fillIcon(`<path d="M12 3C6.5 3 2 6.8 2 11.5c0 2.6 1.4 4.9 3.6 6.5L5 21.5l4-2c.9.2 1.9.3 3 .3 5.5 0 10-3.8 10-8.5S17.5 3 12 3z"/>`)
 	iconDownload    = strokeIcon(`<path d="M12 3v12"/><path d="m7 10 5 5 5-5"/><path d="M5 21h14"/>`)
 	iconCheck       = strokeIcon(`<path d="M20 6 9 17l-5-5"/>`)

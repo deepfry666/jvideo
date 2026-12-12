@@ -243,3 +243,30 @@ func TestFQSplitSidePaneHidesVideoSurfaceOverFQModal(t *testing.T) {
 	}
 	_ = fq.BuiltinSourceID
 }
+
+// 点击翻页 (#577) is picked in Jvideo's 频道与账号 settings and kept across
+// restarts through Jvideo's own fqPutSettings / fqLoadSettings.
+func TestFQTapTurnSettingPersists(t *testing.T) {
+	a := settingsApp(t, `{}`)
+	a.posted = make(chan func(), 64)
+	a.newFQService = newOfflineFQService
+	a.mode = modeFanqie
+	a.openModeSettings(modeFanqie)
+	tt := newTester(a)
+	tt.Frame()
+	tvClickScrolled(t, a, tt, "左中右")
+	tt.Frame()
+	if got := a.fqTapTurnValue(); got != fqTapTurnLCR {
+		t.Fatalf("picked 左中右, tap turn = %q", got)
+	}
+	flushTestSettings(t, a)
+
+	b := withRoots(&app{pages: []*page{stub("推荐", 1)}})
+	b.loadSettings(a.settingsFile)
+	if got := b.fqTapTurnValue(); got != fqTapTurnLCR {
+		t.Fatalf("after reload tap turn = %q", got)
+	}
+	if fqSettingsEqual(b.current(), settings{}) {
+		t.Fatal("a picked tap turn must count as a settings change")
+	}
+}

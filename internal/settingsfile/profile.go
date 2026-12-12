@@ -93,6 +93,7 @@ type Profile[Enhance, TTS, Subtitle any] struct {
 	FQPaperTheme         string    `json:"fqPaperTheme,omitempty"` // "", "follow", "paper", "sepia", "green", "night"
 	FQPageMode           string    `json:"fqPageMode,omitempty"`
 	FQSpineStyle         string    `json:"fqSpineStyle,omitempty"`
+	FQTapTurn            string    `json:"fqTapTurn,omitempty"`
 	FQCommentsLayout     string    `json:"fqCommentsLayout,omitempty"` // "", "modal", "docked"
 	FQParaBubbles        *bool     `json:"fqParaBubbles,omitempty"`    // nil or true shows inline paragraph comment bubbles
 	FQCacheLimitMB       *int      `json:"fqCacheLimitMB,omitempty"`
