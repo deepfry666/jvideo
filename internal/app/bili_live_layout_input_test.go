@@ -110,23 +110,24 @@ func TestBiliLiveScreenClickDoesNotPause(t *testing.T) {
 		t.Fatalf("single click on Bili live video surface did not wake HUD controls; texts=%q", tt.Texts())
 	}
 
-	// Double click on the live video surface toggles fullscreen while staying playing.
+	// Double click on the live video surface toggles fullscreen while staying playing,
+	// even when minor mouse drift (12 DIPs) resets the platform click counter to 1.
 	tt.Advance(time.Second)
 	tt.ClickAt(sx, sy)
 	tt.Advance(80 * time.Millisecond)
-	tt.ClickAt(sx, sy)
+	tt.ClickAt(sx+12, sy+4)
 	tt.Frame()
 	if lp.paused || !a.theater {
-		t.Fatalf("double click on Bili live stage: paused=%v theater=%v, want false/true", lp.paused, a.theater)
+		t.Fatalf("double click with drift on Bili live stage: paused=%v theater=%v, want false/true", lp.paused, a.theater)
 	}
 	a.winFS = true // headless tester has no OS window callback; mirror OS fullscreen state
 	tt.Advance(time.Second)
 	tt.ClickAt(sx, sy)
 	tt.Advance(80 * time.Millisecond)
-	tt.ClickAt(sx, sy)
+	tt.ClickAt(sx+10, sy-5)
 	tt.Frame()
 	if lp.paused || a.theater {
-		t.Fatalf("second double click on Bili live stage: paused=%v theater=%v, want false/false", lp.paused, a.theater)
+		t.Fatalf("second double click with drift on Bili live stage: paused=%v theater=%v, want false/false", lp.paused, a.theater)
 	}
 	a.winFS = false
 
@@ -144,6 +145,7 @@ func TestBiliLiveScreenClickDoesNotPause(t *testing.T) {
 	// Single click on the live surface while paused must not unexpectedly resume.
 	tt.Advance(time.Second)
 	tt.ClickAt(sx, sy)
+	tt.Advance(pictureDoubleClickDelay + 50*time.Millisecond)
 	tt.Frame()
 	if !lp.paused {
 		t.Fatal("single click on paused Bili live surface unexpectedly resumed playback")
@@ -156,5 +158,62 @@ func TestBiliLiveScreenClickDoesNotPause(t *testing.T) {
 	tt.Frame()
 	if lp.paused {
 		t.Fatal("toolbar resume button did not resume Bili live")
+	}
+}
+
+func TestLongVideoDoubleClickNeverPausesAndToleratesMouseDrift(t *testing.T) {
+	t.Parallel()
+	a, tt := biliPipApp(t)
+	a.now = tt.Now
+	bp := a.bili.player
+	tt.SetSize(1400, 860)
+	tt.Frame()
+	tt.Frame()
+
+	const sx, sy = 480, 380
+
+	// Tap 1 must not pause immediately while waiting for double-click disambiguation.
+	tt.ClickAt(sx, sy)
+	tt.Frame()
+	if bp.paused {
+		t.Fatal("first tap of double click paused playback immediately")
+	}
+
+	// Tap 2 with 12 DIP mouse drift (exceeding Windows SM_CXDOUBLECLK/2 = 2-3px)
+	// must still enter fullscreen and never pause playback.
+	tt.Advance(100 * time.Millisecond)
+	tt.ClickAt(sx+12, sy+6)
+	tt.Frame()
+	if bp.paused || !a.theater {
+		t.Fatalf("double click with drift into fullscreen: paused=%v theater=%v, want false/true", bp.paused, a.theater)
+	}
+	tt.Advance(pictureDoubleClickDelay + 50*time.Millisecond)
+	tt.Frame()
+	if bp.paused {
+		t.Fatal("pending single click fired after double click entered fullscreen")
+	}
+
+	// Double click again (with drift) exits fullscreen without pausing.
+	a.winFS = true
+	tt.ClickAt(sx, sy)
+	tt.Advance(90 * time.Millisecond)
+	tt.ClickAt(sx-10, sy+8)
+	tt.Frame()
+	if bp.paused || a.theater {
+		t.Fatalf("double click with drift out of fullscreen: paused=%v theater=%v, want false/false", bp.paused, a.theater)
+	}
+	a.winFS = false
+	tt.Advance(pictureDoubleClickDelay + 50*time.Millisecond)
+	tt.Frame()
+	if bp.paused {
+		t.Fatal("pending single click fired after double click exited fullscreen")
+	}
+
+	// Standalone single click pauses cleanly once pictureDoubleClickDelay elapses.
+	tt.ClickAt(sx, sy)
+	tt.Advance(pictureDoubleClickDelay + 50*time.Millisecond)
+	tt.Frame()
+	if !bp.paused {
+		t.Fatal("single click on long video did not pause after double-click delay")
 	}
 }

@@ -3093,26 +3093,104 @@ func wheelVolume(ev ui.InputEvent) (float64, bool) {
 	return math.Copysign(step, -float64(ev.DY)), true
 }
 
-// videoInput is what the pointer does over a long video's picture (#194): a
-// click plays or pauses it (when toggle is non-nil); a double click goes full
-// screen or back, the first click's pause undone; the wheel turns the sound up
-// or down rather than going to another episode.
-func (a *app) videoInput(toggle func()) func(ui.InputEvent) bool {
+// videoClick disambiguates single-click play/pause from double-click
+// fullscreen on long-video and live stages.
+//
+// Delaying single-click pause by pictureDoubleClickDelay avoids pausing
+// playback or flashing the play icon on the first click of a double click,
+// and matching a second tap within pictureDoubleClickSlop (32 DIPs) keeps
+// double-click fullscreen reliable on Windows even when minor mouse drift
+// resets the platform's 2-3px SM_CXDOUBLECLK counter back to 1.
+type videoClick struct {
+	pressing bool
+	downAt   time.Time
+	x, y     float32
+	due      time.Time
+	toggle   func()
+	absorbed bool
+}
+
+func (vc *videoClick) clear() {
+	*vc = videoClick{}
+}
+
+func (vc *videoClick) settle(c *ui.Context, active bool) {
+	if vc.due.IsZero() {
+		return
+	}
+	if !active {
+		vc.clear()
+		return
+	}
+	if vc.pressing {
+		return
+	}
+	if wait := vc.due.Sub(c.Now()); wait >= time.Millisecond {
+		c.After(wait)
+		return
+	}
+	toggle, absorbed := vc.toggle, vc.absorbed
+	vc.clear()
+	if !absorbed && toggle != nil {
+		toggle()
+	}
+}
+
+func (a *app) handleVideoInput(vc *videoClick, blur *blurResumeClick, toggle, toggleFullScreen func()) func(ui.InputEvent) bool {
 	return func(ev ui.InputEvent) bool {
 		switch {
 		case ev.Kind == ui.InputPointerDown && ev.Button == 0:
-			a.blurClick.onPointerDown(a.clockNow(), ev.Clicks, a.blurResume != nil)
+			blur.onPointerDown(a.clockNow(), ev.Clicks, a.blurResume != nil)
+			vc.pressing = true
+			vc.downAt = a.pictureEventNow(ev)
 			return true
 		case ev.Kind == ui.InputPointerUp && ev.Button == 0:
-			suppressed := a.blurClick.onPointerUp(a.clockNow(), ev.Clicks, ev.Canceled, toggle != nil)
-			if !ev.Canceled {
-				if !suppressed && toggle != nil {
-					toggle()
-				}
-				if ev.Clicks == 2 {
-					a.toggleFullScreen()
+			downAt := vc.downAt
+			vc.pressing = false
+			vc.downAt = time.Time{}
+			suppressed := blur.onPointerUp(a.clockNow(), ev.Clicks, ev.Canceled, false)
+			if ev.Canceled {
+				return true
+			}
+			now := a.pictureEventNow(ev)
+			if downAt.IsZero() {
+				downAt = now
+			}
+			if !vc.due.IsZero() && !downAt.After(vc.due) {
+				ddx, ddy := float64(ev.X-vc.x), float64(ev.Y-vc.y)
+				if ev.Clicks >= 2 || math.Hypot(ddx, ddy) <= pictureDoubleClickSlop {
+					vc.clear()
+					if toggleFullScreen != nil {
+						toggleFullScreen()
+					}
+					return true
 				}
 			}
+			if ev.Clicks == 2 && vc.due.IsZero() {
+				vc.clear()
+				if toggleFullScreen != nil {
+					toggleFullScreen()
+				}
+				return true
+			}
+			vc.x, vc.y = ev.X, ev.Y
+			vc.due = now.Add(pictureDoubleClickDelay)
+			vc.toggle = toggle
+			vc.absorbed = suppressed
+			return true
+		}
+		return false
+	}
+}
+
+// videoInput is what the pointer does over a long video's picture (#194): a
+// click plays or pauses it (when toggle is non-nil) after confirming it is not
+// a double click; a double click goes full screen or back without pausing; the
+// wheel turns the sound up or down rather than going to another episode.
+func (a *app) videoInput(toggle func()) func(ui.InputEvent) bool {
+	click := a.handleVideoInput(&a.videoClick, &a.blurClick, toggle, a.toggleFullScreen)
+	return func(ev ui.InputEvent) bool {
+		if click(ev) {
 			return true
 		}
 		if d, ok := wheelVolume(ev); ok {

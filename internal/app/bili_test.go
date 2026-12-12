@@ -1805,6 +1805,7 @@ func TestBiliTheaterStageMovesWindowAndKeepsCommentsOnPicture(t *testing.T) {
 		t.Fatal("a press on the stage's top edge in 网页全屏 paused instead of moving the window")
 	}
 	tt.ClickAt(400, 400)
+	tt.Advance(pictureDoubleClickDelay + 50*time.Millisecond)
 	tt.Frame()
 	if bp.paused == paused {
 		t.Fatal("a click on the picture did not pause")

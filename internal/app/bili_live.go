@@ -161,6 +161,7 @@ func (a *app) biliLivePlaying() bool {
 // biliReleaseLive tears down the active live room without leaving full screen
 // or theater, so opening another video/PGC/live keeps the current window state (#281).
 func (a *app) biliReleaseLive() {
+	a.videoClick.clear()
 	if a.bili != nil && a.bili.live != nil {
 		a.bili.live.closeAll()
 		a.bili.live = nil
@@ -1011,6 +1012,7 @@ func (a *app) biliLiveStage(c *ui.Context, b *biliApp, lp *biliLivePlayer, attac
 	}
 	box.Children(func() {
 		picture := ui.Box(c.Key("bili-live-pic")).Absolute().Top(0).Left(0).Right(0).Bottom(0)
+		a.videoClick.settle(c, !a.pipOn)
 		if !a.pipOn {
 			base := a.videoInput(nil)
 			picture.HandleInput(func(ev ui.InputEvent) bool {
