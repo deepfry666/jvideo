@@ -561,6 +561,10 @@ type app struct {
 	// 播放时隐藏侧栏: while a video plays the dock waits past the window's
 	// left edge, and the page takes its room (dockAway, #331).
 	dockAwayWhilePlaying bool
+	dockFrameRect        dockFrameMetrics
+	backToTop            backToTopTarget
+	dockBackToTopKey     string
+	dockBackToTopVisible bool
 	// softwareRender opts Windows into MYGO_GPU=0 (CPU + GDI) on launch when
 	// D3D11 flip-model swapchains clash with HDR/OSD hooks (#457).
 	softwareRender bool
@@ -626,6 +630,7 @@ type app struct {
 
 	// sendWatched tells Douyin a video was watched; a test puts its own (watched.go).
 	sendWatched func(id, authorUID string, awemeType int) error
+	sendDM      func(ch dy.Chat, text string) (dy.Message, error)
 	watched     []dy.Video // watched, not yet told
 	telling     []dy.Video // the batch being told, nil when none
 	watchTimer  *time.Timer
@@ -684,9 +689,10 @@ type app struct {
 	fqPaperTheme         string // "", "follow", "paper", "sepia", "green", "night"
 	fqPageMode           string // "", "scroll", "paged"
 	fqSpineStyle         string
-	fqCacheLimitMB       int  // default 100 (0..2048); paired with fqCacheLimitSet
-	fqCacheLimitSet      bool // true once explicitly configured (keeps 0 distinct from default)
-	fqRecordHistoryOff   bool // inverted so zero-value app records reading history
+	fqTapTurn            string // "", "off", "lr", "lcr"
+	fqCacheLimitMB       int    // default 100 (0..2048); paired with fqCacheLimitSet
+	fqCacheLimitSet      bool   // true once explicitly configured (keeps 0 distinct from default)
+	fqRecordHistoryOff   bool   // inverted so zero-value app records reading history
 	fqSidecarURL         string
 	fqSidecarAllowRemote bool
 	fqSidecarChapterPath string
@@ -790,17 +796,45 @@ type notes struct {
 // show of them that the messages leave out, and what a click plays at once;
 // one asked for and not yet read has no ID.
 type dms struct {
-	chats   []dy.Chat
-	open    int
-	loading bool
-	msg     string
-	works   map[string]dy.Video
+	chats     []dy.Chat
+	open      int
+	loading   bool
+	msg       string
+	works     map[string]dy.Video
+	drafts    map[string]string
+	draft     string
+	input     ui.Handle
+	sending   bool
+	sendChat  string
+	sendError string
+}
+
+func (a *app) saveDMDraft(d *dms) {
+	if d.open < 0 || d.open >= len(d.chats) {
+		return
+	}
+	id := d.chats[d.open].ID
+	if d.draft == "" {
+		delete(d.drafts, id)
+		return
+	}
+	if d.drafts == nil {
+		d.drafts = make(map[string]string)
+	}
+	d.drafts[id] = d.draft
+}
+
+func (a *app) closeChat(d *dms) {
+	a.saveDMDraft(d)
+	d.open, d.draft, d.sendError = -1, "", ""
 }
 
 // openChat shows chat i of the inbox and reads the works it shares, the
 // latest first, as the latest are what shows.
 func (a *app) openChat(d *dms, i int) {
+	a.saveDMDraft(d)
 	d.open = i
+	d.draft, d.sendError = d.drafts[d.chats[i].ID], ""
 	if d.works == nil {
 		d.works = map[string]dy.Video{}
 	}
@@ -830,6 +864,92 @@ func (a *app) openChat(d *dms, i int) {
 				a.post(func() { d.works[id] = v })
 			}
 		}
+	}()
+}
+
+func (a *app) sendDirectMessage(d *dms) {
+	if d == nil || d.sending || d.open < 0 || d.open >= len(d.chats) {
+		return
+	}
+	send := a.sendDM
+	if send == nil && a.c != nil {
+		send = a.c.SendDirectMessage
+	}
+	if send == nil {
+		d.sendError = "要先扫码登录抖音"
+		return
+	}
+	draft := d.draft
+	text := strings.TrimSpace(draft)
+	if text == "" {
+		return
+	}
+	ch := d.chats[d.open]
+	if ch.ID == "" || ch.ShortID == 0 {
+		d.sendError = "当前会话暂不支持回复"
+		return
+	}
+	d.sending, d.sendChat, d.sendError = true, ch.ID, ""
+	go func() {
+		msg, err := send(ch, text)
+		a.post(func() {
+			if a.dms != d {
+				return
+			}
+			d.sending, d.sendChat = false, ""
+			viewingSentChat := d.open >= 0 && d.open < len(d.chats) && d.chats[d.open].ID == ch.ID
+			if err != nil {
+				showErr := func(msg string) {
+					if a.dms == d && d.open >= 0 && d.open < len(d.chats) && d.chats[d.open].ID == ch.ID {
+						d.sendError = msg
+					} else {
+						a.toast = msg
+					}
+				}
+				switch {
+				case errors.Is(err, dy.ErrNeedLogin):
+					a.signedIn = false
+					a.openLogin()
+					showErr(err.Error())
+				case errors.Is(err, dy.ErrVerify):
+					showErr("需要完成验证，验证后请再点发送")
+					if !a.verifyFor(d, "/aweme/v1/web/im/spotlight/relation/?device_platform=webapp&aid=6383&channel=channel_pc_web&count=1&source=coldup", func() {
+						showErr("验证已完成，请再点发送")
+					}, nil) {
+						a.web.destroy()
+					}
+				default:
+					showErr(err.Error())
+				}
+				return
+			}
+			msg.Mine = true
+			if msg.Text == "" {
+				msg.Text = text
+			}
+			if msg.Time.IsZero() {
+				msg.Time = time.Now()
+			}
+			for i, existing := range d.chats {
+				if existing.ID != ch.ID {
+					continue
+				}
+				existing.Msgs = append(existing.Msgs, msg)
+				copy(d.chats[1:i+1], d.chats[:i])
+				d.chats[0] = existing
+				// Moving i to the front shifts only the conversations before i.
+				if viewingSentChat {
+					d.open = 0
+				} else if d.open >= 0 && d.open < i {
+					d.open++
+				}
+				break
+			}
+			delete(d.drafts, ch.ID)
+			if viewingSentChat && d.draft == draft {
+				d.draft = ""
+			}
+		})
 	}()
 }
 
@@ -3148,7 +3268,7 @@ func (a *app) escape() {
 		return
 	}
 	if a.dms != nil && a.dms.open >= 0 {
-		a.dms.open = -1
+		a.closeChat(a.dms)
 		return
 	}
 	if a.sheet != nil || a.notes != nil || a.dms != nil {
@@ -5090,6 +5210,7 @@ func (a *app) attachDouyinClient(c *dy.Client) {
 	a.markNotInterested, a.setRecommended = c.MarkNotInterested, c.SetRecommended
 	a.setLater = c.SetWatchLater
 	a.sendWatched = c.Watched
+	a.sendDM = c.SendDirectMessage
 	a.sendDanmaku = func(id string, at time.Duration, text string) error {
 		if a.me.UID == "" {
 			return errors.New("账号还没载入")
