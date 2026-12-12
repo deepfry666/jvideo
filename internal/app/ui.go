@@ -2833,6 +2833,10 @@ func (a *app) pipView(c *ui.Context) {
 			box.Center().Children(func() {
 				ui.Text(c, tl(onOff(a.mode == modeHongguo, "在主窗口里选一部剧播放", "在主窗口里选一个视频播放"))).FontSize(13).TextColor(vid.muted)
 			})
+			a.pipCloseButton(c, true, func() {
+				a.setPip(false)
+				a.redraw()
+			})
 			return
 		case s.albumOpen(): // the picture shown, moving on here too: the main window may draw nothing meanwhile
 			if wait := a.tickAlbum(s, a.clockNow()); wait > 0 {
@@ -2873,54 +2877,88 @@ func (a *app) pipView(c *ui.Context) {
 				return fly(w, h, late)
 			})
 		}
-		if !box.Hovered() && !paused {
-			return
-		}
-		ui.Column(c).Absolute().Left(0).Right(0).Bottom(0).Gradient(ui.RGBA(0, 0, 0, 0), ui.RGBA(0, 0, 0, 0.6), 180).Children(func() {
-			if progress != nil {
-				progress()
-			}
-			ui.Row(c).Height(36).PaddingX(8).Gap(4).AlignItems(ui.Center).Children(func() {
-				stepButton := func(key string, icon *ui.SVG, label string, can bool, d int) {
-					b := iconButton(c.Key(key), icon, 15, onOff(can, white, vid.faint), label)
-					if !can {
-						b.Disabled(true)
-					} else if b.Clicked() {
-						step(d)
+		showControls := box.Hovered() || paused
+		if showControls {
+			ui.Column(c).Absolute().Left(0).Right(0).Bottom(0).Gradient(ui.RGBA(0, 0, 0, 0), ui.RGBA(0, 0, 0, 0.6), 180).Children(func() {
+				if progress != nil {
+					progress()
+				}
+				ui.Row(c).Height(36).PaddingX(8).Gap(4).AlignItems(ui.Center).Children(func() {
+					stepButton := func(key string, icon *ui.SVG, label string, can bool, d int) {
+						b := iconButton(c.Key(key), icon, 15, onOff(can, white, vid.faint), label)
+						if !can {
+							b.Disabled(true)
+						} else if b.Clicked() {
+							step(d)
+							a.redraw()
+						}
+					}
+					if step != nil {
+						stepButton("pip-prev", iconBack, prevLabel, canPrev, -1)
+					}
+					if iconButton(c.Key("pip-toggle"), onOff(paused, iconPlay, iconPause), 16, white, onOff(paused, "播放", "暂停")).Clicked() {
+						toggle()
 						a.redraw()
 					}
-				}
-				if step != nil {
-					stepButton("pip-prev", iconBack, prevLabel, canPrev, -1)
-				}
-				if iconButton(c.Key("pip-toggle"), onOff(paused, iconPlay, iconPause), 16, white, onOff(paused, "播放", "暂停")).Clicked() {
-					toggle()
-					a.redraw()
-				}
-				if step != nil {
-					stepButton("pip-next", iconNext, nextLabel, canNext, 1)
-				}
-				ui.Text(c, tl(title)).FontSize(12).TextColor(ui.RGBA(255, 255, 255, 0.85)).SingleLine().Grow(1).Shrink(1).MinWidth(0)
-				a.pipShapeButton(c)
-				a.pipPinButton(c)
-				if iconButton(c.Key("pip-stealth"), iconEyeOff, 16, onOff(a.stealth.on, vid.accent, white), onOff(a.stealth.on, "关闭隐身模式", "隐身模式")).Clicked() {
-					a.toggleStealth()
-					a.redraw()
-				}
-				if iconButton(c.Key("pip-back"), iconPipBack, 16, white, "回到主窗口").Clicked() {
-					a.leavePip()
-					a.redraw()
-				}
-				if iconButton(c.Key("pip-close"), iconClose, 15, white, "关闭小窗").Clicked() {
-					if !paused {
-						toggle()
+					if step != nil {
+						stepButton("pip-next", iconNext, nextLabel, canNext, 1)
 					}
-					a.setPip(false)
-					a.redraw()
-				}
+					ui.Text(c, tl(title)).FontSize(12).TextColor(ui.RGBA(255, 255, 255, 0.85)).SingleLine().Grow(1).Shrink(1).MinWidth(0)
+					a.pipShapeButton(c)
+					a.pipPinButton(c)
+					if iconButton(c.Key("pip-stealth"), iconEyeOff, 16, onOff(a.stealth.on, vid.accent, white), onOff(a.stealth.on, "关闭隐身模式", "隐身模式")).Clicked() {
+						a.toggleStealth()
+						a.redraw()
+					}
+					if iconButton(c.Key("pip-back"), iconPipBack, 16, white, "回到主窗口").Clicked() {
+						a.leavePip()
+						a.redraw()
+					}
+				})
 			})
+		}
+		a.pipCloseButton(c, showControls, func() {
+			if !paused {
+				toggle()
+			}
+			a.setPip(false)
+			a.redraw()
 		})
 	})
+}
+
+// pipCloseButton renders a high-contrast circular close button pinned to the
+// top-right corner of 小窗 so it stays unmistakable over bright, dark, or busy
+// video frames even before hovering the window.
+func (a *app) pipCloseButton(c *ui.Context, active bool, onClose func()) {
+	b := ui.ButtonBase(c.Key("pip-close")).
+		Absolute().Top(10).Right(10).
+		Size(30, 30).Radius(999).Center().FocusRing(false).
+		Cursor(ui.CursorPointer).
+		Label(tl("关闭小窗")).Tooltip(tl("关闭小窗")).
+		Shadow(0, 2, 8, 0, ui.RGBA(0, 0, 0, 0.45))
+	bg := ui.RGBA(15, 15, 18, 0.68)
+	border := ui.RGBA(255, 255, 255, 0.34)
+	fg := ui.RGBA(255, 255, 255, 0.95)
+	switch {
+	case b.Hovered():
+		bg = ui.RGBA(232, 58, 70, 0.96)
+		border = ui.RGBA(255, 255, 255, 0.52)
+		fg = white
+	case active:
+		bg = ui.RGBA(15, 15, 18, 0.84)
+		border = ui.RGBA(255, 255, 255, 0.46)
+		fg = white
+	}
+	b.Background(b.AnimateColor("bg", bg, ui.Animation{Duration: 120 * time.Millisecond})).
+		Border(1, b.AnimateColor("bd", border, ui.Animation{Duration: 120 * time.Millisecond})).
+		TextColor(fg)
+	b.Children(func() {
+		pressedIcon(c, b, iconCloseBold, 17)
+	})
+	if b.Clicked() {
+		onClose()
+	}
 }
 
 // pipPinButton toggles whether 小窗 stays pinned above other windows (#531).
@@ -5760,6 +5798,7 @@ var (
 	iconChat        = strokeIcon(`<path d="M22 2 11 13"/><path d="M22 2 15 22l-4-9-9-4z"/>`)
 	iconBell        = strokeIcon(`<path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/>`)
 	iconClose       = strokeIcon(`<path d="M18 6 6 18"/><path d="m6 6 12 12"/>`)
+	iconCloseBold   = ui.MustParseSVG([]byte(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.25" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>`))
 	iconNext        = strokeIcon(`<path d="m9 18 6-6-6-6"/>`)
 	iconZoomIn      = strokeIcon(`<circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/><path d="M11 8v6"/><path d="M8 11h6"/>`)
 	iconLivePhoto   = strokeIcon(`<circle cx="12" cy="12" r="2" fill="currentColor"/><circle cx="12" cy="12" r="5.5"/><circle cx="12" cy="12" r="9.25" stroke-dasharray="1.6 2.4"/>`)

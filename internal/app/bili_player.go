@@ -4016,7 +4016,8 @@ func (a *app) biliPipContent(c *ui.Context, box ui.Element) (nav func(int)) {
 			})
 		}
 
-		if box.Hovered() || bp.paused || bp.dragging {
+		showControls := box.Hovered() || bp.paused || bp.dragging
+		if showControls {
 			hasPrev, hasNext, hasMulti := bp.episodeNav()
 			ui.Column(c.Key("bili-pip-controls")).Absolute().Left(0).Right(0).Bottom(0).
 				Gradient(ui.RGBA(0, 0, 0, 0), ui.RGBA(0, 0, 0, 0.72), 180).Children(func() {
@@ -4055,13 +4056,13 @@ func (a *app) biliPipContent(c *ui.Context, box ui.Element) (nav func(int)) {
 					if iconButton(c.Key("pip-restore"), iconPipReturn, 15, white, "回到播放页").Clicked() {
 						a.biliRestoreFromPip()
 					}
-					if iconButton(c.Key("pip-close"), iconClose, 15, white, "关闭小窗").Clicked() {
-						a.setPip(false)
-						a.redraw()
-					}
 				})
 			})
 		}
+		a.pipCloseButton(c, showControls, func() {
+			a.setPip(false)
+			a.redraw()
+		})
 		return nav
 	}
 
@@ -4106,7 +4107,8 @@ func (a *app) biliPipContent(c *ui.Context, box ui.Element) (nav func(int)) {
 			})
 		}
 
-		if box.Hovered() || lp.paused {
+		showControls := box.Hovered() || lp.paused
+		if showControls {
 			ui.Row(c.Key("bili-pip-live-controls")).Absolute().Left(0).Right(0).Bottom(0).Height(40).PaddingX(8).Gap(4).AlignItems(ui.Center).
 				Gradient(ui.RGBA(0, 0, 0, 0), ui.RGBA(0, 0, 0, 0.72), 180).Children(func() {
 				if iconButton(c.Key("pip-toggle"), onOff(lp.paused, iconPlay, iconPause), 16, white, onOff(lp.paused, "播放", "暂停")).Clicked() {
@@ -4125,17 +4127,21 @@ func (a *app) biliPipContent(c *ui.Context, box ui.Element) (nav func(int)) {
 				if iconButton(c.Key("pip-restore"), iconPipReturn, 15, white, "回到直播间").Clicked() {
 					a.biliRestoreFromPip()
 				}
-				if iconButton(c.Key("pip-close"), iconClose, 15, white, "关闭小窗").Clicked() {
-					a.setPip(false)
-					a.redraw()
-				}
 			})
 		}
+		a.pipCloseButton(c, showControls, func() {
+			a.setPip(false)
+			a.redraw()
+		})
 		return nil
 	}
 
 	box.Center().Children(func() {
 		ui.Text(c, tl("在主窗口里选一个视频播放")).FontSize(13).TextColor(vid.muted)
+	})
+	a.pipCloseButton(c, true, func() {
+		a.setPip(false)
+		a.redraw()
 	})
 	return nil
 }
