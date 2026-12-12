@@ -38,7 +38,8 @@ type slot struct {
 	v dy.Video
 	players
 	loading     bool
-	cached      bool // seeded from disk fast-start cache: refresh PlayURL before playing
+	resolve     func(string) (dy.Video, error) // reads v again by id before it plays, for a bare history record
+	cached      bool                           // seeded from disk fast-start cache: refresh PlayURL before playing
 	cancel      context.CancelFunc
 	loadGen     int
 	gone        bool // dropped while loading: close what arrives
@@ -3851,6 +3852,24 @@ func (a *app) prepare(s *slot) {
 	ctx, cancel := context.WithCancel(context.Background())
 	s.cancel = cancel
 	s.loadGen++
+	if fetch := s.resolve; fetch != nil {
+		id, gen := s.v.ID, s.loadGen
+		go func() {
+			v, err := fetch(id)
+			a.post(func() {
+				cancel()
+				if gen != s.loadGen {
+					return
+				}
+				s.loading, s.cancel, s.err = false, nil, err
+				if err == nil {
+					s.v, s.resolve = v, nil
+					a.prepare(s)
+				}
+			})
+		}()
+		return
+	}
 	if s.v.IsAlbum() {
 		a.prepareAlbum(ctx, s)
 		return

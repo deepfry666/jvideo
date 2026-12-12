@@ -623,6 +623,11 @@ type LiveQuality struct {
 	Label string
 }
 
+type LiveFormat struct {
+	Format string // flv, fmp4 or ts
+	Codec  string
+}
+
 // LivePlayback holds resolved HLS/stream URLs for a live room.
 type LivePlayback struct {
 	RoomID          int64
@@ -636,6 +641,7 @@ type LivePlayback struct {
 	QualityLabel    string
 	AcceptQualities []LiveQuality
 	URLs            []string
+	Formats         map[string]LiveFormat // keyed by stream URL
 	MediaHeaders    map[string]string
 }
 
