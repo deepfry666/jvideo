@@ -490,6 +490,7 @@ func TestSplitWithNeteaseMusicAndDisabledModes(t *testing.T) {
 func TestSplitCloseMainKeepsTheSidePlaying(t *testing.T) {
 	a, tt := newBiliPlayingApp(t, &stubBiliService{})
 	bp := a.bili.player
+	waitUntil(t, a, tt, "stream", func() bool { return bp.pl.vp != nil && !bp.loading && !bp.paused })
 	tt.Frame()
 	tt.Key(0, ui.KeyT)
 	tt.Frame()

@@ -189,6 +189,7 @@ func TestSplitPickerShowsBiliCovers(t *testing.T) {
 	a.splitOpen()
 	a.splitSetSide(modeBili)
 	a.ensureBili().img.fetch = fakeCover
+	tt.Frame() // draws the side, which asks for its feed
 	waitUntil(t, a, tt, "covers beside", func() bool { return tt.HasText(vids[7].Title) })
 	waitUntil(t, a, tt, "the covers", func() bool { return coversIn(a.bili.img) })
 	shotThemes(t, a, tt, "split-picker-bili", nil)
