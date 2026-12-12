@@ -148,7 +148,6 @@ type Enhancement struct {
 
 type Speech struct {
 	Provider       string  `json:"provider,omitempty"`
-	FanqieTone     string  `json:"fanqieTone,omitempty"`
 	SystemVoice    string  `json:"systemVoice,omitempty"`
 	OpenAIBaseURL  string  `json:"openAIBaseURL,omitempty"`
 	OpenAIModel    string  `json:"openAIModel,omitempty"`
