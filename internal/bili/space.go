@@ -48,7 +48,13 @@ type rawDynamicItem struct {
 			Major *struct {
 				Archive   *rawDynamicArchive `json:"archive"`
 				UGCSeason *rawDynamicArchive `json:"ugc_season"`
-				Opus      *struct {
+				PGC       *struct {
+					EPID    flexInt64 `json:"epid"`
+					Cover   string    `json:"cover"`
+					Title   string    `json:"title"`
+					SubType flexInt64 `json:"sub_type"`
+				} `json:"pgc"`
+				Opus *struct {
 					Title   string `json:"title"`
 					Summary *struct {
 						Text string `json:"text"`
@@ -92,6 +98,18 @@ func (it *rawDynamicItem) card() (Video, bool) {
 	major := it.Modules.Dynamic.Major
 	if major == nil {
 		return Video{}, false
+	}
+	if ep := major.PGC; ep != nil && ep.EPID > 0 {
+		v.EPID = int64(ep.EPID)
+		v.Title = cmp.Or(cleanHTMLText(ep.Title), v.Owner.Name)
+		v.Cover = NormalizeImageURL(ep.Cover)
+		for _, category := range PGCCategories {
+			if category.ID == int(ep.SubType) {
+				v.TName = category.Name
+				break
+			}
+		}
+		return v, true
 	}
 	if arc := cmp.Or(major.Archive, major.UGCSeason); arc != nil && strings.TrimSpace(arc.BVID) != "" {
 		v.AID = int64(arc.AID)
@@ -139,13 +157,32 @@ func (c *Client) DynamicVideos(ctx context.Context, q DynamicQuery) (DynamicPage
 	if err := c.requireLogin(); err != nil {
 		return DynamicPage{}, err
 	}
+	// A mixed feed page can contain only posts hidden by the 视频 filter.
+	seen := make(map[string]bool)
+	for {
+		seen[q.Offset] = true
+		page, err := c.dynamicPage(ctx, q)
+		if err != nil || q.All || len(page.Items) > 0 || !page.HasMore {
+			return page, err
+		}
+		if seen[page.NextOffset] {
+			page.HasMore = false
+			return page, nil
+		}
+		q.Offset = page.NextOffset
+	}
+}
+
+func (c *Client) dynamicPage(ctx context.Context, q DynamicQuery) (DynamicPage, error) {
 	offset := strings.TrimSpace(q.Offset)
+	// The server's video filter excludes followed series. Keep episodes and
+	// UP videos in feed order and filter non-video cards locally (#589).
 	params := map[string]string{
-		"type":            "video",
+		"type":            "all",
 		"timezone_offset": "-480",
 	}
-	if q.All {
-		params["type"] = "all"
+	if !q.All && q.MID > 0 {
+		params["type"] = "video"
 	}
 	if q.MID > 0 {
 		params["host_mid"] = strconv.FormatInt(q.MID, 10)
@@ -167,7 +204,7 @@ func (c *Client) DynamicVideos(ctx context.Context, q DynamicQuery) (DynamicPage
 	}
 	out := make([]Video, 0, len(payload.Items))
 	for i := range payload.Items {
-		if v, ok := payload.Items[i].card(); ok && (q.All || v.BVID != "") {
+		if v, ok := payload.Items[i].card(); ok && (q.All || v.BVID != "" || v.EPID > 0) {
 			out = append(out, v)
 		}
 	}

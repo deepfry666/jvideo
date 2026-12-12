@@ -237,7 +237,11 @@ func (a *app) biliLoadDynamic(reset bool) {
 				d.seen = map[string]bool{}
 			}
 			for _, v := range pg.Items {
-				if id := biliFirstNonEmpty(v.BVID, v.Link); id != "" {
+				id := biliFirstNonEmpty(v.BVID, v.Link)
+				if v.EPID > 0 {
+					id = fmt.Sprintf("ep%d", v.EPID)
+				}
+				if id != "" {
 					if d.seen[id] {
 						continue
 					}

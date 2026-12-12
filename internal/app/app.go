@@ -38,7 +38,8 @@ type slot struct {
 	v dy.Video
 	players
 	loading     bool
-	cached      bool // seeded from disk fast-start cache: refresh PlayURL before playing
+	resolve     func(string) (dy.Video, error) // reads v again by id before it plays, for a bare history record
+	cached      bool                           // seeded from disk fast-start cache: refresh PlayURL before playing
 	cancel      context.CancelFunc
 	loadGen     int
 	gone        bool // dropped while loading: close what arrives
@@ -493,6 +494,7 @@ type app struct {
 	volumeHeld          bool         // the volume slider pressed: it stays open while the drag strays
 	pip                 *mygo.Window // 小窗, which shows the current video over other windows
 	pipOn               bool
+	pipPress            pipPress
 	pipUnpinned         bool      // false keeps 小窗 pinned over other windows by default (#531)
 	pipRatio            float64   // the width/height 小窗 was last shaped to (fitPip), 0 for none yet
 	pipShape            string    // 小窗方向, a pipShapes value: "" follows the picture (#371)
@@ -1808,6 +1810,7 @@ func (a *app) setPipMode(on, inactive bool) {
 		return
 	}
 	a.pipOn = on
+	a.pipPress = pipPress{}
 	if !on {
 		a.biliAutoPipActive = false
 		a.blurPip = false
@@ -1834,6 +1837,7 @@ func (a *app) setPipMode(on, inactive bool) {
 		MinWidth:        pipMinW,
 		MinHeight:       pipMinH,
 		StateKey:        "pip",
+		Panel:           runtime.GOOS == "windows", // only the main window belongs in Alt+Tab
 		Frameless:       true,
 		Hidden:          inactive,
 		BackgroundColor: "#000000",
@@ -1853,6 +1857,7 @@ func (a *app) setPipMode(on, inactive bool) {
 		if a.pip == w { // closed from its own window
 			a.pipVideo.hide()
 			a.pip, a.pipOn, a.biliAutoPipActive, a.blurPip = nil, false, false, false
+			a.pipPress = pipPress{}
 			a.stopDetachedBiliPip()
 			if a.mode != modeBili {
 				a.showMain()
@@ -3847,6 +3852,24 @@ func (a *app) prepare(s *slot) {
 	ctx, cancel := context.WithCancel(context.Background())
 	s.cancel = cancel
 	s.loadGen++
+	if fetch := s.resolve; fetch != nil {
+		id, gen := s.v.ID, s.loadGen
+		go func() {
+			v, err := fetch(id)
+			a.post(func() {
+				cancel()
+				if gen != s.loadGen {
+					return
+				}
+				s.loading, s.cancel, s.err = false, nil, err
+				if err == nil {
+					s.v, s.resolve = v, nil
+					a.prepare(s)
+				}
+			})
+		}()
+		return
+	}
 	if s.v.IsAlbum() {
 		a.prepareAlbum(ctx, s)
 		return

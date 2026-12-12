@@ -368,6 +368,20 @@ func (a *app) splitSwap() {
 	}
 }
 
+var iconCloseMain = strokeIcon(`<rect x="2" y="4" width="20" height="16" rx="2"/><path d="M14 4v16M6 10l4 4m0-4-4 4"/>`)
+
+// splitCloseMain turns 分屏 off keeping the side: switchMode carries the side's
+// player and audio into the main pane. It suspends a main-only mode itself, or
+// leaves it on the side for splitClose.
+func (a *app) splitCloseMain() {
+	if !a.split.on || a.split.side == modeNone {
+		return
+	}
+	a.setPip(false)
+	a.switchMode(a.split.side)
+	a.splitClose()
+}
+
 // splitClose turns 分屏 off, letting the side's player and its stream go.
 func (a *app) splitClose() {
 	if !a.split.on {
@@ -595,9 +609,18 @@ func (a *app) sidePane(c *ui.Context, sp sidePlay, playing bool, sideW float32) 
 			})
 			ui.Box(c).Height(1).Background(pal.hairline)
 		}
-		ui.Row(c.Key("split-side-bar")).Height(44).PaddingX(10).Gap(4).AlignItems(ui.Center).Background(pal.raised).Children(func() {
+		title := func() {
 			a.sideModeSwitcher(c)
 			ui.Text(c, tl(sp.title)).FontSize(12.5).TextColor(pal.muted).SingleLine().Grow(1).Shrink(1).MinWidth(0)
+		}
+		narrow := sideW < 440 // the buttons take the whole row
+		if narrow {
+			ui.Row(c.Key("split-side-title")).Height(34).PaddingX(10).Gap(4).AlignItems(ui.Center).Background(pal.raised).Children(title)
+		}
+		ui.Row(c.Key("split-side-bar")).Height(44).PaddingX(10).Gap(4).AlignItems(ui.Center).Justify(ui.End).Background(pal.raised).Children(func() {
+			if !narrow {
+				title()
+			}
 			if side != modeNone {
 				if button(iconSearch, "副栏搜索") {
 					a.splitSearch()
@@ -612,10 +635,18 @@ func (a *app) sidePane(c *ui.Context, sp sidePlay, playing bool, sideW float32) 
 			if !a.split.zoomed && button(iconLayers, onOff(a.split.vertical, "改为左右分屏", "改为上下分屏")) {
 				a.split.vertical = !a.split.vertical
 			}
-			if button(iconClose, "关闭分屏") {
+			if side != modeNone && iconButton(c.Key("split-close-main"), iconCloseMain, 16, pal.text, "关闭主栏").
+				Tooltip(tl("关闭主栏，保留副栏")).Clicked() {
+				a.splitCloseMain()
+			}
+			if iconButton(c.Key("split-close-side"), iconClose, 16, pal.text, "关闭分屏").
+				Tooltip(tl("关闭副栏，保留主栏")).Clicked() {
 				a.splitClose()
 			}
 		})
+		if !a.split.on || a.split.side != side {
+			return // the header closed or moved this pane
+		}
 		stage := ui.ButtonBase(c.Key("split-side-stage")).Grow(1).Clip().FocusRing(false).Label(tl("副栏画面"))
 		stageBg := pal.bg
 		if !picking && playing && sp.vp != nil {

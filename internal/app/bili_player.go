@@ -847,6 +847,10 @@ func biliOrderedMediaURLs(primary string, backups []string) []string {
 // full detail (pages, UGC season, stats), starts playback, and preloads
 // danmaku, comments, and related recommendations.
 func (a *app) biliOpenVideo(v bili.Video) {
+	if v.EPID > 0 {
+		a.biliOpenPGC(0, v.EPID, v.Title, v.Cover)
+		return
+	}
 	a.biliOpenVideoAt(v, 0)
 }
 
@@ -2507,6 +2511,10 @@ func (a *app) biliStage(c *ui.Context, b *biliApp, bp *biliPlayer, attachFooter 
 		if !pipActive {
 			a.biliTick(bp, at, dur)
 		}
+		if bp.paused && bp.seeking {
+			at = bp.seekTo
+			c.AnimationFrame()
+		}
 
 		if !clear && !pipActive {
 			top, height := a.danmakuBand(bp.pl.vp, bounds)
@@ -2557,7 +2565,7 @@ func (a *app) biliStage(c *ui.Context, b *biliApp, bp *biliPlayer, attachFooter 
 
 		a.biliControls(c, bp, at, dur, bounds.W, alpha, wantControls, inlineDM)
 		if !clear && bp.pl.vp != nil { // 清屏 shows no bars (#330)
-			a.miniProgress(c, "bili-mini-progress", bp.at, dur, !bp.paused, alpha, pal.accent)
+			a.miniProgress(c, "bili-mini-progress", bp.currentPos, dur, !bp.paused, alpha, pal.accent)
 		}
 	})
 }
@@ -3989,12 +3997,13 @@ func (a *app) biliPipContent(c *ui.Context, box ui.Element) (nav func(int)) {
 			c.After(500 * time.Millisecond)
 		}
 
+		a.pipPicture(c, a.biliTogglePlay)
 		errMsg := bp.errMsg
 		if errMsg == "" && bp.pl.vp != nil && bp.pl.vp.Err() != nil && !errors.Is(bp.pl.vp.Err(), io.EOF) {
 			errMsg = bp.pl.vp.Err().Error()
 		}
 		if errMsg != "" {
-			ui.Column(c.Key("bili-pip-err")).Absolute().Top(0).Left(0).Right(0).Bottom(0).Center().Padding(16).Gap(8).Children(func() {
+			ui.Column(c.Key("bili-pip-err")).Absolute().Top(0).Left(0).Right(0).Bottom(0).Center().Padding(16).Gap(8).PassThrough().Children(func() {
 				ui.Text(c, tl(errMsg)).FontSize(12).TextColor(white).MaxLines(2).TextAlign(ui.Center)
 				if ui.Button(c.Key("bili-pip-retry"), tl("重试")).Clicked() {
 					bp.errMsg = ""
@@ -4067,6 +4076,7 @@ func (a *app) biliPipContent(c *ui.Context, box ui.Element) (nav func(int)) {
 
 	if b != nil && b.live != nil {
 		lp := b.live
+		a.biliLiveNextLine(lp) // the room's own page may draw nothing meanwhile
 		if lp.pl.vp != nil {
 			a.pipVideo.video(c, lp.pl.vp, false, ui.Element{}, 0).Fill().Fit(ui.Contain)
 			a.fitPip(lp.pl.vp.Size())
@@ -4086,12 +4096,13 @@ func (a *app) biliPipContent(c *ui.Context, box ui.Element) (nav func(int)) {
 		if lp.pl.vp != nil && !lp.paused {
 			c.After(500 * time.Millisecond)
 		}
+		a.pipPicture(c, nil)
 		errMsg := lp.errMsg
 		if errMsg == "" && lp.pl.vp != nil && lp.pl.vp.Err() != nil && !errors.Is(lp.pl.vp.Err(), io.EOF) {
 			errMsg = lp.pl.vp.Err().Error()
 		}
 		if errMsg != "" {
-			ui.Column(c.Key("bili-pip-live-err")).Absolute().Top(0).Left(0).Right(0).Bottom(0).Center().Padding(16).Gap(8).Children(func() {
+			ui.Column(c.Key("bili-pip-live-err")).Absolute().Top(0).Left(0).Right(0).Bottom(0).Center().Padding(16).Gap(8).PassThrough().Children(func() {
 				ui.Text(c, tl(errMsg)).FontSize(12).TextColor(white).MaxLines(2).TextAlign(ui.Center)
 				if ui.Button(c.Key("bili-pip-live-retry"), tl("重试")).Clicked() {
 					a.biliLoadLiveStream(lp)
@@ -4134,6 +4145,7 @@ func (a *app) biliPipContent(c *ui.Context, box ui.Element) (nav func(int)) {
 		return nil
 	}
 
+	a.pipPicture(c, nil)
 	box.Center().Children(func() {
 		ui.Text(c, tl("在主窗口里选一个视频播放")).FontSize(13).TextColor(vid.muted)
 	})

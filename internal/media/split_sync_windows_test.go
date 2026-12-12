@@ -9,6 +9,24 @@ import (
 	"github.com/egoist/mygo/audio"
 )
 
+func TestWindowsSplitSeekWaitsForMovingPicture(t *testing.T) {
+	l, _ := reenteringLive(t)
+	ap := audio.NewPlayer(&silentPCMDecoder{frames: 10 * sampleRate})
+	ap.SetVolume(0)
+	l.split = &splitAudio{split: fakeSplitSource{dur: 10 * time.Second}, p: ap}
+	l.Play()
+	l.Seek(5 * time.Second)
+	l.Sync()
+	if ap.Playing() {
+		t.Fatal("audio started on the reported target before the picture moved")
+	}
+	l.Player().Seek(5*time.Second + time.Second/30)
+	l.Sync()
+	if !ap.Playing() || ap.Position() < 5*time.Second {
+		t.Fatalf("audio did not resume at the new picture, position %v", ap.Position())
+	}
+}
+
 // #507: Driving splitAudio.syncVideoLocked at l.speed=2.0 when video advances
 // monotonically at 0.85x must not backward-seek audio, and a subsequent genuine
 // backward video jump (20s -> 5s) must immediately seek audio to 5s.

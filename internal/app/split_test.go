@@ -182,7 +182,7 @@ func TestSplitSideBarClearsWindowButtons(t *testing.T) {
 	const winW = 1100
 	tt.Frame()
 	a.splitOpen()
-	labels := []string{"红果短剧", "副栏搜索", "副栏静音", "交换主副栏", "副栏全屏", "退出副栏全屏", "改为上下分屏", "关闭分屏", "切换浅色主题", "切换深色主题", "窗口置顶", "设置"}
+	labels := []string{"红果短剧", "副栏搜索", "副栏静音", "交换主副栏", "副栏全屏", "退出副栏全屏", "改为上下分屏", "关闭主栏", "关闭分屏", "切换浅色主题", "切换深色主题", "窗口置顶", "设置"}
 	clearOf := func(name string, bar ui.TitleBar) {
 		t.Helper()
 		tt.SetTitleBar(bar)
@@ -205,6 +205,12 @@ func TestSplitSideBarClearsWindowButtons(t *testing.T) {
 	clearOf("左右, Windows", windows)
 	a.split.percent = float32(100*(winW-280)) / winW // the side as narrow as the divider goes
 	clearOf("左右 at its narrowest, Windows", windows)
+	shot(t, tt, "split-narrow.png")
+	for _, label := range []string{"关闭主栏", "关闭分屏"} {
+		if r, ok := tt.Find(label); !ok || r.X < winW-280 || r.X+r.W > winW || r.W < 20 {
+			t.Errorf("%s out of reach on narrow side pane: %+v", label, r)
+		}
+	}
 	a.split.percent = 50
 	clearOf("左右, macOS", macOS)
 	a.split.zoomed = true
@@ -477,5 +483,29 @@ func TestSplitWithNeteaseMusicAndDisabledModes(t *testing.T) {
 	tt.Frame()
 	if a.split.side == modeBili {
 		t.Fatalf("disabled modeBili remained in split side: on=%v side=%v", a.split.on, a.split.side)
+	}
+}
+
+// 关闭主栏 keeps what plays beside: its player goes on in the main pane (#588).
+func TestSplitCloseMainKeepsTheSidePlaying(t *testing.T) {
+	a, tt := newBiliPlayingApp(t, &stubBiliService{})
+	bp := a.bili.player
+	waitUntil(t, a, tt, "stream", func() bool { return bp.pl.vp != nil && !bp.loading && !bp.paused })
+	tt.Frame()
+	tt.Key(0, ui.KeyT)
+	tt.Frame()
+	if !a.split.on || a.split.side != modeBili || a.mode == modeBili {
+		t.Fatalf("setup: on %v, side %v, main %v", a.split.on, a.split.side, a.mode)
+	}
+	vp := bp.pl.vp
+	if err := tt.Click("关闭主栏"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if a.split.on || a.split.side != modeNone || a.mode != modeBili {
+		t.Fatalf("after 关闭主栏: on %v, side %v, main %v", a.split.on, a.split.side, a.mode)
+	}
+	if a.bili.player != bp || vp == nil || bp.pl.vp != vp || bp.paused {
+		t.Fatal("the side's video did not go on in the main pane")
 	}
 }

@@ -211,7 +211,7 @@ func (s *splitAudio) syncVideoLocked(l *Live, v, vDur time.Duration, vEnded, vBu
 			s.onSeek()
 			s.pacedDiag = false
 		} else {
-			s.onPause()
+			s.resetPace()
 		}
 		if s.p.Playing() {
 			s.p.Pause()
@@ -258,13 +258,18 @@ func (s *splitAudio) syncVideoLocked(l *Live, v, vDur time.Duration, vEnded, vBu
 			}
 			return
 		}
-		s.onStall()
+		s.resetPace()
 		if s.p.Playing() {
 			s.p.Pause()
 		}
 		return
 	}
 	if !s.p.Playing() {
+		// MF reports the seek target while still fetching it. Starting sound
+		// there would play a burst of dialogue over a frozen picture (#475).
+		if s.needResync && !l.seekSince.IsZero() && v == l.seekTarget && !vEnded {
+			return
+		}
 		if s.audioEnded && l.vod && !l.loop {
 			return
 		}

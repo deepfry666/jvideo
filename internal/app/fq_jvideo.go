@@ -150,6 +150,7 @@ type fqSavedPrefs struct {
 	fqParaBubblesOff bool
 	hgTrackWaterfall bool   // Hongguo track layout preference persisted across restarts (#509)
 	biliWindowMode   string // Bilibili video window mode persisted across restarts (#541)
+	biliWindowSize   [2]int // last normal video window size in DIPs
 }
 
 // fqLoadSettings takes the 番茄小说 reader settings from s.

@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"fmt"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -369,6 +370,26 @@ func TestBiliPipFollowsWhileMinimized(t *testing.T) {
 		t.Fatal("followVideo did not see P1 end")
 	}
 	waitUntil(t, a, tt, "P2 under 小窗", func() bool { return a.bili.player.partIdx == 1 && a.pipOn })
+}
+
+func TestBiliLiveTriesNextURLAfterAsyncFailure(t *testing.T) {
+	svc := &stubBiliService{livePlayURLFn: func(context.Context, int64, int) (bili.LivePlayback, error) {
+		return bili.LivePlayback{RoomID: 7, LiveStatus: 1, URLs: []string{"https://a/live.m3u8", "https://b/live.flv"}}, nil
+	}}
+	a, tt, opened := newBiliTestApp(t, svc)
+	a.switchMode(modeBili)
+	a.biliOpenLive(bili.LiveRoom{RoomID: 7, Title: "音乐直播"})
+	lp := a.bili.live
+	waitUntil(t, a, tt, "first line opened", func() bool { return lp.pl.vp != nil })
+	opened.at(0).setErr(fmt.Errorf("decoder rejected stream"))
+	tt.Frame()
+	if !lp.loading && lp.pl.stream == 0 {
+		t.Fatal("stayed on failed line")
+	}
+	waitUntil(t, a, tt, "second line playing", func() bool { return lp.pl.vp != nil && lp.pl.vp.Playing() })
+	if lp.pl.stream != 1 || opened.at(1).url != "https://b/live.flv" {
+		t.Fatalf("wrong fallback line %d", lp.pl.stream)
+	}
 }
 
 func TestBiliLiveBarDrawerToggleOnlyInTheater(t *testing.T) {

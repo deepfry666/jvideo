@@ -542,8 +542,31 @@ func (a *app) hubOpenItem(it hub.Item) {
 		if it.Live || a.c == nil {
 			return
 		}
-		a.openVideoByID(it.ID, a.c.Video)
+		a.hubOpenShort(it, a.c.Video)
 	}
+}
+
+// hubOpenShort opens a Douyin video of the history panel with the others of it
+// around, as the panel lists them, so 连播 goes on to the next one (#607).
+func (a *app) hubOpenShort(it hub.Item, fetch func(string) (dy.Video, error)) {
+	if a.hubUI.mode == hubPanelHistory {
+		p := &page{title: "观看历史", idx: -1, done: true}
+		for _, row := range a.hubUI.items {
+			if row.Source != it.Source || row.Live || row.ID == "" || a.hubUI.unfinished && !row.Unfinished() {
+				continue
+			}
+			if row.ID == it.ID {
+				p.idx = len(p.list)
+			}
+			v := dy.Video{ID: row.ID, Desc: row.Title, Author: row.Author, Cover: row.Cover, Duration: row.Duration}
+			p.list = append(p.list, &slot{v: v, resolve: fetch})
+		}
+		if p.idx >= 0 {
+			a.open(p)
+			return
+		}
+	}
+	a.openVideoByID(it.ID, fetch)
 }
 
 // hubOpenNative runs q's search in src's own mode and page, which knows its
