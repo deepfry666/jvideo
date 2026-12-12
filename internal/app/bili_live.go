@@ -871,7 +871,7 @@ func (a *app) biliLivePlayerView(c *ui.Context, b *biliApp, p *biliPage) {
 		return
 	}
 
-	inset := biliPageInset(winW)
+	inset := biliFeedInset(winW)
 	// Main Column: Anchor Header Card directly above 16:9 Live Video Stage
 	liveMain := func() {
 		ui.Column(c.Key("bili-live-main")).Grow(1).MinWidth(0).MinHeight(0).AlignItems(ui.Stretch).Children(func() {
@@ -1012,7 +1012,13 @@ func (a *app) biliLiveStage(c *ui.Context, b *biliApp, lp *biliLivePlayer, attac
 	box.Children(func() {
 		picture := ui.Box(c.Key("bili-live-pic")).Absolute().Top(0).Left(0).Right(0).Bottom(0)
 		if !a.pipOn {
-			picture.HandleInput(a.videoInput(a.biliToggleLivePlay))
+			base := a.videoInput(nil)
+			picture.HandleInput(func(ev ui.InputEvent) bool {
+				if ev.Kind == ui.InputPointerUp && ev.Button == 0 && !ev.Canceled {
+					lp.hud.wake = true
+				}
+				return base(ev)
+			})
 		}
 
 		bounds := box.Bounds()
@@ -1060,11 +1066,20 @@ func (a *app) biliLiveStage(c *ui.Context, b *biliApp, lp *biliLivePlayer, attac
 
 		// Real-time GPU flying danmaku overlay from live WebSocket!
 		if !a.clear && !a.pipOn {
-			a.danmakuLayer(c, "bili-live-dm-layer", !lp.paused, func(w, h float32, late time.Duration, pt dmPointer) ([]dmFlying, time.Duration) {
-				if overBar {
-					pt = dmPointer{}
-				}
-				return a.biliLiveFly(lp, w, h, late, pt)
+			band := ui.Box(c.Key("bili-live-dm-band")).Absolute().Left(0).Right(0).PassThrough()
+			if bounds.W > 0 && bounds.H > 0 {
+				top, height := a.danmakuBand(lp.pl.vp, bounds)
+				band.Top(top).Height(height)
+			} else {
+				band.Top(0).Bottom(0)
+			}
+			band.Children(func() {
+				a.danmakuLayer(c, "bili-live-dm-layer", !lp.paused, func(w, h float32, late time.Duration, pt dmPointer) ([]dmFlying, time.Duration) {
+					if overBar {
+						pt = dmPointer{}
+					}
+					return a.biliLiveFly(lp, w, h, late, pt)
+				})
 			})
 		}
 		if lp.pl.vp != nil && !lp.paused {

@@ -3094,9 +3094,9 @@ func wheelVolume(ev ui.InputEvent) (float64, bool) {
 }
 
 // videoInput is what the pointer does over a long video's picture (#194): a
-// click plays or pauses it; a double click goes full screen or back, the
-// first click's pause undone; the wheel turns the sound up or down rather
-// than going to another episode.
+// click plays or pauses it (when toggle is non-nil); a double click goes full
+// screen or back, the first click's pause undone; the wheel turns the sound up
+// or down rather than going to another episode.
 func (a *app) videoInput(toggle func()) func(ui.InputEvent) bool {
 	return func(ev ui.InputEvent) bool {
 		switch {
@@ -3104,9 +3104,9 @@ func (a *app) videoInput(toggle func()) func(ui.InputEvent) bool {
 			a.blurClick.onPointerDown(a.clockNow(), ev.Clicks, a.blurResume != nil)
 			return true
 		case ev.Kind == ui.InputPointerUp && ev.Button == 0:
-			suppressed := a.blurClick.onPointerUp(a.clockNow(), ev.Clicks, ev.Canceled, true)
+			suppressed := a.blurClick.onPointerUp(a.clockNow(), ev.Clicks, ev.Canceled, toggle != nil)
 			if !ev.Canceled {
-				if !suppressed {
+				if !suppressed && toggle != nil {
 					toggle()
 				}
 				if ev.Clicks == 2 {

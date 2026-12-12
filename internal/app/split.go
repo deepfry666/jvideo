@@ -642,7 +642,7 @@ func (a *app) sidePane(c *ui.Context, sp sidePlay, playing bool, sideW float32) 
 				ui.Text(c, tl("播放出错："+sp.err)).FontSize(12).TextColor(white).Absolute().Left(12).Right(12).Bottom(12)
 			}
 		})
-		if stage.Clicked() && !picking && sp.toggle != nil && sp.vp != nil {
+		if stage.Clicked() && !picking && !sp.live && sp.toggle != nil && sp.vp != nil {
 			sp.toggle()
 		}
 		if !playing {

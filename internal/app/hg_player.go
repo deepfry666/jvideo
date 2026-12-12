@@ -75,11 +75,16 @@ type hgStageHUD struct {
 	pointerY       float32
 	wasOver        bool
 	overlayHovered bool
+	wake           bool
 }
 
 func (h *hgStageHUD) want(now time.Time, px, py float32, over, pinned bool) (show bool, hideIn time.Duration) {
 	if !h.opened {
 		h.opened = true
+		h.activeAt = now
+	}
+	if h.wake {
+		h.wake = false
 		h.activeAt = now
 	}
 	switch {
