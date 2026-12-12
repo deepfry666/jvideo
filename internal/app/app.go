@@ -332,6 +332,7 @@ type app struct {
 	descScrollHit       bool      // current wheel event hit an unfolded caption scroll box (#424)
 	picturePress        picturePress
 	pendingPictureClick pendingPictureClick
+	videoClick          videoClick
 	spaceTap            spaceTap
 	pictureBounds       ui.Rect
 	likeBurst           likeHeartBurst

@@ -823,6 +823,7 @@ func (a *app) switchMode(next appMode) {
 	}
 	a.clearDanmakuCanvases()
 	a.clearPictureClicks()
+	a.videoClick.clear()
 
 	a.split.prev = out
 	a.mode = next

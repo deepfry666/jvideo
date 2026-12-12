@@ -75,11 +75,16 @@ type hgStageHUD struct {
 	pointerY       float32
 	wasOver        bool
 	overlayHovered bool
+	wake           bool
 }
 
 func (h *hgStageHUD) want(now time.Time, px, py float32, over, pinned bool) (show bool, hideIn time.Duration) {
 	if !h.opened {
 		h.opened = true
+		h.activeAt = now
+	}
+	if h.wake {
+		h.wake = false
 		h.activeAt = now
 	}
 	switch {
@@ -1564,6 +1569,7 @@ func (a *app) hgCheckpoint(force bool) {
 
 // hgStopPlayer checkpoints progress, releases active media, clears hp, and exits theater.
 func (a *app) hgStopPlayer() {
+	a.videoClick.clear()
 	had := a.hg != nil && a.hg.player != nil
 	if had {
 		hp := a.hg.player
@@ -1583,6 +1589,7 @@ func (a *app) hgStopPlayer() {
 }
 
 func (a *app) hgTogglePlay() {
+	a.videoClick.clear()
 	if a.hg == nil || a.hg.player == nil {
 		return
 	}
@@ -2143,6 +2150,7 @@ func (a *app) hgStage(c *ui.Context, h *hgApp, hp *hgPlayer) {
 
 	box.Children(func() {
 		picture := ui.Box(c.Key("hg-picture")).Absolute().Top(0).Left(0).Right(0).Bottom(0)
+		a.videoClick.settle(c, !a.pipOn)
 		if !a.pipOn {
 			picture.HandleInput(a.videoInput(a.hgTogglePlay))
 		}

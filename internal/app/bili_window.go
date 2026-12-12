@@ -70,6 +70,7 @@ type biliWindow struct {
 	indicator   indicator
 	fwd         forward
 	blurClick   blurResumeClick
+	videoClick  videoClick
 
 	volume float64
 	muted  bool
@@ -916,21 +917,9 @@ func (bw *biliWindow) ensureOSWindow() {
 
 func (bw *biliWindow) pictureInput(bp *biliPlayer) func(ui.InputEvent) bool {
 	a := bw.app
+	click := a.handleVideoInput(&bw.videoClick, &bw.blurClick, func() { a.biliTogglePlayFor(bp) }, bw.toggleFullScreen)
 	return func(ev ui.InputEvent) bool {
-		switch {
-		case ev.Kind == ui.InputPointerDown && ev.Button == 0:
-			bw.blurClick.onPointerDown(a.clockNow(), ev.Clicks, a.blurResume != nil)
-			return true
-		case ev.Kind == ui.InputPointerUp && ev.Button == 0:
-			suppressed := bw.blurClick.onPointerUp(a.clockNow(), ev.Clicks, ev.Canceled, true)
-			if !ev.Canceled {
-				if !suppressed {
-					a.biliTogglePlayFor(bp)
-				}
-				if ev.Clicks == 2 {
-					bw.toggleFullScreen()
-				}
-			}
+		if click(ev) {
 			return true
 		}
 		if d, ok := wheelVolume(ev); ok {

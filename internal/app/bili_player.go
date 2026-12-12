@@ -1537,6 +1537,7 @@ func (a *app) biliHidePlayer() {
 // or theater, so opening another video/PGC/live keeps the current window state
 // (matching hgReleasePlayer, #62, #281).
 func (a *app) biliReleasePlayer() {
+	a.videoClick.clear()
 	if a.bili != nil && a.bili.player != nil {
 		bp := a.bili.player
 		a.biliReportProgress(bp, bp.currentPos(), true)
@@ -1577,6 +1578,11 @@ func (a *app) biliTogglePlay() {
 func (a *app) biliTogglePlayFor(bp *biliPlayer) {
 	if bp == nil || bp.pl.vp == nil {
 		return
+	}
+	if bp.owner != nil {
+		bp.owner.videoClick.clear()
+	} else {
+		a.videoClick.clear()
 	}
 	if bp.finished {
 		bp.finished = false
@@ -2432,6 +2438,11 @@ func (a *app) biliStage(c *ui.Context, b *biliApp, bp *biliPlayer, attachFooter 
 
 	box.Children(func() {
 		picture := ui.Box(c.Key("bili-picture")).Absolute().Top(0).Left(0).Right(0).Bottom(0)
+		if bw != nil {
+			bw.videoClick.settle(c, !pipActive)
+		} else {
+			a.videoClick.settle(c, !pipActive)
+		}
 		if !pipActive {
 			picture.HandleInput(a.biliPictureInput(bp))
 		}
