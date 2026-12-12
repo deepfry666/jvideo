@@ -9,8 +9,8 @@
 
 <p align="center">
   <a href="https://jvideo.imfourj.cn/"><b>官网</b></a> ·
-  <a href="https://download.imfourj.cn/jvideo/releases/v0.7.0/jvideo-setup-0.7.0-amd64.exe"><b>下载 Windows 版</b></a> ·
-  <a href="https://download.imfourj.cn/jvideo/releases/v0.7.0/jvideo-0.7.0-arm64.dmg"><b>下载 macOS 版</b></a> ·
+  <a href="https://download.imfourj.cn/jvideo/releases/v0.7.1/jvideo-setup-0.7.1-amd64.exe"><b>下载 Windows 版</b></a> ·
+  <a href="https://download.imfourj.cn/jvideo/releases/v0.7.1/jvideo-0.7.1-arm64.dmg"><b>下载 macOS 版</b></a> ·
   <a href="CHANGELOG.md">更新说明</a> ·
   <a href="https://github.com/deepfry666/jvideo/issues">反馈问题</a>
 </p>
@@ -65,17 +65,17 @@
 
 | 平台 | 国内直连镜像（不用代理） | GitHub Release |
 | --- | --- | --- |
-| **Windows (x64 安装包)** | [jvideo-setup-0.7.0-amd64.exe](https://download.imfourj.cn/jvideo/releases/v0.7.0/jvideo-setup-0.7.0-amd64.exe) | [GitHub 下载](https://github.com/deepfry666/jvideo/releases/download/v0.7.0/jvideo-setup-0.7.0-amd64.exe) |
-| **macOS (Apple Silicon / M 系列)** | [jvideo-0.7.0-arm64.dmg](https://download.imfourj.cn/jvideo/releases/v0.7.0/jvideo-0.7.0-arm64.dmg) | [GitHub 下载](https://github.com/deepfry666/jvideo/releases/download/v0.7.0/jvideo-0.7.0-arm64.dmg) |
-| **macOS (Intel)** | [jvideo-0.7.0-amd64.dmg](https://download.imfourj.cn/jvideo/releases/v0.7.0/jvideo-0.7.0-amd64.dmg) | [GitHub 下载](https://github.com/deepfry666/jvideo/releases/download/v0.7.0/jvideo-0.7.0-amd64.dmg) |
-| **校验文件 / 版本清单** | [SHA256SUMS.txt](https://download.imfourj.cn/jvideo/releases/v0.7.0/SHA256SUMS.txt) · [latest.json](https://download.imfourj.cn/jvideo/latest.json) | [全部版本](https://github.com/deepfry666/jvideo/releases/latest) |
+| **Windows (x64 安装包)** | [jvideo-setup-0.7.1-amd64.exe](https://download.imfourj.cn/jvideo/releases/v0.7.1/jvideo-setup-0.7.1-amd64.exe) | [GitHub 下载](https://github.com/deepfry666/jvideo/releases/download/v0.7.1/jvideo-setup-0.7.1-amd64.exe) |
+| **macOS (Apple Silicon / M 系列)** | [jvideo-0.7.1-arm64.dmg](https://download.imfourj.cn/jvideo/releases/v0.7.1/jvideo-0.7.1-arm64.dmg) | [GitHub 下载](https://github.com/deepfry666/jvideo/releases/download/v0.7.1/jvideo-0.7.1-arm64.dmg) |
+| **macOS (Intel)** | [jvideo-0.7.1-amd64.dmg](https://download.imfourj.cn/jvideo/releases/v0.7.1/jvideo-0.7.1-amd64.dmg) | [GitHub 下载](https://github.com/deepfry666/jvideo/releases/download/v0.7.1/jvideo-0.7.1-amd64.dmg) |
+| **校验文件 / 版本清单** | [SHA256SUMS.txt](https://download.imfourj.cn/jvideo/releases/v0.7.1/SHA256SUMS.txt) · [latest.json](https://download.imfourj.cn/jvideo/latest.json) | [全部版本](https://github.com/deepfry666/jvideo/releases/latest) |
 
 - **macOS 系统要求与首次打开**：需要 macOS 13 Ventura 及以上（macOS 12 Monterey 及更早版本暂不支持）。安装包目前为 ad-hoc 签名，打开 DMG 拖入「应用程序」后，如遇系统提示「无法验证开发者」或「已损坏」，可在终端执行 `xattr -dr com.apple.quarantine /Applications/Jvideo.app` 或在「系统设置 → 隐私与安全性」中点击「仍要打开」。
 - **Windows SmartScreen 提示**：安装包暂无商业代码签名，若提示「Windows 已保护你的电脑」，点击「更多信息 → 仍要运行」即可。
 - **从 0.2.0 升级**：退出 Jvideo 后运行新版安装器，保留原安装目录即可覆盖安装。从 0.2.1 起可在「设置 → 更新」检查后续版本。
 - **SHA-256 校验**：
-  - macOS：`shasum -a 256 jvideo-0.7.0-arm64.dmg`
-  - Windows PowerShell：`Get-FileHash .\jvideo-setup-0.7.0-amd64.exe -Algorithm SHA256`
+  - macOS：`shasum -a 256 jvideo-0.7.1-arm64.dmg`
+  - Windows PowerShell：`Get-FileHash .\jvideo-setup-0.7.1-amd64.exe -Algorithm SHA256`
 
 ## 内置模式
 
@@ -87,7 +87,7 @@
 | **红果短剧** (`Jvideo · 红果`) | 免登录看免费短剧与漫剧、发现/榜单/分类/上新、流式 CENC 解密、弹幕评论与本地追剧续播 |
 | **哔哩哔哩** (`Jvideo · B站`) | 首页/动态/热门/排行榜/番剧/直播、DASH→HLS 硬解、分段弹幕、AI 字幕、扫码登录 |
 | **网易云音乐** (`Jvideo · 网易云`) | 发现/歌单广场/排行榜/我的歌单、单曲与歌单搜索、实时双语滚动歌词、队列与音质切换、扫码登录 |
-| **番茄小说** (`Jvideo · 番茄`) | 书城/榜单/搜索、本地书架与续读、目录书签与书内查找、分页/双页阅读、段评章评、听书与自动阅读、网页账号登录与云书架同步 |
+| **番茄小说** (`Jvideo · 番茄`) | 书城/榜单/搜索、本地书架与续读、目录书签与书内查找、分页/双页阅读、段评章评、系统离线朗读、自定义 TTS 与自动阅读、网页账号登录与云书架同步 |
 
 ## 主要特性
 

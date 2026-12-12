@@ -131,7 +131,8 @@ func (a *app) restoreSettings(b []byte) (backupFile, error) {
 	if a.settingsFile == "" {
 		return bk, errors.New("找不到设置文件夹")
 	}
-	s.keepLocal(a.current())
+	before := a.current()
+	s.keepLocal(before)
 	// A write queued for the settings before must not land over the restored.
 	if err := a.flushSettings(); err != nil {
 		return bk, err
@@ -139,8 +140,18 @@ func (a *app) restoreSettings(b []byte) (backupFile, error) {
 	if err := writeSettings(a.settingsFile, &s); err != nil {
 		return bk, err
 	}
+	// Stop pending speech before replacing the provider. Otherwise a player
+	// completion can send another paragraph to the previous endpoint.
+	if a.fq != nil && !eqFQTTSSettings(before.FQTTS, s.FQTTS) {
+		a.fq.tts.generation++
+		a.fqTTSStop()
+		a.fq.tts.engine = nil
+	}
 	page := a.backup // the WebDAV fields as typed, not as last saved
 	a.loadSettings(a.settingsFile)
+	if a.fq != nil && a.fq.tts.engine != nil {
+		a.fq.tts.engine.SetVolume(a.loudness())
+	}
 	a.backup = page
 	return bk, nil
 }

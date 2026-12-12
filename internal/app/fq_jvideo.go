@@ -7,6 +7,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"douyin/internal/fq"
+	"douyin/internal/fq/tts"
 )
 
 // Jvideo glue for MyFanqie: the pieces upstream (margbug01/MyDouyin) keeps in
@@ -85,29 +86,39 @@ func (a *app) fqClose() {
 	a.fq = nil
 }
 
+func (a *app) fqTTSEnsureEngine(f *fqApp) *tts.Engine {
+	opts := a.fqTTSEngineOptions(f)
+	if f.tts.engine == nil {
+		f.tts.engine = tts.NewEngine(opts)
+		// NewEngine treats zero as unspecified. Honor Jvideo's mute and
+		// zero-volume settings before the very first paragraph starts.
+		f.tts.engine.SetVolume(a.loudness())
+	} else {
+		f.tts.engine.Reconfigure(opts)
+	}
+	return f.tts.engine
+}
+
 // fqTTSPlaying reports whether MyFanqie's read-aloud TTS engine is actively
 // playing (or synthesizing) and not paused.
 func (a *app) fqTTSPlaying() bool {
-	active, paused := a.fqTTSActiveState()
-	return active && !paused
+	if a.fq == nil || a.fq.tts.engine == nil {
+		return false
+	}
+	st := a.fq.tts.engine.State()
+	return st.Active && !st.Paused
 }
 
 // fqApplyVolume syncs the window's volume and mute state to an active MyFanqie
 // read-aloud TTS engine.
 func (a *app) fqApplyVolume(v float64, muted bool) {
-	if a.fq == nil {
+	if a.fq == nil || a.fq.tts.engine == nil {
 		return
 	}
-	if a.fq.tts.native != nil {
-		a.fq.tts.native.SetVolume(v, muted)
+	if muted {
+		v = 0
 	}
-	if a.fq.tts.engine != nil {
-		ev := v
-		if muted {
-			ev = 0
-		}
-		a.fq.tts.engine.SetVolume(ev)
-	}
+	a.fq.tts.engine.SetVolume(v)
 }
 
 // sideRoom is the room the side pane lays out in: what the main pane leaves

@@ -98,9 +98,6 @@ func installStubTTS(a *app, sys, oai *stubTTSProvider) *struct {
 		mu   sync.Mutex
 		list []*stubTTSPlayer
 	}{}
-	if a.fqTTS.provider == "" {
-		a.fqTTS.provider = tts.ProviderSystem
-	}
 	a.fqTTS.newProvider = func(id string, _ tts.OpenAIConfig) tts.Provider {
 		if id == tts.ProviderOpenAI && oai != nil {
 			return oai
