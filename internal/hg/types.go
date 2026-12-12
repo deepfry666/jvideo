@@ -81,6 +81,7 @@ type Series struct {
 	Category      string
 	StatusText    string
 	AlbumID       string
+	MultiSeason   bool
 	EpisodeCount  int
 	Finished      bool
 	ReleaseStatus ReleaseStatus

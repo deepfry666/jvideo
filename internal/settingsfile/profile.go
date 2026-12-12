@@ -58,6 +58,7 @@ type Profile[Enhance, TTS, Subtitle any] struct {
 	ExtEnhance         Enhance  `json:"extEnhance,omitempty"`      // composable mpv 超分 / 画面增强 / 60·90·120 补帧 (#546)
 	HGStartPage        string   `json:"hgStartPage,omitempty"`     // Hongguo: "" (发现), "rank", "filter", "new", "track"
 	HGAutoNext         *bool    `json:"hgAutoNext,omitempty"`      // nil or true: auto-advance Hongguo episodes
+	HGWheelAction      string   `json:"hgWheelAction,omitempty"`   // "volume" (default) or "episode"
 	HGNextSeason       *bool    `json:"hgNextSeason,omitempty"`    // nil or true: a season's last episode goes on to the next season's first (#189)
 	HGQuality          string   `json:"hgQuality,omitempty"`       // "" or 智能 for Hongguo's pick
 	BiliStartPage      string   `json:"biliStartPage,omitempty"`   // Bilibili: "" (首页), "dynamic", "popular", "rank", "pgc", "live", "mine"

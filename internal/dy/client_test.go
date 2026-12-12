@@ -834,6 +834,83 @@ type funcRT func(*http.Request) (*http.Response, error)
 
 func (f funcRT) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
 
+const videoDetailReply = `{"aweme_detail":{"aweme_id":"42","video":{"play_addr":{"url_list":["https://cdn/aweme/v1/play/42"]}}}}`
+
+func TestVideoUsesVerifiedPage(t *testing.T) {
+	n := 0
+	c := &Client{http: &http.Client{Transport: verifyRT{&n}}, signer: sign.New(ua), configDir: t.TempDir()}
+	c.login.Store(&login{cookie: "sessionid=test"})
+	web := &fakeWeb{replies: []string{reply(videoDetailReply), `{"http":403}`}}
+	c.SetWeb(web)
+	if _, err := c.Video("42"); !errors.Is(err, ErrVerify) || len(web.scripts) != 0 {
+		t.Fatalf("unverified page: %v, calls=%d", err, len(web.scripts))
+	}
+	c.KeepReplyPage()
+	if v, err := c.Video("42"); err != nil || v.ID != "42" || len(web.scripts) != 1 {
+		t.Fatalf("verified page: %v, calls=%d", err, len(web.scripts))
+	}
+	_, err := c.Video("42")
+	if denied, ok := errors.AsType[*VideoForbiddenError](err); !ok || !denied.SignedIn {
+		t.Fatalf("page refused: %v", err)
+	}
+}
+
+func TestVideoRefreshesOnlyGuestDeviceOnce(t *testing.T) {
+	for _, tc := range []struct {
+		name                    string
+		status                  int
+		verify, signed, blocked bool
+	}{
+		{name: "403", status: 403},
+		{name: "empty", status: 200},
+		{name: "verify", status: 200, verify: true},
+		{name: "still forbidden", status: 403, blocked: true},
+		{name: "signed in", status: 403, signed: true, blocked: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			requests, registrations := 0, 0
+			c := &Client{configDir: t.TempDir(), signer: sign.New(ua)}
+			initial := "ttwid=old"
+			if tc.signed {
+				initial += "; sessionid=test"
+			}
+			c.login.Store(&login{cookie: initial})
+			c.http = &http.Client{Transport: funcRT(func(r *http.Request) (*http.Response, error) {
+				h := make(http.Header)
+				status, body := 200, ""
+				switch r.URL.Path {
+				case "/ttwid/union/register/":
+					registrations++
+					h.Set("Set-Cookie", "ttwid=new; Path=/")
+				case "/aweme/v1/web/aweme/detail/":
+					requests++
+					if requests == 1 || tc.blocked {
+						status = tc.status
+						if tc.verify {
+							h.Set("X-Vc-Bdturing-Parameters", "verify")
+						}
+					} else if r.Header.Get("Cookie") == "ttwid=new" {
+						body = videoDetailReply
+					}
+				default:
+					return nil, fmt.Errorf("unexpected path %s", r.URL.Path)
+				}
+				return &http.Response{StatusCode: status, Status: http.StatusText(status), Header: h, Body: io.NopCloser(strings.NewReader(body))}, nil
+			})}
+			v, err := c.Video("42")
+			if tc.signed {
+				if registrations != 0 || requests != 1 || c.cookies().cookie != initial || err == nil {
+					t.Fatalf("account changed or retried: registrations=%d requests=%d err=%v", registrations, requests, err)
+				}
+				return
+			}
+			if registrations != 1 || requests != 2 || (err != nil) != tc.blocked || !tc.blocked && v.PlayURL != "https://cdn/aweme/v1/play/42" {
+				t.Fatalf("registrations=%d requests=%d video=%s err=%v", registrations, requests, v.ID, err)
+			}
+		})
+	}
+}
+
 func TestCheckLogin(t *testing.T) {
 	var gotQuery, gotCookie, gotUIFID string
 	var body string

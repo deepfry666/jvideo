@@ -391,6 +391,7 @@ type app struct {
 
 	// The dock's other roots, each a grid; nil where there is no client.
 	follow, friends, live, drama *page
+	liveNav                      dyLiveNav
 	mine                         map[string]*page // 我的's tabs, by name, once the account is known
 	mineTab                      string
 
@@ -699,6 +700,7 @@ type app struct {
 
 	hgStartPage     string // "", "rank", "filter", "new", "track"
 	hgAutoNextOff   bool   // false (default): auto-advance Hongguo episodes
+	hgWheelEpisode  bool   // false (default): wheel adjusts volume; true: switches episodes; Alt reverses
 	hgNextSeasonOff bool   // a season's last episode ends there, not on the next season's first (#189)
 	hgQuality       string // "" or 智能 for Hongguo's pick
 

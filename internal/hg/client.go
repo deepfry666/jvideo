@@ -1047,6 +1047,7 @@ func mapSeriesDetail(m *model.Series) Series {
 		Category:      m.Category,
 		StatusText:    statusText,
 		AlbumID:       m.RelatedAlbumID,
+		MultiSeason:   m.IsMultiSeason,
 		EpisodeCount:  m.EpisodeCount,
 		Finished:      finished,
 		ReleaseStatus: releaseStatus,

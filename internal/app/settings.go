@@ -117,6 +117,7 @@ func (s settings) equal(other settings) bool {
 		normalizeExtEnhance(s.ExtEnhance) == normalizeExtEnhance(other.ExtEnhance) &&
 		s.HGStartPage == other.HGStartPage &&
 		eqBoolPtr(s.HGAutoNext, other.HGAutoNext, true) &&
+		normalizeHGWheelAction(s.HGWheelAction) == normalizeHGWheelAction(other.HGWheelAction) &&
 		eqBoolPtr(s.HGNextSeason, other.HGNextSeason, true) &&
 		s.HGQuality == other.HGQuality &&
 		s.BiliStartPage == other.BiliStartPage &&
@@ -404,6 +405,7 @@ func (a *app) loadSettings(file string) {
 	}
 	a.hgStartPage = parseHGStartPage(s.HGStartPage)
 	a.hgAutoNextOff = s.HGAutoNext != nil && !*s.HGAutoNext
+	a.hgWheelEpisode = normalizeHGWheelAction(s.HGWheelAction) == "episode"
 	a.hgNextSeasonOff = s.HGNextSeason != nil && !*s.HGNextSeason
 	a.hgQuality = parseHGQuality(s.HGQuality)
 	a.biliStartPage = parseBiliStartPage(s.BiliStartPage)
@@ -589,6 +591,7 @@ func (a *app) current() settings {
 		ExtEnhance:         normalizeExtEnhance(a.ext.enhance),
 		HGStartPage:        a.hgStartPage,
 		HGAutoNext:         boolFalse(a.hgAutoNextOff),
+		HGWheelAction:      onOff(a.hgWheelEpisode, "episode", "volume"),
 		HGNextSeason:       boolFalse(a.hgNextSeasonOff),
 		HGQuality:          a.hgQuality,
 		BiliStartPage:      a.biliStartPage,
@@ -894,6 +897,13 @@ var hgStartPages = []startPageSpec{
 	{key: "filter", label: "分类"},
 	{key: "new", label: "上新"},
 	{key: "track", label: "追剧"},
+}
+
+func normalizeHGWheelAction(s string) string {
+	if strings.EqualFold(strings.TrimSpace(s), "episode") {
+		return "episode"
+	}
+	return "volume"
 }
 
 func parseHGStartPage(s string) string {
@@ -2227,6 +2237,12 @@ func (a *app) settingsBody(c *ui.Context) {
 
 			if a.isModeEnabled(modeHongguo) {
 				startPageRow("hgStartPage", "红果启动默认页", "打开红果短剧时默认进入的页面", "红果启动默认页选择", hgStartPages, &a.hgStartPage)
+				row("播放页鼠标滚轮", "按住 Alt 滚动可临时切换操作", func() {
+					cur := onOff(a.hgWheelEpisode, "上下集切换", "音量调节")
+					seg("hgWheelAction", "播放页鼠标滚轮", cur, []string{"音量调节", "上下集切换"}, func(v string) {
+						a.hgWheelEpisode = v == "上下集切换"
+					})
+				})
 				hgAutoNext := !a.hgAutoNextOff
 				row("红果自动连播下一集", "播完当前剧集后自动切换到下一集", func() {
 					if ui.Switch(c.Key("hgAutoNext"), &hgAutoNext).Label(tl("红果自动连播开关")).Changed() {
