@@ -264,11 +264,19 @@ type HistoryStore struct {
 }
 
 func NewHistoryStore(path string) (*HistoryStore, error) {
+	var lastNow time.Time
 	s := &HistoryStore{
 		path:    path,
 		entries: map[string]WatchEntry{},
 		hidden:  map[string]time.Time{},
-		now:     time.Now,
+		now: func() time.Time {
+			t := time.Now().Round(0)
+			if !lastNow.IsZero() && !t.After(lastNow) {
+				t = lastNow.Add(time.Nanosecond)
+			}
+			lastNow = t
+			return t
+		},
 		writeFn: atomicWriteFile,
 	}
 	if path == "" {
