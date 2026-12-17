@@ -439,6 +439,7 @@ func (a *app) view(c *ui.Context) {
 	giftOpen := a.isShortVideo() && a.liveChat != nil && a.liveChat.gifts.open
 	a.mainVideo.begin(a.win)
 	a.videoRotation.show(a.rotationVideo())
+	a.unzoomLiveRooms(a.shownVideo())
 	a.mainVideo.rotation = &a.videoRotation
 	defer a.mainVideo.end()
 	switch a.mode {
@@ -478,8 +479,9 @@ func (a *app) view(c *ui.Context) {
 
 	liveInputFocused := a.isShortVideo() && a.liveChat != nil && c.Focused(a.liveChat.input)
 	dmInputFocused := a.dms != nil && a.dms.open >= 0 && (c.Focused(a.dms.input) || a.dms.emojiOpen)
-	commentInputFocused := a.isShortVideo() && a.sheet != nil && a.sheet.tab == sheetTabComments && (c.Focused(a.sheet.draft.input) || a.sheet.draft.emojiOpen || a.sheet.draft.mention.open)
-	settingsInputFocused := c.Focused(a.hgSignerURLBox) || c.Focused(a.hgSignerTokenBox) || c.Focused(a.dmBlockBox) || c.Focused(a.sponsor.serverBox) ||
+	commentInputFocused := a.isShortVideo() && a.sheet != nil && a.sheet.tab == sheetTabComments && (c.Focused(a.sheet.draft.input) || a.sheet.draft.emojiOpen || a.sheet.draft.mention.open ||
+		a.sheet.findBar != nil && c.Focused(a.sheet.findBar.box))
+	settingsInputFocused := c.Focused(a.hgSignerURLBox) || c.Focused(a.hgSignerTokenBox) || c.Focused(a.dmBlockBox) || c.Focused(a.dyf.box) || c.Focused(a.sponsor.serverBox) ||
 		c.Focused(a.ext.argsBox) || c.Focused(a.settingsKeyBox) || c.Focused(a.uiFontBox) ||
 		c.Focused(a.backup.urlBox) || c.Focused(a.backup.dirBox) || c.Focused(a.backup.userBox) || c.Focused(a.backup.passBox) ||
 		c.Focused(a.aiSub.urlBox) || c.Focused(a.aiSub.keyBox) || c.Focused(a.aiSub.modelBox) ||
@@ -493,7 +495,7 @@ func (a *app) view(c *ui.Context) {
 	fqInputFocused := a.mode == modeFanqie && a.fq != nil && a.fq.inputFocused(c)
 	collectFolderInput := a.collectFolders != nil && a.collectFolders.open && a.collectFolders.newOpen
 	modalOpen := a.settingsOpen || a.closePromptOpen || a.quitConfirmOpen || a.upd.modalOpen() || a.group.open || a.relations.open || a.picViewer.open || giftOpen || a.hgModalOpen() || a.biliModalOpen() || a.neteaseModalOpen() || a.fqModalOpen() || a.hubUI.open || a.dl.open || ((a.loginOpen || a.dlConfirm != nil || a.lv.modalOpen()) && a.isShortVideo())
-	textFocused := liveInputFocused || dmInputFocused || commentInputFocused || settingsInputFocused || hgSearchFocused || biliSearchFocused || biliPlayerInputFocused || neteaseSearchFocused || fqInputFocused || c.Focused(a.searchBox) || c.Focused(a.shareBox) || c.Focused(a.dmBox) || collectFolderInput || c.Focused(a.lv.catBox) || c.Focused(a.split.picker.searchBox)
+	textFocused := liveInputFocused || dmInputFocused || commentInputFocused || settingsInputFocused || hgSearchFocused || biliSearchFocused || biliPlayerInputFocused || neteaseSearchFocused || fqInputFocused || c.Focused(a.searchBox) || c.Focused(a.shareBox) || c.Focused(a.dmBox) || collectFolderInput || c.Focused(a.lv.catBox) || c.Focused(a.split.picker.searchBox) || c.Focused(a.subPanel.box)
 	if !modalOpen && !textFocused {
 		for _, k := range a.bound(actSplit).combos { // 分屏 (#288)
 			c.OnShortcut(k.mods, k.key, func() {
@@ -801,7 +803,10 @@ func (a *app) pageBody(c *ui.Context, p *page, beside bool) {
 		}
 		switch {
 		case p == a.picks:
-			a.tabsRow(c)
+			ui.Row(c).AlignItems(ui.Start).Children(func() {
+				a.tabsRow(c)
+				a.pickLayoutSelect(c)
+			})
 		case p == a.live:
 			a.liveCategoriesRow(c)
 		case p == a.lv.page:
@@ -1305,6 +1310,7 @@ func (a *app) topBar(c *ui.Context, p *page) {
 					if refreshIconButton(c.Key("feed-refresh"), 16, pal.muted, "刷新推荐").Tooltip(tl("刷新推荐")).Clicked() {
 						a.refresh(p)
 					}
+					a.feedViewToggle(c)
 				}
 				if p == a.follow { // 综合排序 as Douyin orders it, or 最新发布 first (#227)
 					order := onOff(a.followLatest, "最新发布", "综合排序")
@@ -1350,7 +1356,7 @@ func (a *app) topBar(c *ui.Context, p *page) {
 // tabsRow is 精选's categories, the one shown marked, scrolling sideways
 // where the window is too narrow for them.
 func (a *app) tabsRow(c *ui.Context) {
-	ui.ScrollHorizontal(c.Key("tabs")).Height(40+barGutter).Padding(0, 24, barGutter, 24).Gap(22).AlignItems(ui.Center).Children(func() {
+	ui.ScrollHorizontal(c.Key("tabs")).Grow(1).MinWidth(0).Height(40+barGutter).Padding(0, 24, barGutter, 24).Gap(22).AlignItems(ui.Center).Children(func() {
 		for _, t := range dy.VisibleTabs(a.hiddenPickTabs) {
 			b := ui.ButtonBase(c.Key(t.Name)).Column().Gap(5).AlignItems(ui.Center).FocusRing(false).Label(tl(t.Name))
 			on := t.ID == a.tab
@@ -1428,7 +1434,7 @@ func (a *app) grid(c *ui.Context, p *page) {
 	// 精选's first video spans span columns and two rows; the next ones take
 	// the rest of those two rows, side to a row.
 	span, side, bigH := 0, 0, float32(0)
-	if p == a.picks && cols >= 3 && len(p.list) > 0 {
+	if p == a.picks && a.pickHero(cols) && len(p.list) > 0 {
 		bigH = 2*(colW/p.covers.ratio()+63) + 26
 		span = bigSpan(cols, colW, bigH)
 		side = cols - span
@@ -1445,7 +1451,7 @@ func (a *app) grid(c *ui.Context, p *page) {
 	}
 	totalRows := nCardRows + 1 // trailing status/footer row
 	if p == a.picks {
-		a.settlePickPreview(c)
+		a.settlePickPreview(c, hasBig || a.pickLayout == pickFeatured)
 	}
 	p.gridList.KeepOffset = true
 	p.gridList.Key = func(row int) any {
@@ -1592,6 +1598,7 @@ func (a *app) card(c *ui.Context, p *page, i int, s *slot, viewport ui.Element) 
 			if b.Hovered() {
 				ui.Box(c).Absolute().Top(0).Left(0).Right(0).Bottom(0).Background(ui.RGBA(255, 255, 255, 0.06))
 			}
+			a.dislikeButton(c, p, i, b.Hovered())
 			if v.Live != nil {
 				liveBadge(c)
 			} else if p.authorID != "" && v.Pinned {
@@ -1708,9 +1715,10 @@ func (a *app) hoverPick(c *ui.Context, p *page, i int) {
 }
 
 // settlePickPreview plays the card the pointer rests on once it has rested
-// pickHoverDelay, and the big card's once it has left them that long. The
-// grid's rows are built after it (ui.List), so it goes by the frame before.
-func (a *app) settlePickPreview(c *ui.Context) {
+// pickHoverDelay, and the first card's once it has left them that long,
+// unless first is false: none then (#906). The grid's rows are built after
+// it (ui.List), so it goes by the frame before.
+func (a *app) settlePickPreview(c *ui.Context, first bool) {
 	pv := &a.pickPrev
 	if pv.seen < 0 && pv.hover >= 0 { // the pointer left the cards
 		pv.hover, pv.since = -1, c.Now()
@@ -1719,7 +1727,7 @@ func (a *app) settlePickPreview(c *ui.Context) {
 	if pv.hover >= 0 {
 		c.After(pickHoverDelay) // to find it gone, as no card says so
 	}
-	want := max(0, pv.hover)
+	want := max(onOff(first, 0, -1), pv.hover)
 	if want == pv.idx {
 		return
 	}
@@ -1929,6 +1937,13 @@ func (a *app) stage(c *ui.Context, p *page) {
 		if barH == 0 {
 			barH = 62
 		}
+		// With 自动隐藏界面 off the bar stays through playback: it sits under the
+		// picture, not over the bottom of it where subtitles are (#901). With
+		// 自动隐藏界面 on it comes and goes, and the picture keeps the whole stage.
+		if !a.autoHideHUD && !a.clear && !s.v.IsAlbum() {
+			picture.Bottom(barH)
+			ui.Box(c.Key("bar-dock")).Absolute().Left(0).Right(0).Bottom(0).Height(barH).Background(ui.RGB(0, 0, 0)).PassThrough()
+		}
 		overBar := over && bounds.H > 0 && py >= bounds.H-barH-6
 		overOverlay := over && !a.clear && a.stageHUD.overlayHovered
 		autoHide := a.autoHideHUD || a.clear
@@ -2042,7 +2057,7 @@ func (a *app) stage(c *ui.Context, p *page) {
 				}
 			}
 		}
-		if !a.clear && !a.pipOn && !a.dmHidden(a.shortMode()) && !s.v.IsAlbum() && (s.v.Live == nil || !a.paused) { // 小窗 flies them meanwhile
+		if !a.pipOn && a.dmShows(a.shortMode()) && !s.v.IsAlbum() && (s.v.Live == nil || !a.paused) { // 小窗 flies them meanwhile
 			isLive := s.v.Live != nil && a.liveChat != nil
 			clock := func(late time.Duration) time.Duration { // as at: the player's, read again as each frame paints, at the frame's time
 				if s.vp == nil {
@@ -2699,8 +2714,8 @@ func (a *app) controls(c *ui.Context, s *slot, at time.Duration, w, alpha float3
 			groups[1] = group("danmaku-group").Children(func() {
 				if live {
 					if chat := a.liveChat; chat != nil {
-						if chip(c.Key("live-danmaku"), "弹幕", !a.dmHidden(a.shortMode())).Clicked() {
-							a.toggleDanmaku(a.shortMode())
+						if chip(c.Key("live-danmaku"), "弹幕", a.dmShows(a.shortMode())).Clicked() {
+							a.toggleStageDanmaku(a.shortMode())
 							s.clearDanmaku()
 						}
 						a.danmakuSettingsButton(c, "live-dm-set", &a.dmSettingsOpen, func() {
@@ -2718,8 +2733,8 @@ func (a *app) controls(c *ui.Context, s *slot, at time.Duration, w, alpha float3
 					// A local video's are those saved beside it: shown, never sent.
 					if !local || s.sidecars != nil && len(s.sidecars.danmaku) > 0 {
 						place(danmaku, func() {
-							if chip(c.Key("danmaku"), "弹幕", !a.dmHidden(a.shortMode())).Clicked() {
-								a.toggleDanmaku(a.shortMode())
+							if chip(c.Key("danmaku"), "弹幕", a.dmShows(a.shortMode())).Clicked() {
+								a.toggleStageDanmaku(a.shortMode())
 							}
 							a.danmakuSettingsButton(c, "dm-set", &a.dmSettingsOpen, func() {
 								a.qualityOpen, a.speedOpen, a.volumeOpen, a.chaptersOpen, a.scaleOpen = false, false, false, false, false
@@ -3090,11 +3105,11 @@ func (a *app) pipView(c *ui.Context) {
 				ui.Text(c, tl(waiting)).FontSize(13).TextColor(white).PassThrough()
 			})
 		}
-		dmShown := !a.dmHidden(a.shortMode())
+		dmShown := a.dmShows(a.shortMode())
 		if hp != nil {
 			dmShown = !a.dmHidden(modeHongguo)
 		}
-		if fly != nil && dmShown && (hp != nil || !a.clear) {
+		if fly != nil && dmShown {
 			a.danmakuLayer(c, "pip-danmaku", !paused, func(w, h float32, late time.Duration, _ dmPointer) ([]dmFlying, time.Duration) {
 				return fly(w, h, late)
 			})
@@ -3357,7 +3372,8 @@ func (a *app) redraw() {
 // vertical drama can take a window as narrow as itself (#12).
 const (
 	minWinW, minWinH         = 960, 620
-	theaterMinW, theaterMinH = 400, 200 // a side panel, 360, floats in it
+	launchWinW, launchWinH   = 1280, 820 // a first launch's, before window-state.json has one
+	theaterMinW, theaterMinH = 400, 200  // a side panel, 360, floats in it
 )
 
 // theaterSide is a panel w wide in 网页全屏, the comments or the episodes: beside
@@ -3828,7 +3844,7 @@ func (a *app) fitFor(c *ui.Context, vp videoPlayer, sw, base float32, side theat
 		return nil
 	}
 	vw, vh := vp.Size()
-	vw, vh = rotatedVideoSize(vw, vh, a.videoRotation.angle(vp))
+	vw, vh = rotatedVideoSize(vw, vh, a.videoRotation.of(vp).turns)
 	return a.fitSize(c, vw, vh, sw, base, side)
 }
 
@@ -4574,6 +4590,9 @@ func (a *app) moreMenu(c *ui.Context, anchor ui.Element, s *slot) {
 					a.sendVideoFeedback(s, feedbackNotInterested)
 				}
 			}
+			if s.v.AuthorID != "" && menuItem(c, iconEyeOff, "屏蔽该作者").Clicked() {
+				a.dyBlockAuthor(s.v)
+			}
 		}
 		label, ic := a.downloadMenuLabel(s.v.IsAlbum()), iconDownload
 		if s.v.Live != nil { // a stream has no file to keep
@@ -4787,6 +4806,9 @@ var commentsBelowMotion = ui.ElementTransition{
 // lists lay out in. Beside the video, its left edge sizes it
 // (commentsResizer): it reports whether that edge is being dragged.
 func (a *app) commentPanel(c *ui.Context, sh *sheet, panelW float32) (resizing bool) {
+	if sh.tab == sheetTabSubtitles && !a.subPanel.sidebar {
+		a.showSheetTab(sh, sheetTabComments)
+	}
 	panel := a.panelWidth(ui.Column(c.Key("comments")).Radius(12).Clip().Background(pal.raised), panelW)
 	panel.Children(func() {
 		a.sheetTabsRow(c, sh)
@@ -4806,6 +4828,8 @@ func (a *app) commentPanel(c *ui.Context, sh *sheet, panelW float32) (resizing b
 				a.commentList(c, sh)
 			case sheetTabAuthor:
 				a.worksTab(c, sh, panelW)
+			case sheetTabSubtitles:
+				a.subtitlePanel(c, "dy-subs")
 			default:
 				if t == sheetTabMix {
 					a.mixHead(c, sh)
@@ -4833,7 +4857,8 @@ func smoothstep(x float32) float32 { return x * x * (3 - 2*x) }
 // is marked at once, under a bar that slides to it from the one before.
 func (a *app) sheetTabsRow(c *ui.Context, sh *sheet) {
 	const padB, barW = 6, 14
-	row := ui.Row(c.Key("sheet-tabs")).Padding(10, 8, padB, 14).Gap(12).AlignItems(ui.Center)
+	showFind := a.mode == modeDouyin && sh.tab == sheetTabComments
+	row := ui.Row(c.Key("sheet-tabs")).Padding(10, 8, padB, 14).Gap(onOff[float32](showFind, 6, 12)).AlignItems(ui.Center)
 	row.Children(func() {
 		barX := float32(-1)
 		for _, t := range sheetTabOrder {
@@ -4869,6 +4894,9 @@ func (a *app) sheetTabsRow(c *ui.Context, sh *sheet) {
 			}
 		}
 		ui.Box(c).Grow(1)
+		if showFind && iconButton(c.Key("find"), iconSearch, 15, pal.muted, "评论区查找").Clicked() {
+			sh.openCommentFind(c)
+		}
 		if iconButton(c.Key("close"), iconClose, 16, pal.muted, "关闭评论").Clicked() {
 			a.sheet = nil
 		}
@@ -4884,7 +4912,7 @@ func (a *app) sheetTabsRow(c *ui.Context, sh *sheet) {
 // and the composer, which no other tab has.
 func (a *app) commentList(c *ui.Context, sh *sheet) {
 	a.loadCommentSearchPrompt(sh)
-	if sh.searchPrompt.Word != "" {
+	if sh.findBar == nil && sh.searchPrompt.Word != "" {
 		a.searchPromptBar(c, sh.searchPrompt)
 	}
 	sh.rows = sh.rows[:0]
@@ -4901,11 +4929,15 @@ func (a *app) commentList(c *ui.Context, sh *sheet) {
 		}
 	}
 	sh.rows = append(sh.rows, commentRow{kind: rowFooter})
-	a.locateNoticeComment(c, sh)
+	if f := sh.findBar; f != nil {
+		a.commentFindBar(c, sh, f)
+	} else {
+		a.locateNoticeComment(c, sh)
+	}
 	sh.list.KeepOffset = true
 	sh.list.NearEnd = 2
 	sh.list.EndReached = func(_ int) {
-		if len(sh.items) > 0 && sh.msg == "" {
+		if sh.findBar == nil && len(sh.items) > 0 && sh.msg == "" {
 			a.moreComments(sh)
 		}
 	}
@@ -4946,7 +4978,7 @@ func (a *app) commentList(c *ui.Context, sh *sheet) {
 				if cm.Replies > 0 {
 					padBottom = 4
 				}
-				ui.Row(c).Background(sh.commentHighlight(cm.ID)).Padding(14, cmPadX, padBottom, cmPadX).Gap(cmGap).AlignItems(ui.Start).Children(func() {
+				ui.Row(c).Background(sh.commentRowColor(i, cm.ID)).Padding(14, cmPadX, padBottom, cmPadX).Gap(cmGap).AlignItems(ui.Start).Children(func() {
 					a.commentAvatar(c, cm, cmAvatar)
 					ui.Column(c).Gap(6).Grow(1).Shrink(1).MinWidth(0).Children(func() {
 						a.commentText(c, sh, cm, cmText, false, cm.ID)
@@ -4956,7 +4988,7 @@ func (a *app) commentList(c *ui.Context, sh *sheet) {
 				cm := sh.items[r.ci]
 				th := sh.threads[cm.ID]
 				rep := th.items[r.ri]
-				ui.Row(c).Background(sh.commentHighlight(rep.ID)).Padding(8, cmPadX, 0, cmReplyIndent).Gap(10).AlignItems(ui.Start).Children(func() {
+				ui.Row(c).Background(sh.commentRowColor(i, rep.ID)).Padding(8, cmPadX, 0, cmReplyIndent).Gap(10).AlignItems(ui.Start).Children(func() {
 					a.commentAvatar(c, rep, cmReplyAvatar)
 					ui.Column(c).Gap(4).Grow(1).Shrink(1).MinWidth(0).Children(func() {
 						a.commentText(c, sh, rep, cmReplyText, true, cm.ID)
@@ -4990,7 +5022,7 @@ func (a *app) commentList(c *ui.Context, sh *sheet) {
 					}
 				})
 				// A notice's comment being found and shown pages the list itself (locateNoticeComment).
-				sh.auto.load(c, foot, len(sh.items), sh.focus == nil && !sh.fetching && !sh.verifying && !sh.done && sh.msg == "", func() { a.moreComments(sh) })
+				sh.auto.load(c, foot, len(sh.items), sh.findBar == nil && sh.focus == nil && !sh.fetching && !sh.verifying && !sh.done && sh.msg == "", func() { a.moreComments(sh) })
 			}
 		}).Grow(1)
 	})

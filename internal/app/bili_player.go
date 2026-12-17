@@ -1507,6 +1507,9 @@ func (a *app) biliLoadStreamMode(bp *biliPlayer, cid int64, resume time.Duration
 				return
 			}
 			bp.pb = pb
+			if pb.DASH != nil {
+				a.biliCDN.remember(pb.DASH.Video.URLs)
+			}
 			bp.pl = pl
 			bp.errMsg = ""
 			bp.finished = false
@@ -1912,6 +1915,11 @@ func (a *app) biliTick(bp *biliPlayer, at, dur time.Duration) {
 	b := a.bili
 	if b == nil || bp == nil || bp.pl.vp == nil {
 		return
+	}
+	// Share measurements with other windows during long playbacks.
+	if x := &bp.accel; x.handle != nil && x.record != nil && time.Now().After(x.nextRecord) {
+		x.record(x.handle.Stats().Nodes)
+		x.nextRecord = time.Now().Add(time.Minute)
 	}
 	// Automatic mid-stream fallback if AVPlayer/Media Foundation rejects the
 	// active DASH track (e.g. CoreMedia -12927 after WaitReady) while a safer
@@ -3715,8 +3723,13 @@ func (a *app) biliDrawer(c *ui.Context, b *biliApp, bp *biliPlayer, sideW float3
 				bp.drawerTab = biliDrawerTabParts
 			}
 			tabs = append(tabs, tabSpec{idx: biliDrawerTabDanmaku, key: "danmaku", label: "弹幕"})
+			if a.subPanel.sidebar {
+				tabs = append(tabs, tabSpec{idx: subPanelTab, key: "subs", label: "字幕"})
+			} else if bp.drawerTab == subPanelTab {
+				bp.drawerTab = biliDrawerTabComments
+			}
 
-			ui.Row(c.Key("bili-drawer-tabs")).Height(42).PaddingX(onOff[float32](immersive, 12, 14)).Gap(onOff[float32](immersive, 12, 18)).AlignItems(ui.Center).Children(func() {
+			ui.Row(c.Key("bili-drawer-tabs")).Height(42).PaddingX(onOff[float32](immersive, 12, 14)).Gap(onOff[float32](immersive || a.subPanel.sidebar, 12, 18)).AlignItems(ui.Center).Children(func() {
 				for _, tb := range tabs {
 					on := bp.drawerTab == tb.idx
 					if a.biliUnderlineTab(c, "bili-dtab:"+tb.key, tb.label, on) {
@@ -3758,6 +3771,8 @@ func (a *app) biliDrawer(c *ui.Context, b *biliApp, bp *biliPlayer, sideW float3
 				a.biliRelatedDrawerBody(c, b, bp)
 			case biliDrawerTabDanmaku:
 				a.biliDanmakuDrawerBody(c, bp)
+			case subPanelTab:
+				a.subtitlePanel(c, "bili-subs")
 			default:
 				a.biliCommentsDrawerBody(c, b, bp.commentPanel())
 			}

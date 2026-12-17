@@ -254,8 +254,12 @@ func (m *Music) Playing() bool           { return m.p.Playing() }
 // Err is why the music stopped: mygo/audio's output failing, nil otherwise.
 func (m *Music) Err() error { return audio.Err() }
 
-// Close stops the music and frees its decoder and proxy route.
+// Close stops the music and frees its decoder and proxy route. A nil Music
+// has nothing to close.
 func (m *Music) Close() {
+	if m == nil {
+		return
+	}
 	m.mu.Lock()
 	if m.closed {
 		m.mu.Unlock()

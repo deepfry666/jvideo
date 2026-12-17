@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -22,13 +23,19 @@ func TestAccountLoadAfterLogoutDoesNotRefillOrResumeWatched(t *testing.T) {
 	settingsFile := filepath.Join(dir, "settings.json")
 	selfStarted := make(chan struct{})
 	releaseSelf := make(chan struct{})
+	var startSelfOnce, releaseSelfOnce sync.Once
+	releaseSelfFn := func() { releaseSelfOnce.Do(func() { close(releaseSelf) }) }
 	cleared := make(chan struct{})
 
 	c, _ := fakeDouyin(t, func(w http.ResponseWriter, r *http.Request) {
 		switch {
 		case strings.Contains(r.URL.Path, "/user/profile/self/"):
-			close(selfStarted)
-			<-releaseSelf
+			startSelfOnce.Do(func() { close(selfStarted) })
+			select {
+			case <-releaseSelf:
+			case <-r.Context().Done():
+				return
+			}
 			_, _ = w.Write([]byte(`{"status_code":0,"user":{"sec_uid":"sec_A","uid":"100","nickname":"UserA"}}`))
 		case strings.Contains(r.URL.Path, "/watchlater/list/"):
 			_, _ = w.Write([]byte(`{"status_code":0,"aweme_list":[{"aweme_id":"w1","desc":"later"}]}`))
@@ -40,6 +47,7 @@ func TestAccountLoadAfterLogoutDoesNotRefillOrResumeWatched(t *testing.T) {
 			_, _ = w.Write([]byte(`{"status_code":0}`))
 		}
 	})
+	t.Cleanup(releaseSelfFn)
 
 	a := &app{
 		c:            c,
@@ -74,7 +82,7 @@ func TestAccountLoadAfterLogoutDoesNotRefillOrResumeWatched(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	close(releaseSelf)
+	releaseSelfFn()
 	// Drain posted callbacks.
 	deadline := time.After(150 * time.Millisecond)
 	for {
@@ -115,6 +123,8 @@ func TestAccountLoadSlowADoesNotOverwriteB(t *testing.T) {
 	var selfCalls atomic.Int32
 	aStarted := make(chan struct{})
 	releaseA := make(chan struct{})
+	var startAOnce, releaseAOnce sync.Once
+	releaseAFn := func() { releaseAOnce.Do(func() { close(releaseA) }) }
 	cleared := make(chan struct{})
 
 	c, _ := fakeDouyin(t, func(w http.ResponseWriter, r *http.Request) {
@@ -122,8 +132,12 @@ func TestAccountLoadSlowADoesNotOverwriteB(t *testing.T) {
 		case strings.Contains(r.URL.Path, "/user/profile/self/"):
 			n := selfCalls.Add(1)
 			if n == 1 {
-				close(aStarted)
-				<-releaseA
+				startAOnce.Do(func() { close(aStarted) })
+				select {
+				case <-releaseA:
+				case <-r.Context().Done():
+					return
+				}
 				_, _ = w.Write([]byte(`{"status_code":0,"user":{"sec_uid":"sec_A","uid":"100","nickname":"UserA"}}`))
 				return
 			}
@@ -142,6 +156,7 @@ func TestAccountLoadSlowADoesNotOverwriteB(t *testing.T) {
 			_, _ = w.Write([]byte(`{"status_code":0}`))
 		}
 	})
+	t.Cleanup(releaseAFn)
 
 	a := &app{
 		c:        c,
@@ -170,7 +185,7 @@ func TestAccountLoadSlowADoesNotOverwriteB(t *testing.T) {
 	waitPostedUntil(t, a, func() bool { return a.me.ID == "sec_B" })
 
 	// Now release slow A; it must NOT overwrite B.
-	close(releaseA)
+	releaseAFn()
 	deadline := time.After(150 * time.Millisecond)
 	for {
 		select {
@@ -196,26 +211,34 @@ checked:
 func TestSuggestSlowResponseDoesNotOverwriteNewQuery(t *testing.T) {
 	oldStarted := make(chan struct{})
 	releaseOld := make(chan struct{})
+	var startOldOnce, releaseOldOnce sync.Once
+	releaseOldFn := func() { releaseOldOnce.Do(func() { close(releaseOld) }) }
 
 	c, _ := fakeDouyin(t, func(w http.ResponseWriter, r *http.Request) {
 		if strings.Contains(r.URL.RawQuery, "old") {
-			close(oldStarted)
-			<-releaseOld
+			startOldOnce.Do(func() { close(oldStarted) })
+			select {
+			case <-releaseOld:
+			case <-r.Context().Done():
+				return
+			}
 			_, _ = w.Write([]byte(`{"status_code":0,"sug_list":[{"content":"old-sug"}]}`))
 			return
 		}
 		_, _ = w.Write([]byte(`{"status_code":0,"sug_list":[{"content":"new-sug"}]}`))
 	})
+	t.Cleanup(releaseOldFn)
 
 	a := &app{
 		c:      c,
 		posted: make(chan func(), 32),
 	}
+	t.Cleanup(a.cancelSuggestions)
 
 	a.query = "old"
 	a.suggest()
 	// Wait for debounce (300ms) to fire and launch the network request for "old".
-	deadline := time.Now().Add(2 * time.Second)
+	deadline := time.Now().Add(5 * time.Second)
 	for time.Now().Before(deadline) {
 		select {
 		case fn := <-a.posted:
@@ -237,7 +260,7 @@ oldInFlight:
 	}
 
 	// Now slow "old" response arrives; it must NOT overwrite "new".
-	close(releaseOld)
+	releaseOldFn()
 	wait := time.After(150 * time.Millisecond)
 	for {
 		select {

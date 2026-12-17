@@ -75,6 +75,7 @@ func (a *app) downloadSidecarOpts() downloadSidecarOpts {
 	return downloadSidecarOpts{
 		SaveCover:      a.dl.saveCover,
 		SaveDanmakuSub: a.dl.saveDanmakuSub,
+		SaveSubs:       a.subPanel.dlSubs,
 		DanmakuFormat:  normalizeDanmakuFormat(a.dl.danmakuFormat),
 	}
 }
@@ -301,7 +302,7 @@ func (a *app) playLocalDownloadedVideo(dst, title, author string) {
 	}
 	a.dl.open = false
 	if !a.isShortVideo() {
-		a.switchMode(modeDouyin)
+		a.switchMainMode(modeDouyin)
 		if !a.isShortVideo() || len(a.pages) == 0 {
 			return
 		}
@@ -962,7 +963,7 @@ func saveDySidecars(ctx context.Context, client dyClient, v dy.Video, dst string
 			})
 		}
 	}
-	if !opts.SaveDanmakuSub || ctx.Err() != nil {
+	if !opts.SaveDanmakuSub && !opts.SaveSubs || ctx.Err() != nil {
 		return
 	}
 	if len(v.Subtitles) > 0 {
@@ -1001,7 +1002,7 @@ func saveDySidecars(ctx context.Context, client dyClient, v dy.Video, dst string
 			writeSRTSidecar(dst, lang, cues)
 		}
 	}
-	if client.danmaku != nil && v.ID != "" && v.Duration > 0 && ctx.Err() == nil {
+	if opts.SaveDanmakuSub && client.danmaku != nil && v.ID != "" && v.Duration > 0 && ctx.Err() == nil {
 		dms, err := client.danmaku(v.ID, v.Duration, 0, v.Duration)
 		if err != nil {
 			log.Printf("douyin: danmaku fetch %s: %v", v.ID, err)

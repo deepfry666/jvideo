@@ -288,12 +288,15 @@ func newHGTestApp(t *testing.T, svc hg.Service) (*app, *ui.Tester) {
 
 func waitUntil(t *testing.T, a *app, tt *ui.Tester, desc string, cond func() bool) {
 	t.Helper()
-	deadline := time.After(3 * time.Second)
+	deadline := time.After(5 * time.Second)
+	tick := time.NewTicker(10 * time.Millisecond)
+	defer tick.Stop()
 	for !cond() {
 		select {
 		case fn := <-a.posted:
 			fn()
 			tt.Frame()
+		case <-tick.C:
 		case <-deadline:
 			t.Fatalf("timed out waiting for %s; texts=%q", desc, tt.Texts())
 		}

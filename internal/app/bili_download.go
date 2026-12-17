@@ -1027,7 +1027,7 @@ func biliExecuteDownload(ctx context.Context, svc bili.Service, jobID string, wa
 	)
 	switch kind {
 	case "pgc":
-		if cid <= 0 || (sidecarOpts.SaveCover && coverURL == "") || (sidecarOpts.SaveDanmakuSub && bvidHint == "") {
+		if cid <= 0 || (sidecarOpts.SaveCover && coverURL == "") || ((sidecarOpts.SaveDanmakuSub || sidecarOpts.SaveSubs) && bvidHint == "") {
 			if sn, derr := svc.PGCSeasonDetail(rctx, 0, epID); derr == nil {
 				if coverURL == "" {
 					coverURL = strings.TrimSpace(sn.Cover)
@@ -1172,10 +1172,10 @@ func biliSaveDownloadSidecars(ctx context.Context, svc bili.Service, bvid string
 			saveCoverSidecar(ctx, target, norm, svc.FetchImage)
 		}
 	}
-	if !opts.SaveDanmakuSub || ctx.Err() != nil {
+	if !opts.SaveDanmakuSub && !opts.SaveSubs || ctx.Err() != nil {
 		return
 	}
-	if cid > 0 {
+	if cid > 0 && opts.SaveDanmakuSub {
 		dctx, dcancel := context.WithTimeout(ctx, biliRequestTimeout)
 		dms, err := svc.Danmaku(dctx, cid, dur)
 		dcancel()
