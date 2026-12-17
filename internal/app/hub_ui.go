@@ -561,7 +561,7 @@ func (a *app) hubOpenItem(it hub.Item) {
 	a.hubUI.open = false
 	switch it.Source {
 	case hub.Hongguo:
-		a.switchMode(modeHongguo)
+		a.switchMainMode(modeHongguo)
 		a.hgOpenPlayer(hg.Series{ID: it.ID, Title: it.Title, CoverURL: it.Cover}, nil, 0)
 	case hub.Bili:
 		a.switchMainMode(modeBili)
@@ -571,7 +571,7 @@ func (a *app) hubOpenItem(it hub.Item) {
 		}
 		a.biliOpenVideoAt(bili.Video{BVID: it.ID, CID: it.Ref, Title: it.Title, Cover: it.Cover, Duration: it.Duration}, it.Progress)
 	case hub.Netease:
-		a.switchMode(modeNetease)
+		a.switchMainMode(modeNetease)
 		if id, err := strconv.ParseInt(it.ID, 10, 64); err == nil && id > 0 {
 			var artists []string
 			if it.Author != "" {
@@ -586,10 +586,10 @@ func (a *app) hubOpenItem(it hub.Item) {
 			})
 		}
 	case hub.Fanqie:
-		a.switchMode(modeFanqie)
+		a.switchMainMode(modeFanqie)
 		a.fqHubOpen(it)
 	default:
-		a.switchMode(modeDouyin)
+		a.switchMainMode(modeDouyin)
 		if it.Live {
 			a.hubOpenDouyinLive(it)
 			return
@@ -708,19 +708,19 @@ func (a *app) hubOpenNative(src hub.Source, q string) {
 	a.hubUI.open = false
 	switch src {
 	case hub.Hongguo:
-		a.switchMode(modeHongguo)
+		a.switchMainMode(modeHongguo)
 		a.hgSearch(q)
 	case hub.Bili:
 		a.switchMainMode(modeBili)
 		a.biliSearch(q)
 	case hub.Netease:
-		a.switchMode(modeNetease)
+		a.switchMainMode(modeNetease)
 		a.neteaseSearch(q)
 	case hub.Fanqie:
-		a.switchMode(modeFanqie)
+		a.switchMainMode(modeFanqie)
 		a.fqSearch(q)
 	default:
-		a.switchMode(modeDouyin)
+		a.switchMainMode(modeDouyin)
 		a.query = q
 		a.search(q)
 	}

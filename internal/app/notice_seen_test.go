@@ -78,6 +78,7 @@ func newNoticeTestApp(t *testing.T, c *dy.Client, settingsFile string) *app {
 		posted:       make(chan func(), 64),
 	})
 	a.feed.next, a.picks.next = none, none
+	t.Cleanup(a.flushDiskWriters)
 	return a
 }
 
@@ -125,6 +126,7 @@ func TestNoticeSeenPersistsAcrossRestartsAndDetectsNewNotices(t *testing.T) {
 	}
 
 	// Run 2 (simulated restart): same unread=3 and same latest notice -> red dot stays off.
+	a1.flushDiskWriters() // as quitting does
 	a2 := newNoticeTestApp(t, c, settingsFile)
 	a2.loadAccount()
 	waitPosted(t, a2, func() bool { return a2.me.ID == "sec-acc-1" })
@@ -136,6 +138,7 @@ func TestNoticeSeenPersistsAcrossRestartsAndDetectsNewNotices(t *testing.T) {
 	srv.mu.Lock()
 	srv.unread = 5
 	srv.mu.Unlock()
+	a2.flushDiskWriters() // as quitting does
 	a3 := newNoticeTestApp(t, c, settingsFile)
 	a3.loadAccount()
 	waitPosted(t, a3, func() bool { return a3.me.ID == "sec-acc-1" })
@@ -159,6 +162,7 @@ func TestNoticeSeenPersistsAcrossRestartsAndDetectsNewNotices(t *testing.T) {
 		}{id: "n-10", ts: 1700001000, desc: "作品一"},
 	)
 	srv.mu.Unlock()
+	a3.flushDiskWriters() // as quitting does
 	a4 := newNoticeTestApp(t, c, settingsFile)
 	a4.loadAccount()
 	waitPosted(t, a4, func() bool { return a4.me.ID == "sec-acc-1" })
@@ -182,6 +186,7 @@ func TestNoticeSeenPersistsAcrossRestartsAndDetectsNewNotices(t *testing.T) {
 		}{id: "n-10", ts: 1700001000, desc: "作品一"},
 	)
 	srv.mu.Unlock()
+	a4.flushDiskWriters() // as quitting does
 	a5 := newNoticeTestApp(t, c, settingsFile)
 	a5.loadAccount()
 	waitPosted(t, a5, func() bool { return a5.me.ID == "sec-acc-1" })
@@ -193,6 +198,7 @@ func TestNoticeSeenPersistsAcrossRestartsAndDetectsNewNotices(t *testing.T) {
 	srv.mu.Lock()
 	srv.unread = 0
 	srv.mu.Unlock()
+	a5.flushDiskWriters() // as quitting does
 	a6 := newNoticeTestApp(t, c, settingsFile)
 	a6.loadAccount()
 	waitPosted(t, a6, func() bool { return a6.me.ID == "sec-acc-1" })
@@ -202,6 +208,7 @@ func TestNoticeSeenPersistsAcrossRestartsAndDetectsNewNotices(t *testing.T) {
 	srv.mu.Lock()
 	srv.unread = 1
 	srv.mu.Unlock()
+	a6.flushDiskWriters() // as quitting does
 	a7 := newNoticeTestApp(t, c, settingsFile)
 	a7.loadAccount()
 	waitPosted(t, a7, func() bool { return a7.me.ID == "sec-acc-1" })
@@ -312,6 +319,7 @@ func TestOpenNotesBeforeLoadAccountFinishesPersistsWatermark(t *testing.T) {
 	srv.mu.Lock()
 	srv.selfGate = nil
 	srv.mu.Unlock()
+	a1.flushDiskWriters() // as quitting does
 	a2 := newNoticeTestApp(t, c, settingsFile)
 	a2.loadAccount()
 	waitPosted(t, a2, func() bool { return a2.me.ID == "sec-race" })

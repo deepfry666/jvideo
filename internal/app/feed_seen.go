@@ -2,9 +2,10 @@ package app
 
 import (
 	"encoding/json"
-	"log"
 	"os"
 	"path/filepath"
+
+	"douyin/internal/atomicfile"
 )
 
 // 推荐 leaves out what it showed the account before, in this run or an
@@ -56,34 +57,13 @@ func (a *app) keepShownInFeed(ids []string) {
 		return
 	}
 	b, _ := json.Marshal(a.feedSeen)
-	if err := writeFileAtomic(filepath.Dir(file), file, b); err != nil {
-		log.Printf("douyin: 推荐 shown not kept: %v", err)
-	}
+	a.saveInBackground(file, "feed seen", b)
 }
 
-// writeFileAtomic writes data to path via a temp file in dir with 0600 permissions.
+// writeFileAtomic replaces dst, in dir, with data only the user reads.
 func writeFileAtomic(dir, path string, data []byte) error {
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return err
 	}
-	f, err := os.CreateTemp(dir, ".tmp-*")
-	if err != nil {
-		return err
-	}
-	tmp := f.Name()
-	if _, err := f.Write(data); err != nil {
-		_ = f.Close()
-		_ = os.Remove(tmp)
-		return err
-	}
-	if err := f.Close(); err != nil {
-		_ = os.Remove(tmp)
-		return err
-	}
-	_ = os.Chmod(tmp, 0o600)
-	if err := os.Rename(tmp, path); err != nil {
-		_ = os.Remove(tmp)
-		return err
-	}
-	return nil
+	return atomicfile.Write(path, data, 0o600)
 }

@@ -18,6 +18,7 @@ type Profile[Enhance, TTS, Subtitle any] struct {
 	IsolatedSearch         map[hub.Source]bool `json:"isolatedSearch,omitempty"`
 	SkipLive               bool                `json:"skipLive,omitempty"`
 	SkipAds                bool                `json:"skipAds,omitempty"`         // 推荐 skips what Douyin marks an ad, 带货 among them (#183)
+	DouyinFilter           DouyinFilter        `json:"douyinFilter,omitzero"`     // how far SkipAds goes, and 推荐流过滤与屏蔽 (#908, #909)
 	HideDouyinHot          bool                `json:"hideDouyinHot,omitempty"`   // 隐藏抖音热搜: no 热搜 under the search box (#753)
 	QuietLikes             bool                `json:"quietLikes,omitempty"`      // 点赞不计入通知红点 (#766)
 	AutoHideHUD            bool                `json:"autoHideHUD,omitempty"`     // 抖音播放时自动隐藏底栏、标题与互动栏；默认关闭（常驻显示）
@@ -57,6 +58,9 @@ type Profile[Enhance, TTS, Subtitle any] struct {
 	DownloadConfirm        *bool               `json:"downloadConfirm,omitempty"`    // nil or true: confirm before starting a download
 	DownloadCover          bool                `json:"downloadCover,omitempty"`      // 下载时保存封面 (#473)
 	DownloadDanmakuSub     bool                `json:"downloadDanmakuSub,omitempty"` // 下载时保存字幕与弹幕 (#473)
+	SubtitleSidebar        bool                `json:"subtitleSidebar,omitempty"`    // 启用侧栏字幕列表 (#920)
+	DownloadWithSubtitles  bool                `json:"downloadWithSubtitles,omitempty"`
+	AISubAutoCache         bool                `json:"aiSubAutoCache,omitempty"`
 	Mode                   string              `json:"mode,omitempty"`
 	EnabledModes           []string            `json:"enabledModes,omitempty"`
 	ModeOrder              []string            `json:"modeOrder,omitempty"`   // order of the modes in the menu and edge dock (#197)
@@ -64,6 +68,8 @@ type Profile[Enhance, TTS, Subtitle any] struct {
 	DockOrder              []string            `json:"dockOrder,omitempty"`   // Douyin's sidebar order by dyDockID; nil for default (#449)
 	HiddenDock             []string            `json:"hiddenDock,omitempty"`  // Douyin's hidden sidebar entries (#449)
 	HiddenDouyinPickTabs   []int               `json:"hiddenDouyinPickTabs,omitempty"`
+	PickLayout             string              `json:"pickLayout,omitempty"` // 精选's first card: "" big, "auto" or "uniform" (#906)
+	FeedView               string              `json:"feedView,omitempty"`   // 推荐: "" one video at a time, "grid" as covers (#907)
 	BiliDockOrder          []string            `json:"biliDockOrder,omitempty"`
 	HiddenBiliDock         []string            `json:"hiddenBiliDock,omitempty"`
 	EdgeDockOff            bool                `json:"edgeDockOff,omitempty"` // do not bring the mode dock out at the window's left edge (#197)
@@ -149,6 +155,7 @@ type Profile[Enhance, TTS, Subtitle any] struct {
 	CommentsHeight       float32   `json:"commentsHeight,omitempty"`      // 互动面板在视频下方时的高度，拖动分隔条后记住；0 为默认 (#207)
 	BlurAction           string    `json:"blurAction,omitempty"`          // 切走窗口时: "", "pause" or "pip" (#220)
 	ClearScreen          bool      `json:"clearScreen,omitempty"`         // 清屏模式: video alone, no title/rail/danmaku or bar flash on switch (#247)
+	ClearDanmaku         bool      `json:"clearDanmaku,omitempty"`        // 清屏时保留弹幕 (#902)
 	DockLabels           bool      `json:"dockLabels,omitempty"`          // 侧栏显示文字: each dock entry's name under its icon (#151)
 	DockAway             bool      `json:"dockAway,omitempty"`            // compatibility with the playback-only toggle (#331)
 	DockAwayMode         string    `json:"dockAwayMode,omitempty"`        // "" (off), "playing", or "always"
@@ -175,6 +182,22 @@ type DMNotifications struct {
 	Quiet   bool   `json:"quiet"`
 	Start   string `json:"start"`
 	End     string `json:"end"`
+}
+
+type DouyinFilter struct {
+	Commerce       bool                  `json:"skipCommerce,omitempty"`
+	AdsInPicks     bool                  `json:"adsInPicks,omitempty"`
+	MinLikes       int                   `json:"minLikes,omitempty"`
+	MinSeconds     int                   `json:"minSeconds,omitempty"`
+	MaxSeconds     int                   `json:"maxSeconds,omitempty"`
+	Keywords       []string              `json:"keywords,omitempty"`
+	BlockedAuthors []DouyinBlockedAuthor `json:"blockedAuthors,omitempty"`
+}
+
+type DouyinBlockedAuthor struct {
+	SecUID string `json:"secUid,omitempty"`
+	UID    string `json:"uid,omitempty"`
+	Name   string `json:"name,omitempty"`
 }
 
 type Enhancement struct {

@@ -723,6 +723,9 @@ func (a *app) biliSuspend() {
 
 // biliClose cleans up Bilibili resources on window close.
 func (a *app) biliClose() {
+	if a.biliCDN.cancel != nil {
+		a.biliCDN.cancel()
+	}
 	a.biliCloseAllWindows()
 	a.biliSuspend()
 	a.bili = nil
@@ -803,7 +806,7 @@ func (a *app) neteaseClose() {
 // target mode.
 func (a *app) switchMode(next appMode) {
 	returningToBili := next == modeBili && a.mode != modeBili
-	a.switchMainMode(next)
+	a.changeMainMode(next, true)
 	if returningToBili && a.biliMultiWindow() && !a.settingsSave.biliFocusMainOnReturn && a.bili != nil {
 		if bw := a.bili.recentWindow(); bw != nil {
 			focusBiliOSWindow(bw)
@@ -813,8 +816,18 @@ func (a *app) switchMode(next appMode) {
 
 // Explicit navigation (browse, search, downloads) keeps the main window in front.
 func (a *app) switchMainMode(next appMode) {
+	a.changeMainMode(next, false)
+}
+
+func (a *app) changeMainMode(next appMode, returning bool) {
 	a.brandMenuOpen = false
-	if next == a.mode || !a.isModeEnabled(next) {
+	if next == a.mode {
+		if !returning {
+			a.applyModeStage(modeMemory{})
+		}
+		return
+	}
+	if !a.isModeEnabled(next) {
 		return
 	}
 	a.blurResume, a.blurPip = nil, false
@@ -827,9 +840,7 @@ func (a *app) switchMainMode(next appMode) {
 	if a.liveChat != nil {
 		a.liveChat.gifts.open = false
 	}
-	if a.theater || a.fullScreen() {
-		a.setFullScreen(false)
-	}
+	a.rememberModeStage()
 
 	out := a.mode
 	if a.split.on && next == a.split.side { // 分屏: the side's mode comes here, this one goes beside it
@@ -853,7 +864,7 @@ func (a *app) switchMainMode(next appMode) {
 	if a.win != nil {
 		a.win.SetTitle(a.windowTitle())
 	}
-	a.enterMode(next)
+	a.resumeMainMode(next, returning)
 	if a.isShortVideo() && len(a.pages) > 0 {
 		a.paused = a.cur().paused
 		a.fill()
@@ -957,6 +968,10 @@ func (a *app) enterMode(m appMode) {
 	case modeBili:
 		a.ensureBili()
 		a.biliEnsureActiveLoaded()
+		if lp := a.bili.live; a.biliLivePlaying() && lp != nil && lp.pl.vp == nil && !lp.loading {
+			a.biliLoadLiveStream(lp)
+			a.biliConnectLiveWS(lp)
+		}
 	case modeNetease:
 		a.ensureNetease()
 		a.neteaseEnsureActiveLoaded()

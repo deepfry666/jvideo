@@ -22,6 +22,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"douyin/internal/aisub"
+	"douyin/internal/atomicfile"
 	"douyin/internal/bili"
 	"douyin/internal/dy"
 	"douyin/internal/hub"
@@ -73,6 +74,7 @@ func (s settings) equal(other settings) bool {
 		maps.Equal(s.IsolatedSearch, other.IsolatedSearch) &&
 		s.SkipLive == other.SkipLive &&
 		s.SkipAds == other.SkipAds &&
+		dyFilter(s.DouyinFilter).equal(dyFilter(other.DouyinFilter)) &&
 		s.HideDouyinHot == other.HideDouyinHot &&
 		s.QuietLikes == other.QuietLikes &&
 		s.AutoHideHUD == other.AutoHideHUD &&
@@ -113,6 +115,7 @@ func (s settings) equal(other settings) bool {
 		eqBoolPtr(s.DownloadConfirm, other.DownloadConfirm, true) &&
 		s.DownloadCover == other.DownloadCover &&
 		s.DownloadDanmakuSub == other.DownloadDanmakuSub &&
+		s.SubtitleSidebar == other.SubtitleSidebar && s.DownloadWithSubtitles == other.DownloadWithSubtitles && s.AISubAutoCache == other.AISubAutoCache &&
 		s.DownloadDanmakuFormat == other.DownloadDanmakuFormat &&
 		s.Mode == other.Mode &&
 		slices.Equal(normalizeModeStrings(s.EnabledModes), normalizeModeStrings(other.EnabledModes)) &&
@@ -121,6 +124,7 @@ func (s settings) equal(other settings) bool {
 		slices.Equal(s.DockOrder, other.DockOrder) &&
 		slices.Equal(s.HiddenDock, other.HiddenDock) &&
 		slices.Equal(s.HiddenDouyinPickTabs, other.HiddenDouyinPickTabs) &&
+		s.PickLayout == other.PickLayout && s.FeedView == other.FeedView &&
 		slices.Equal(s.BiliDockOrder, other.BiliDockOrder) &&
 		slices.Equal(s.HiddenBiliDock, other.HiddenBiliDock) &&
 		s.EdgeDockOff == other.EdgeDockOff &&
@@ -181,6 +185,7 @@ func (s settings) equal(other settings) bool {
 		s.CommentsHeight == other.CommentsHeight &&
 		s.BlurAction == other.BlurAction &&
 		s.ClearScreen == other.ClearScreen &&
+		s.ClearDanmaku == other.ClearDanmaku &&
 		s.DockLabels == other.DockLabels &&
 		s.DockAway == other.DockAway &&
 		s.DockAwayMode == other.DockAwayMode &&
@@ -274,21 +279,6 @@ func readFileWithRetry(path string) ([]byte, error) {
 	return b, err
 }
 
-func renameFileWithRetry(src, dst string) error {
-	const maxAttempts = 6
-	var err error
-	for attempt := range maxAttempts {
-		err = os.Rename(src, dst)
-		if err == nil {
-			return nil
-		}
-		if attempt < maxAttempts-1 && settingsIODelay > 0 {
-			time.Sleep(settingsIODelay * time.Duration(attempt+1))
-		}
-	}
-	return err
-}
-
 // writeFileAtomicSynced writes data to path through a synced temporary file
 // in the same owner-only directory, then renames it into place.
 func writeFileAtomicSynced(path string, data []byte, perm os.FileMode) error {
@@ -319,7 +309,7 @@ func writeFileAtomicSynced(path string, data []byte, perm os.FileMode) error {
 		return err
 	}
 	_ = os.Chmod(tmp, perm)
-	if err := renameFileWithRetry(tmp, path); err != nil {
+	if err := atomicfile.Rename(tmp, path); err != nil {
 		return err
 	}
 	cleanup = false
@@ -405,6 +395,7 @@ func (a *app) loadSettings(file string) {
 	}
 	a.upd.lastSeenVersion = strings.TrimSpace(s.LastSeenVersion)
 	a.setSkipLive(s.SkipLive)
+	a.dyf.rules = dyFilter(s.DouyinFilter)
 	a.setSkipAds(s.SkipAds)
 	a.hideDouyinHot = s.HideDouyinHot
 	a.quietLikes = s.QuietLikes
@@ -427,6 +418,7 @@ func (a *app) loadSettings(file string) {
 	a.downloadConfirmOff = s.DownloadConfirm != nil && !*s.DownloadConfirm
 	a.dl.saveCover = s.DownloadCover
 	a.dl.saveDanmakuSub = s.DownloadDanmakuSub
+	a.subPanel.sidebar, a.subPanel.dlSubs, a.subPanel.aiCache = s.SubtitleSidebar, s.DownloadWithSubtitles, s.AISubAutoCache
 	switch {
 	case strings.TrimSpace(s.DownloadDanmakuFormat) != "":
 		a.dl.danmakuFormat = normalizeDanmakuFormat(s.DownloadDanmakuFormat)
@@ -439,6 +431,10 @@ func (a *app) loadSettings(file string) {
 	a.modes, a.dockOff = parseModeLayout(s.ModeOrder, s.HiddenModes), s.EdgeDockOff
 	a.dyDock = parseDyDockLayout(s.DockOrder, s.HiddenDock)
 	a.setHiddenPickTabs(s.HiddenDouyinPickTabs)
+	a.setPickLayout(pickLayout(s.PickLayout))
+	if s.FeedView != a.saved.FeedView { // read anew, as a restored backup is: the view it had before stays otherwise
+		a.setFeedGrid(s.FeedView == "grid")
+	}
 	a.biliSidebar = biliDockCatalog.parse(s.BiliDockOrder, s.HiddenBiliDock)
 	a.ext.id, a.ext.path, a.ext.args = s.ExtPlayer, s.ExtPlayerPath, s.ExtPlayerArgs
 	a.ext.enhance = normalizeExtEnhance(s.ExtEnhance)
@@ -565,6 +561,7 @@ func (a *app) loadSettings(file string) {
 		a.blurAction = s.BlurAction
 	}
 	a.setClear(s.ClearScreen)
+	a.clearDanmaku = s.ClearDanmaku
 	a.dockLabels = s.DockLabels
 	a.dockAwayMode = dockAwayMode(normalizeDockAwayMode(s.DockAwayMode, s.DockAway))
 	a.softwareRender = s.SoftwareRender
@@ -619,6 +616,7 @@ func (a *app) current() settings {
 		IsolatedSearch:         maps.Clone(a.isolatedSearch),
 		SkipLive:               a.skipLive,
 		SkipAds:                a.skipAds,
+		DouyinFilter:           settingsfile.DouyinFilter(a.dyf.rules),
 		HideDouyinHot:          a.hideDouyinHot,
 		QuietLikes:             a.quietLikes,
 		AutoHideHUD:            a.autoHideHUD,
@@ -659,6 +657,9 @@ func (a *app) current() settings {
 		DownloadConfirm:        boolFalse(a.downloadConfirmOff),
 		DownloadCover:          a.dl.saveCover,
 		DownloadDanmakuSub:     a.dl.saveDanmakuSub,
+		SubtitleSidebar:        a.subPanel.sidebar,
+		DownloadWithSubtitles:  a.subPanel.dlSubs,
+		AISubAutoCache:         a.subPanel.aiCache,
 		Mode:                   a.mode.String(),
 		EnabledModes:           enabledModeStrings(a.enabledModes),
 		ModeOrder:              modeOrder,
@@ -666,6 +667,8 @@ func (a *app) current() settings {
 		DockOrder:              dockOrder,
 		HiddenDock:             hiddenDock,
 		HiddenDouyinPickTabs:   slices.Clone(a.hiddenPickTabs),
+		PickLayout:             string(a.pickLayout),
+		FeedView:               onOff(a.feedGrid(), "grid", ""),
 		BiliDockOrder:          biliOrder,
 		HiddenBiliDock:         hiddenBili,
 		EdgeDockOff:            a.dockOff,
@@ -725,6 +728,7 @@ func (a *app) current() settings {
 		CommentsHeight:         a.commentsH,
 		BlurAction:             a.blurAction,
 		ClearScreen:            a.clear,
+		ClearDanmaku:           a.clearDanmaku,
 		DockLabels:             a.dockLabels,
 		DockAway:               a.dockAwayMode != dockAwayOff,
 		DockAwayMode:           string(a.dockAwayMode),
@@ -752,6 +756,8 @@ func (s settings) clone() settings {
 	s.DockOrder = slices.Clone(s.DockOrder)
 	s.HiddenDock = slices.Clone(s.HiddenDock)
 	s.HiddenDouyinPickTabs = slices.Clone(s.HiddenDouyinPickTabs)
+	s.DouyinFilter.Keywords = slices.Clone(s.DouyinFilter.Keywords)
+	s.DouyinFilter.BlockedAuthors = slices.Clone(s.DouyinFilter.BlockedAuthors)
 	s.BiliDockOrder = slices.Clone(s.BiliDockOrder)
 	s.HiddenBiliDock = slices.Clone(s.HiddenBiliDock)
 	s.KeyBindings = maps.Clone(s.KeyBindings)
@@ -1187,6 +1193,15 @@ func neteasePlayModeKey(m neteasePlayMode) string {
 	default:
 		return ""
 	}
+}
+
+// settingsUI bundles the dialog's section/row helpers for modular sections.
+type settingsUI struct {
+	c          *ui.Context
+	group      func(string, func())
+	row        func(string, string, func())
+	seg        func(string, string, string, []string, func(string))
+	disclosure func(string, string, string, string, bool, *bool, func())
 }
 
 // settingsPage is a page of the settings, which the dialog's side lists.
@@ -1770,6 +1785,7 @@ func (a *app) settingsBody(c *ui.Context) {
 		})
 	}
 
+	sui := &settingsUI{c: c, group: group, row: row, seg: seg, disclosure: disclosure}
 	switch a.settingsPage {
 	case settingsWatch:
 		group("播放与过滤", func() {
@@ -1801,6 +1817,7 @@ func (a *app) settingsBody(c *ui.Context) {
 					a.setSkipAds(on)
 				}
 			})
+			a.dyFilterSettings(sui)
 			row("音量均衡", "自动平衡不同视频、直播间和音乐的响度差异", func() {
 				on := a.loudnessNorm
 				if ui.Switch(c.Key("loudnessNorm"), &on).Label(tl("音量均衡开关")).Changed() {
@@ -1922,6 +1939,12 @@ func (a *app) settingsBody(c *ui.Context) {
 					}
 				})
 			}
+			row("启用侧栏字幕列表", "播放器侧栏显示「字幕」，列出全部字幕，可搜索、点击跳转", func() {
+				ui.Switch(c.Key("subtitleSidebar"), &a.subPanel.sidebar).Label(tl("启用侧栏字幕列表开关"))
+			})
+			row("AI 字幕识别完成后自动缓存为本地 .srt", "视频播放到结尾且识别完整时保存，再次播放直接载入，不再重复识别", func() {
+				ui.Switch(c.Key("aiSubAutoCache"), &a.subPanel.aiCache).Label(tl("AI 字幕自动缓存开关"))
+			})
 			aiPill := onOff(a.aiSub.cfg.Ready(), "已配置", "未配置")
 			disclosure("aisub", "AI 实时字幕接口", "自填 OpenAI 兼容语音识别与翻译接口", aiPill, a.aiSub.cfg.Ready(), &a.settingsAISubOpen, func() {
 				a.aiSubRows(c, row)
@@ -2365,6 +2388,9 @@ func (a *app) settingsBody(c *ui.Context) {
 				row("下载时保存字幕与弹幕", "同时保存可用的 .srt 字幕与 .ass / .xml 弹幕到视频同目录，获取失败不影响视频下载", func() {
 					ui.Switch(c.Key("downloadDanmakuSub"), &a.dl.saveDanmakuSub).Label(tl("下载时保存字幕与弹幕开关"))
 				})
+				row("下载视频时同步下载可用字幕", "抖音与 B 站视频有字幕时，同时保存同名 .srt 到视频旁，不含弹幕", func() {
+					ui.Switch(c.Key("downloadWithSubtitles"), &a.subPanel.dlSubs).Label(tl("下载视频时同步下载可用字幕开关"))
+				})
 				row("弹幕保存格式", "ASS 可被 PotPlayer / MPV / VLC / Jellyfin / Emby 自动加载，XML 供内置离线播放与归档工具使用", func() {
 					cur := "ASS + XML"
 					switch normalizeDanmakuFormat(a.dl.danmakuFormat) {
@@ -2435,6 +2461,7 @@ func (a *app) settingsBody(c *ui.Context) {
 							a.setHideDouyinHot(on)
 						}
 					})
+					a.gridLayoutRows(sui)
 					startPageRow("startPage", "抖音启动默认页", "打开抖音时默认进入的页面，选「推荐」直接播放第一个视频", "启动默认页选择", douyinStartPages, &a.startPage)
 					qualityRow := func(key, title, label, cur string, choices []string, set func(string)) {
 						row(title, "所选档位不可用时优先选择较低档位，播放栏显示实际档位", func() {
@@ -2560,6 +2587,7 @@ func (a *app) settingsBody(c *ui.Context) {
 					row("动态卡片密度", "控制 B 站关注动态页每行卡片列数（默认 4 列）", func() {
 						density("dynamic", "biliDynamicGridDensity", "动态卡片密度选择")
 					})
+					a.biliCDNSection(sui)
 					row("视频卡片悬停预览", "鼠标停在封面上时静音播放视频片段", func() {
 						on := !a.settingsSave.biliNoHoverPreview
 						if ui.Switch(c.Key("biliHoverPreview"), &on).Label(tl("视频卡片悬停预览开关")).Changed() {
