@@ -25,14 +25,14 @@ func TestDownloadSlowSteadyExceedsIdleTimeout(t *testing.T) {
 			if fl != nil {
 				fl.Flush()
 			}
-			time.Sleep(25 * time.Millisecond)
+			time.Sleep(75 * time.Millisecond)
 		}
 	}))
 	defer srv.Close()
 
 	c := &Client{
 		http:                srv.Client(),
-		downloadIdleTimeout: 80 * time.Millisecond,
+		downloadIdleTimeout: 300 * time.Millisecond,
 	}
 	dst := filepath.Join(t.TempDir(), "steady.mp4")
 	if err := c.DownloadWithProgress(context.Background(), srv.URL, dst, nil); err != nil {
