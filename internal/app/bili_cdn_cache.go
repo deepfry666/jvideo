@@ -181,7 +181,8 @@ func biliCDNProbe(ctx context.Context, client *http.Client, raw string, headers 
 	if _, err = io.CopyN(io.Discard, resp.Body, biliCDNBytes); err != nil {
 		return
 	}
-	result.Mbps = float64(biliCDNBytes) * 8 / 1e6 / time.Since(start).Seconds()
+	elapsed := max(time.Since(start), time.Millisecond)
+	result.Mbps = float64(biliCDNBytes) * 8 / 1e6 / elapsed.Seconds()
 	result.Failed = false
 	return
 }

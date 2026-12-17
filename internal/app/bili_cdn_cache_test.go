@@ -50,12 +50,12 @@ func TestBiliCDNPlaybackCache(t *testing.T) {
 	p.CDN.Pinned = slow
 	a.saveBiliAccel(p)
 	open(slow)
-	a.recordBiliCDN([]media.DASHNodeStat{{Host: slow, Failed: true, Observed: time.Now()}})
+	a.recordBiliCDN([]media.DASHNodeStat{{Host: slow, Failed: true, Observed: now.Add(time.Second)}})
 	open(fast)
 	if cfg := p.CDN.config(now.Add(2 * biliCDNTTL)); len(cfg.Nodes) != 0 || cfg.Preferred != "" {
 		t.Fatal("expired samples still preferred")
 	}
-	if got := biliRankURLs([]string{base}, false, p.CDN.config(time.Now())); !slices.Equal(got, []string{base}) {
+	if got := biliRankURLs([]string{base}, false, p.CDN.config(now.Add(2*time.Second))); !slices.Equal(got, []string{base}) {
 		t.Fatal("mirrors added while disabled")
 	}
 }
@@ -128,6 +128,9 @@ func TestBiliCDNSettingsSequential(t *testing.T) {
 		t.Fatalf("peak %d, calls %d", peak.Load(), calls.Load())
 	}
 	cache := loadBiliAccelPrefs(a.dir).CDN
+	if cache == nil {
+		t.Fatal("expected persisted CDN cache")
+	}
 	best := cache.Nodes[winner]
 	if best.LatencyMS == 0 || !cache.Nodes[biliMirrorHosts[0]].Failed || !tt.HasText("首选节点") || !tt.HasText("节点不可用") {
 		t.Fatalf("results: %+v", cache)
