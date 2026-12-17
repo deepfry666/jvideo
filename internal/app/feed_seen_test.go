@@ -113,12 +113,14 @@ func TestRecommendForgetsTheOldestShown(t *testing.T) {
 	file := filepath.Join(t.TempDir(), "settings.json")
 	feed, _ := feedOf(first)
 	a := withRoots(&app{pages: []*page{feed}, settingsFile: file, posted: make(chan func(), 64)})
+	t.Cleanup(a.flushDiskWriters)
 	a.more(feed)
 	waitPosted(t, a, func() bool { return len(feed.list) == len(first) })
 	a.flushDiskWriters() // as quitting does
 
 	feed, _ = feedOf([]string{"v0", "v1"})
 	b := withRoots(&app{pages: []*page{feed}, settingsFile: file, posted: make(chan func(), 64)})
+	t.Cleanup(b.flushDiskWriters)
 	b.more(feed)
 	waitPosted(t, b, func() bool { return feed.done && !feed.fetching })
 	if got := ids(feed); !slices.Equal(got, []string{"v0"}) {
