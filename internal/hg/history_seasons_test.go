@@ -12,6 +12,11 @@ func TestFavoriteResumesAfterReloadAndCloudSync(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	now := time.Date(2026, 12, 17, 0, 0, 0, 0, time.UTC)
+	s.now = func() time.Time {
+		now = now.Add(time.Second)
+		return now
+	}
 	first := Series{ID: "one", Title: "长夜", AlbumID: "album"}
 	second := Series{ID: "two", Title: "黎明", AlbumID: "album"}
 	if _, err := s.ToggleFavorite(first); err != nil {
