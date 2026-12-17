@@ -84,3 +84,18 @@ func TestFavoriteResumesSeasonEvidence(t *testing.T) {
 		t.Fatalf("cached seasons = %+v", got)
 	}
 }
+
+func TestHistoryStoreDefaultNowMonotonicWallClock(t *testing.T) {
+	s, err := NewHistoryStore("")
+	if err != nil {
+		t.Fatal(err)
+	}
+	prev := s.now()
+	for range 1000 {
+		next := s.now()
+		if !next.Round(0).After(prev.Round(0)) {
+			t.Fatalf("default HistoryStore clock did not strictly advance wall time: prev=%v next=%v", prev, next)
+		}
+		prev = next
+	}
+}
