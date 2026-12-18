@@ -3,7 +3,7 @@
 （提交、Issue、依赖版本和红果热配置）。只在终端输出，不写 GitHub。
 
   python3 scripts/upstream_radar.py          # 列出上次处理之后的变化，可反复运行
-  python3 scripts/upstream_radar.py --done   # 把上一次列出的内容记为已处理，下次从那里往后看
+  python3 scripts/upstream_radar.py --done   # 要做的都建好 Issue 后记下进度，下次从那里往后看
 
 只用标准库；token 取自 GITHUB_TOKEN 或 gh auth token。进度存在本机
 ~/.config/jvideo/upstream-radar.json（可用 JVIDEO_RADAR_STATE 改位置）。
@@ -24,10 +24,10 @@ from pathlib import Path
 
 API = "https://api.github.com"
 UPSTREAM = "margbug01/MyDouyin"
-# 没有本机进度时的起点：上一轮同步（PR #144）核对到的位置。
+# 没有本机进度时的起点：2026-12-18 核对到的位置，此前要做的都已建 Issue。
 BASELINE = {
-    "mydouyin_sha": "6f2593e64945bcf6a202fd878715956411ec36f5",
-    "issues_since": "2026-12-18T04:00:58Z",
+    "mydouyin_sha": "067a910a6e5c71167bccfda868d22f58416f44d6",
+    "issues_since": "2026-12-18T04:44:37Z",
     "hg_config_rev": 2,
 }
 STATE_FILE = Path(os.environ.get("JVIDEO_RADAR_STATE") or Path.home() / ".config/jvideo/upstream-radar.json")
@@ -226,7 +226,7 @@ def mark_done() -> int:
         return 1
     state.update(seen)
     save_state(state)
-    print(f"已记为处理完，下次从 {short(state['mydouyin_sha'])} 之后开始看。")
+    print(f"已记下进度，下次从 {short(state['mydouyin_sha'])} 之后开始看。")
     return 0
 
 
@@ -317,7 +317,7 @@ def main() -> int:
             print(f"\n## {title}（{len(items[key])}）")
             print("\n".join(f"- {text}" for text in items[key]))
     if total:
-        print("\n处理完后运行 python3 scripts/upstream_radar.py --done")
+        print("\n要做的都建好 Issue 后运行 python3 scripts/upstream_radar.py --done")
     return 0
 
 

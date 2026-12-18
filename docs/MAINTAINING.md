@@ -23,10 +23,16 @@ Jvideo 由本仓库独立维护。它在 2026-12-03 从 [margbug01/MyDouyin](htt
 
 ```sh
 python3 scripts/upstream_radar.py          # 列出上次处理之后的变化，可反复运行
-python3 scripts/upstream_radar.py --done   # 把上一次列出的内容记为已处理
+python3 scripts/upstream_radar.py --done   # 要做的都建好 Issue 后，记下进度
 ```
 
-结果只打印在终端，不创建 Issue，也没有定时任务。
+结果只打印在终端，没有定时任务。看完后：
+
+1. 筛掉 Jvideo 用不上的，剩下的先查有没有重复，再**每项建一个 Issue**，打上 `上游同步` 标签；关系紧密的几个提交合成一个。
+2. Issue 标题写用户能看懂的功能或问题，正文附上游提交链接和需要先确定的事。
+3. 建完后运行 `--done`，再逐个处理；PR 描述写 `Closes #N`，合并后自动关闭。
+
+不建常驻的汇总 Issue。
 
 | 分组 | 含义 | 建议 |
 | --- | --- | --- |
@@ -54,7 +60,7 @@ git apply -3 --include='internal/hg/*' --include='internal/sign/*' "$TMPDIR/up.d
 go vet ./... && go test ./internal/...
 ```
 
-一个 PR 可以带多条修复。PR 描述里列出移植了哪些上游提交（带短 SHA），跳过的写明原因，然后运行 `python3 scripts/upstream_radar.py --done`。
+一个 PR 可以带多条修复。PR 描述里列出移植了哪些上游提交（带短 SHA），跳过的写明原因，并用 `Closes #N` 关联对应 Issue。
 
 ## 依赖 fork
 
