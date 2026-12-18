@@ -17,12 +17,15 @@ type Profile[Enhance, TTS, Subtitle any] struct {
 	SearchVideos           bool                `json:"searchVideos,omitempty"` // 抖音 searches 视频 only, not 综合 (#358)
 	IsolatedSearch         map[hub.Source]bool `json:"isolatedSearch,omitempty"`
 	SkipLive               bool                `json:"skipLive,omitempty"`
-	SkipAds                bool                `json:"skipAds,omitempty"`         // 推荐 skips what Douyin marks an ad, 带货 among them (#183)
-	DouyinFilter           DouyinFilter        `json:"douyinFilter,omitzero"`     // how far SkipAds goes, and 推荐流过滤与屏蔽 (#908, #909)
-	HideDouyinHot          bool                `json:"hideDouyinHot,omitempty"`   // 隐藏抖音热搜: no 热搜 under the search box (#753)
-	QuietLikes             bool                `json:"quietLikes,omitempty"`      // 点赞不计入通知红点 (#766)
-	AutoHideHUD            bool                `json:"autoHideHUD,omitempty"`     // 抖音播放时自动隐藏底栏、标题与互动栏；默认关闭（常驻显示）
-	RevealOnSwitch         bool                `json:"revealOnSwitch,omitempty"`  // 切换视频时显示文案 in 自动隐藏界面 (#765)
+	SkipAds                bool                `json:"skipAds,omitempty"`        // 推荐 skips what Douyin marks an ad, 带货 among them (#183)
+	DouyinFilter           DouyinFilter        `json:"douyinFilter,omitzero"`    // how far SkipAds goes, and 推荐流过滤与屏蔽 (#908, #909)
+	HideDouyinHot          bool                `json:"hideDouyinHot,omitempty"`  // 隐藏抖音热搜: no 热搜 under the search box (#753)
+	QuietLikes             bool                `json:"quietLikes,omitempty"`     // 点赞不计入通知红点 (#766)
+	AutoHideHUD            bool                `json:"autoHideHUD,omitempty"`    // 抖音播放时自动隐藏底栏、标题与互动栏；默认关闭（常驻显示）
+	RevealOnSwitch         bool                `json:"revealOnSwitch,omitempty"` // 切换视频时显示文案 in 自动隐藏界面 (#765)
+	LiveChatHidden         bool                `json:"liveChatHidden,omitempty"`
+	WorksStepOff           bool                `json:"worksStepOff,omitempty"`
+	TurnToastsOff          bool                `json:"turnToastsOff,omitempty"`
 	KeepIdleCaption        bool                `json:"keepIdleCaption,omitempty"` // 空闲时保留标题 in 自动隐藏界面 (#795)
 	LoudnessNorm           bool                `json:"loudnessNorm,omitempty"`    // 音量均衡
 	Danmaku                bool                `json:"danmaku"`
@@ -45,9 +48,10 @@ type Profile[Enhance, TTS, Subtitle any] struct {
 	DouyinDoubleClick      int                 `json:"douyinDoubleClick,omitempty"`
 	DouyinDefaultSpeed     float64             `json:"douyinDefaultSpeed,omitempty"` // 抖音全局默认倍速 (#576); 0 = 记住上次
 	BiliDefaultSpeed       float64             `json:"biliDefaultSpeed,omitempty"`   // B 站全局默认倍速 (#576); 0 = 记住上次
-	VolumeStepPercent      int                 `json:"volumeStepPercent,omitempty"`  // 音量快捷键步进 (1..25); 0 = 默认 10% (#688)
-	SpeedStep              float64             `json:"speedStep,omitempty"`          // 调速步进 of the speed keys
-	BoostRate              float64             `json:"boostRate,omitempty"`          // 长按前进倍速 while → is held (#518)
+	WheelVolumeStepPct     int                 `json:"wheelVolumeStepPct,omitempty"`
+	VolumeStepPercent      int                 `json:"volumeStepPercent,omitempty"` // 音量快捷键步进 (1..25); 0 = 默认 10% (#688)
+	SpeedStep              float64             `json:"speedStep,omitempty"`         // 调速步进 of the speed keys
+	BoostRate              float64             `json:"boostRate,omitempty"`         // 长按前进倍速 while → is held (#518)
 	Muted                  bool                `json:"muted"`
 	StartMute              *bool               `json:"startMute,omitempty"`          // 启动时静音: nil or true starts Douyin silent
 	AutoCheckUpdate        *bool               `json:"autoCheckUpdate,omitempty"`    // nil or true enables automatic update checks
@@ -69,7 +73,8 @@ type Profile[Enhance, TTS, Subtitle any] struct {
 	HiddenDock             []string            `json:"hiddenDock,omitempty"`  // Douyin's hidden sidebar entries (#449)
 	HiddenDouyinPickTabs   []int               `json:"hiddenDouyinPickTabs,omitempty"`
 	PickLayout             string              `json:"pickLayout,omitempty"` // 精选's first card: "" big, "auto" or "uniform" (#906)
-	FeedView               string              `json:"feedView,omitempty"`   // 推荐: "" one video at a time, "grid" as covers (#907)
+	FeedCardRatio          string              `json:"feedCardRatio,omitempty"`
+	FeedView               string              `json:"feedView,omitempty"` // 推荐: "" one video at a time, "grid" as covers (#907)
 	BiliDockOrder          []string            `json:"biliDockOrder,omitempty"`
 	HiddenBiliDock         []string            `json:"hiddenBiliDock,omitempty"`
 	EdgeDockOff            bool                `json:"edgeDockOff,omitempty"` // do not bring the mode dock out at the window's left edge (#197)
@@ -189,6 +194,7 @@ type DouyinFilter struct {
 	AdsInPicks     bool                  `json:"adsInPicks,omitempty"`
 	MinLikes       int                   `json:"minLikes,omitempty"`
 	MinSeconds     int                   `json:"minSeconds,omitempty"`
+	SkipCap        int                   `json:"skipCap,omitempty"`
 	MaxSeconds     int                   `json:"maxSeconds,omitempty"`
 	Keywords       []string              `json:"keywords,omitempty"`
 	BlockedAuthors []DouyinBlockedAuthor `json:"blockedAuthors,omitempty"`

@@ -213,7 +213,7 @@ type page struct {
 	idx          int
 	fetching     bool
 	emptyBatches int  // consecutive upstream batches emptied by what the page skips
-	skipRun      int  // videos skipped in a row, across batches: dyMaxSkipRun of them stop auto-fetching (#908)
+	skipRun      int  // videos skipped in a row, across batches: 连续过滤暂停上限 of them stop auto-fetching (#908, #1006)
 	gen          int  // counts refreshes: a page fetched before one is dropped
 	done         bool // next returned its last page
 	msg          string
@@ -222,6 +222,7 @@ type page struct {
 	authorID     string     // an author's works, where is_top is meaningful
 	replays      bool       // this creator's 直播回放 grid
 	worksFeed    *sheetFeed // TA的作品 feed backing this page, for bidirectional newer-works paging (#567)
+	worksDetour  bool       // stepped into from the page under it while TA的作品 showed: off that tab, a step goes back to it (#1003)
 	covers       coverShape // the shape of the covers Douyin serves this list, which its cards take
 
 	restart func() dy.Pager[dy.Video] // a root's list from the top, as refresh takes it; nil goes on with next
@@ -361,6 +362,7 @@ type app struct {
 	preload             nextVideo
 	prewarm             connPrewarm
 	lastNav             time.Time
+	liveSkip            liveSkip  // 连播's wait over a live room in a short-video feed (#995)
 	slide               *slide    // the step to the video shown, sliding in over the last, or nil
 	slides              int       // steps so far, each slide's own
 	swipeAt             time.Time // the last trackpad scroll of the swipe on the stage
@@ -384,6 +386,7 @@ type app struct {
 	group               groupPreview
 	picViewer           picViewer
 	liveChat            *liveRoomView
+	liveChatHidden      bool // Douyin room preference, independent of clear and theater modes
 
 	searchBox      ui.Handle
 	toast          string     // a message to show once
@@ -457,6 +460,7 @@ type app struct {
 	dmFetching      bool
 	dmPrefs         dmNotificationSettings
 	dmWatch         *dmWatch
+	dmHistory       map[string]dmSnapshot // by Douyin sec_uid
 	dmLaunch        string
 	dmNotify        func(mygo.NotificationOptions)
 	trayDMCount     int
@@ -469,10 +473,11 @@ type app struct {
 
 	speeds              [modeCount]float64 // each mode's own speed (#217); 0 plays at 1x
 	defaultSpeeds       [modeCount]float64 // per-mode global default speed (#576); 0 remembers last speed
-	volumeStepPct       int                // 音量步进 in percent; 0 defaults to 10 (#688)
-	speedStep           float64            // 调速步进, one of speedSteps; 0 for the default
-	boostRate           float64            // 长按前进倍速, one of boostRates; 0 for the default (#518)
-	keys                keyBindings        // every action's keys (shortcuts.go); zero for the defaults
+	wheelStepPct        int
+	volumeStepPct       int         // 音量步进 in percent; 0 defaults to 10 (#688)
+	speedStep           float64     // 调速步进, one of speedSteps; 0 for the default
+	boostRate           float64     // 长按前进倍速, one of boostRates; 0 for the default (#518)
+	keys                keyBindings // every action's keys (shortcuts.go); zero for the defaults
 	keyOverrides        map[string]string
 	keyRec              *keyRecording     // 快捷键 waiting for a key, nil otherwise
 	bossKey             keyCombo          // global boss key; zero when unset
@@ -502,17 +507,20 @@ type app struct {
 	quietLikes          bool               // 点赞不计入通知红点: the bell counts no likes (#766)
 	autoHideHUD         bool               // 自动隐藏界面: auto-hide Douyin stage controls/caption/rail when pointer is idle
 	revealOnSwitch      bool               // 切换视频时显示文案: in 自动隐藏界面 a switch shows the caption and bar until they idle out again (#765)
-	keepIdleCaption     bool               // 空闲时保留标题: in 自动隐藏界面 keep a single unshaded author + title line after controls hide (#795)
-	loudnessNorm        bool               // 音量均衡: level every stream's loudness
-	dmOff               bool               // bullet comments hidden in a mode whose 弹 was never toggled: the one 弹 of before #771
-	dmOffBy             map[string]bool    // each mode's own 弹, by appMode.String (#771)
-	dmStyle             danmakuStyle       // bullet-comment speed, font size, stroke, opacity
-	dmMergeOff          bool               // repeats each shown, rather than folded into one as 来了×12
-	dmMergeText         bool               // a folded one's count as 来了(12) in its own white, not a pill (#349)
-	dmOverBars          bool               // comments fly from the stage's top, over the black bar above a wide picture (#349)
-	dmHoverHold         bool               // hovering a bullet comment holds it still with a highlight pill
-	dmBlock             []string           // words whose bullet comments are not shown, kept on this computer
-	dmBlockText         string             // the blocked word being written in the settings
+	turnToastsOff       bool
+	feedRatio           string
+	worksStepOff        bool
+	keepIdleCaption     bool            // 空闲时保留标题: in 自动隐藏界面 keep a single unshaded author + title line after controls hide (#795)
+	loudnessNorm        bool            // 音量均衡: level every stream's loudness
+	dmOff               bool            // bullet comments hidden in a mode whose 弹 was never toggled: the one 弹 of before #771
+	dmOffBy             map[string]bool // each mode's own 弹, by appMode.String (#771)
+	dmStyle             danmakuStyle    // bullet-comment speed, font size, stroke, opacity
+	dmMergeOff          bool            // repeats each shown, rather than folded into one as 来了×12
+	dmMergeText         bool            // a folded one's count as 来了(12) in its own white, not a pill (#349)
+	dmOverBars          bool            // comments fly from the stage's top, over the black bar above a wide picture (#349)
+	dmHoverHold         bool            // hovering a bullet comment holds it still with a highlight pill
+	dmBlock             []string        // words whose bullet comments are not shown, kept on this computer
+	dmBlockText         string          // the blocked word being written in the settings
 	dmBlockBox          ui.Handle
 	dmBadges            map[dmBadgeKey]*dmBadge // merged comments' count pills, by count and size
 	dmSprites           dmSpriteCache           // cached GPU canvases for flying bullet comments
@@ -562,6 +570,9 @@ type app struct {
 	volumeHeld          bool         // the volume slider pressed: it stays open while the drag strays
 	pip                 *mygo.Window // 小窗, which shows the current video over other windows
 	pipOn               bool
+	pipGen              int // stale window callbacks must not close a newer 小窗
+	pipWins             []pipWindow
+	newPip              func() pipWindow // optional test window factory
 	pipPress            pipPress
 	pipUnpinned         bool      // false keeps 小窗 pinned over other windows by default (#531)
 	pipRatio            float64   // the width/height 小窗 was last shaped to (fitPip), 0 for none yet
@@ -669,6 +680,7 @@ type app struct {
 	friendsToShare func() ([]dy.Sharee, error)
 	prepareShare   func(v dy.Video) error
 	sendShare      func(v dy.Video, u dy.Sharee) error
+	outbox         dyOutbox // shares and direct messages, sent in turn (#950)
 
 	markNotInterested func(id string) error
 	setRecommended    func(id string, on bool) error
@@ -921,6 +933,7 @@ type dms struct {
 	sending   bool
 	sendChat  string
 	sendError string
+	outgoing  []dmOutgoing // text replies on their way, oldest first (#950)
 }
 
 // Share the download and decode limits across the chat without putting private
@@ -959,7 +972,6 @@ func (a *app) saveDMDraft(d *dms) {
 }
 
 func (a *app) closeChat(d *dms) {
-	a.readDMs("")
 	a.saveDMDraft(d)
 	clear(d.pictures)
 	d.open, d.draft, d.sendError = -1, "", ""
@@ -1009,7 +1021,7 @@ func (a *app) openChat(d *dms, i int) {
 }
 
 func (a *app) sendDirectMessage(d *dms) {
-	if d == nil || d.sending || d.preparing || d.open < 0 || d.open >= len(d.chats) {
+	if a.acctBusy || d == nil || d.preparing || d.open < 0 || d.open >= len(d.chats) {
 		return
 	}
 	send := a.sendDM
@@ -1018,6 +1030,9 @@ func (a *app) sendDirectMessage(d *dms) {
 	}
 	ch := d.chats[d.open]
 	queue := d.pending[ch.ID]
+	if d.sending && (len(queue) > 0 || len(d.outgoing) == 0) {
+		return
+	}
 	draft := d.draft
 	text := strings.TrimSpace(draft)
 	if len(queue) == 0 && text == "" {
@@ -1035,107 +1050,118 @@ func (a *app) sendDirectMessage(d *dms) {
 		d.sendError = "当前会话暂不支持回复"
 		return
 	}
+	if len(queue) == 0 {
+		a.queueDMText(d, ch, draft, text, send)
+		return
+	}
 	d.sending, d.sendChat, d.sendError, d.progress = true, ch.ID, "", 0
-	go func() {
+	auth := a.web.authGen.Load()
+	a.outbox.add(func() {
 		var msg dy.Message
-		var err error
-		if len(queue) > 0 {
+		err := errSendAccountChanged
+		if a.web.authGen.Load() == auth {
 			msg, err = attach(ch, queue[0].file, func(percent int) { a.post(func() { d.progress = percent }) })
-		} else {
-			msg, err = send(ch, text)
 		}
 		a.post(func() {
 			if a.dms != d {
 				return
 			}
 			d.sending, d.sendChat = false, ""
-			viewingSentChat := d.open >= 0 && d.open < len(d.chats) && d.chats[d.open].ID == ch.ID
 			if err != nil {
-				showErr := func(msg string) {
-					if a.dms == d && d.open >= 0 && d.open < len(d.chats) && d.chats[d.open].ID == ch.ID {
-						d.sendError = msg
-					} else {
-						a.toast = msg
-					}
-				}
-				switch {
-				case errors.Is(err, dy.ErrNeedLogin):
-					a.signedIn = false
-					a.openLogin()
-					showErr(err.Error())
-				case errors.Is(err, dy.ErrVerifyPassport):
-					showErr("需要完成身份验证，验证后请再点发送")
-					a.verifyPassport(err, func([]byte) {
-						showErr("验证已完成，请再点发送")
-					})
-				case errors.Is(err, dy.ErrVerify):
-					showErr("需要完成验证，验证后请再点发送")
-					passed := func() { showErr("验证已完成，请再点发送") }
-					const path = "/aweme/v1/web/im/spotlight/relation/?device_platform=webapp&aid=6383&channel=channel_pc_web&count=1&source=coldup"
-					var challenge *dy.IMVerifyError
-					if errors.As(err, &challenge) {
-						failed := func() { showErr("私信验证未完成，请在抖音 App 查看提示后再试") }
-						if a.loginOpen || !a.verifyPanel(d, path, passed, failed, func(ctx context.Context, _ int) bool {
-							result, err := a.web.Eval(ctx, challenge.Script())
-							return err == nil && string(result) == "true"
-						}) {
-							failed()
-						}
-					} else {
-						a.verifyFor(d, path, passed, nil)
-					}
-				default:
-					showErr(err.Error())
-				}
+				a.dmSendFailed(d, ch, err)
 				return
 			}
-			msg.Mine = true
-			if len(queue) > 0 && msg.Picture == nil {
+			viewingSentChat := d.viewing(ch.ID)
+			if msg.Picture == nil {
 				msg.Picture = queue[0].file.LocalPicture()
 				if msg.Picture != nil && viewingSentChat && queue[0].thumb != nil {
 					im := a.dmPictureImages(d, msg.Picture)
 					im.m["thumb"] = &picture{bmp: queue[0].thumb}
 				}
 			}
-			if msg.Text == "" && len(queue) == 0 {
-				msg.Text = text
+			a.dmAppendSent(d, ch, msg)
+			queue[0] = dmItem{}
+			if len(queue) == 1 {
+				delete(d.pending, ch.ID)
+			} else {
+				d.pending[ch.ID] = queue[1:]
 			}
-			if msg.Time.IsZero() {
-				msg.Time = time.Now()
-			}
-			for i, existing := range d.chats {
-				if existing.ID != ch.ID {
-					continue
-				}
-				existing.Msgs = append(existing.Msgs, msg)
-				copy(d.chats[1:i+1], d.chats[:i])
-				d.chats[0] = existing
-				// Moving i to the front shifts only the conversations before i.
-				if viewingSentChat {
-					d.open = 0
-				} else if d.open >= 0 && d.open < i {
-					d.open++
-				}
-				break
-			}
-			if len(queue) > 0 {
-				queue[0] = dmItem{}
-				if len(queue) == 1 {
-					delete(d.pending, ch.ID)
-				} else {
-					d.pending[ch.ID] = queue[1:]
-				}
-				if viewingSentChat && d.draft == draft {
-					a.sendDirectMessage(d)
-				}
-				return
-			}
-			delete(d.drafts, ch.ID)
 			if viewingSentChat && d.draft == draft {
-				d.draft = ""
+				a.sendDirectMessage(d)
 			}
 		})
-	}()
+	})
+}
+
+// viewing reports whether the chat with ID id is the one open.
+func (d *dms) viewing(id string) bool {
+	return d.open >= 0 && d.open < len(d.chats) && d.chats[d.open].ID == id
+}
+
+// dmSendFailed says why a send to ch failed, in the chat if it is open and
+// in a toast if not, and opens the verification Douyin asks for.
+func (a *app) dmSendFailed(d *dms, ch dy.Chat, err error) {
+	showErr := func(msg string) {
+		if a.dms == d && d.viewing(ch.ID) {
+			d.sendError = msg
+		} else {
+			a.toast = msg
+		}
+	}
+	switch {
+	case errors.Is(err, dy.ErrNeedLogin):
+		a.signedIn = false
+		a.openLogin()
+		showErr(err.Error())
+	case errors.Is(err, dy.ErrVerifyPassport):
+		showErr("需要完成身份验证，验证后请再点发送")
+		a.verifyPassport(err, func([]byte) {
+			showErr("验证已完成，请再点发送")
+		})
+	case errors.Is(err, dy.ErrVerify):
+		showErr("需要完成验证，验证后请再点发送")
+		passed := func() { showErr("验证已完成，请再点发送") }
+		const path = "/aweme/v1/web/im/spotlight/relation/?device_platform=webapp&aid=6383&channel=channel_pc_web&count=1&source=coldup"
+		var challenge *dy.IMVerifyError
+		if errors.As(err, &challenge) {
+			failed := func() { showErr("私信验证未完成，请在抖音 App 查看提示后再试") }
+			if a.loginOpen || !a.verifyPanel(d, path, passed, failed, func(ctx context.Context, _ int) bool {
+				result, err := a.web.Eval(ctx, challenge.Script())
+				return err == nil && string(result) == "true"
+			}) {
+				failed()
+			}
+		} else {
+			a.verifyFor(d, path, passed, nil)
+		}
+	default:
+		showErr(err.Error())
+	}
+}
+
+// dmAppendSent adds msg, sent to ch, to its chat, which moves to the top of
+// the inbox, the open chat followed there by its ID.
+func (a *app) dmAppendSent(d *dms, ch dy.Chat, msg dy.Message) {
+	viewingSentChat := d.viewing(ch.ID)
+	msg.Mine = true
+	if msg.Time.IsZero() {
+		msg.Time = time.Now()
+	}
+	for i, existing := range d.chats {
+		if existing.ID != ch.ID {
+			continue
+		}
+		existing.Msgs = append(existing.Msgs, msg)
+		copy(d.chats[1:i+1], d.chats[:i])
+		d.chats[0] = existing
+		// Moving i to the front shifts only the conversations before i.
+		if viewingSentChat {
+			d.open = 0
+		} else if d.open >= 0 && d.open < i {
+			d.open++
+		}
+		break
+	}
 }
 
 // playShare keeps the first occurrence of each work in chat order.
@@ -1553,9 +1579,29 @@ func (a *app) write(s *slot, busy, on *bool, n *int, send func(string, bool) err
 		return
 	}
 	turn(on, n, !*on)
+	a.sayTurned(what == "收藏", *on)
 	if !*busy {
 		a.sendWrite(s, busy, on, n, send, what, !*on)
 	}
+}
+
+// sayTurned toasts what a like or a save turned to, unless 点赞 / 收藏操作
+// 提示 is off (#976): the icon and its count still turn, and a write Douyin
+// did not take still says why.
+func (a *app) sayTurned(save, on bool) {
+	if !a.turnToastsOff {
+		a.toast = turnedToast(save, on)
+	}
+}
+
+// turnedToast is what a like or a save (收藏) says as it turns (#967): in
+// 清屏 and full screen the rail with its icons is hidden, and a key or a
+// double click turns it with the eyes on the picture.
+func turnedToast(save, on bool) string {
+	if save {
+		return onOff(on, "已收藏", "已取消收藏")
+	}
+	return onOff(on, "已点赞", "已取消点赞")
 }
 
 // turn sets on to want, n counting it.
@@ -1623,6 +1669,7 @@ func (a *app) toggleCommentLike(sh *sheet, id string, reply bool) {
 		step = -1
 	}
 	cm.Liked, cm.Likes = want, cm.Likes+step
+	a.toast = onOff(want, "已赞评论", "已取消评论赞")
 	if sh.liking == nil {
 		sh.liking = map[string]bool{}
 	}
@@ -1895,30 +1942,6 @@ func shareKey(v dy.Video, u dy.Sharee) string {
 	return id + "|" + u.ID
 }
 
-// shareTo sends v to u in a direct message, the panel's button showing how
-// it goes; one that fails can be tried again, and says why.
-func (a *app) shareTo(v dy.Video, u dy.Sharee) {
-	if a.sendShare == nil {
-		return
-	}
-	if a.shared == nil {
-		a.shared = map[string]string{}
-	}
-	key := shareKey(v, u)
-	a.shared[key] = "sending"
-	go func() {
-		err := a.sendShare(v, u)
-		a.post(func() {
-			if err != nil {
-				delete(a.shared, key)
-				a.toast = "没分享给" + u.Name + "：" + err.Error()
-				return
-			}
-			a.shared[key] = "done"
-		})
-	}()
-}
-
 // seekRunsOut reports whether a seek from at to target, while a video dur long
 // plays, runs into its last second. It ends the video, as playing on to the
 // end does, rather than landing there: Media Foundation may never confirm a
@@ -2158,6 +2181,11 @@ func (a *app) sendBullet(s *slot) {
 	}()
 }
 
+type pipWindow interface {
+	Close()
+	OnClosed(func()) func()
+}
+
 // setPip opens 小窗, which plays the current video over other windows, or
 // closes it; the main window shows the video's cover meanwhile, minimized
 // out of the way as 小窗 opens in non-Bilibili modes (#177): leavePip brings it back.
@@ -2172,25 +2200,73 @@ func (a *app) setPipMode(on, inactive bool) {
 	if on == a.pipOn {
 		return
 	}
+	a.pipGen++
+	gen := a.pipGen
 	a.pipOn = on
 	a.pipPress = pipPress{}
 	if !on {
 		a.biliAutoPipActive = false
 		a.blurPip = false
 		a.pipVideo.hide()
-		if a.pip != nil {
-			w := a.pip
-			a.pip = nil
-			w.Close()
-		}
+		a.pip = nil
+		a.closePips()
 		a.stopDetachedBiliPip()
 		a.redraw()
 		return
 	}
-	a.pipRatio = 0    // shaped to the picture as it first shows
-	if a.win == nil { // a test's view
+	a.pipRatio = 0
+	open := a.newPip
+	if open == nil {
+		if a.win == nil {
+			return
+		}
+		open = func() pipWindow { return a.openPipWindow(inactive) }
+	}
+	a.closePips()
+	if gen != a.pipGen {
 		return
 	}
+	// AppKit and mygo can reenter setPipMode while creating or closing a window.
+	w := open()
+	a.pipWins = append(a.pipWins, w)
+	w.OnClosed(func() {
+		a.pipWins = slices.DeleteFunc(a.pipWins, func(x pipWindow) bool { return x == w })
+		if a.pipOn && gen == a.pipGen {
+			a.pipGen++
+			a.pipVideo.hide()
+			a.pip, a.pipOn, a.biliAutoPipActive, a.blurPip = nil, false, false, false
+			a.pipPress = pipPress{}
+			a.stopDetachedBiliPip()
+			if a.mode != modeBili {
+				a.showMain()
+			}
+			a.redraw()
+		}
+	})
+	if gen != a.pipGen {
+		w.Close()
+		return
+	}
+	if mw, ok := w.(*mygo.Window); ok {
+		a.pip = mw
+		mw.SetAlwaysOnTop(!a.pipUnpinned)
+		mw.SetOpacity(1 - a.seeThrough)
+		if inactive && gen == a.pipGen {
+			mw.ShowInactive()
+		}
+	}
+	if gen == a.pipGen && !inactive && a.mode != modeBili && a.win != nil {
+		a.win.Minimize()
+	}
+}
+
+func (a *app) closePips() {
+	for _, w := range slices.Clone(a.pipWins) {
+		w.Close()
+	}
+}
+
+func (a *app) openPipWindow(inactive bool) pipWindow {
 	pipWork := workAreaFor(a.win.Bounds())
 	pipRect := pipDefaultRect(pipWork, a.fitZoom())
 	opts := mygo.WindowOptions{
@@ -2209,28 +2285,7 @@ func (a *app) setPipMode(on, inactive bool) {
 	if pipWork.Width > 0 && pipWork.Height > 0 {
 		opts.Position = &mygo.Point{X: pipRect.X, Y: pipRect.Y}
 	}
-	a.pip = mygo.NewWindow(opts)
-	a.pip.SetAlwaysOnTop(!a.pipUnpinned)
-	a.pip.SetOpacity(1 - a.seeThrough)
-	if inactive {
-		a.pip.ShowInactive()
-	}
-	w := a.pip
-	w.OnClosed(func() {
-		if a.pip == w { // closed from its own window
-			a.pipVideo.hide()
-			a.pip, a.pipOn, a.biliAutoPipActive, a.blurPip = nil, false, false, false
-			a.pipPress = pipPress{}
-			a.stopDetachedBiliPip()
-			if a.mode != modeBili {
-				a.showMain()
-			}
-			a.redraw()
-		}
-	})
-	if !inactive && a.mode != modeBili {
-		a.win.Minimize()
-	}
+	return mygo.NewWindow(opts)
 }
 
 // pipMinSide is the least 小窗's shorter side can be.
@@ -2729,7 +2784,6 @@ type sheetFeed struct {
 	prevMsg        string
 	prevWaitLayout bool // skip reading stale Visible() for one frame after ScrollTo or prepend
 	justJumped     bool // jumpWorks just landed; recenter once if viewport still hits row 0
-	prevAutoBatch  int  // consecutive top-edge auto-loads without leaving rows 0..1
 	stepUp         bool // pending player Up step waiting for newer works to prepend
 	stepUpPage     *page
 	stepUpFrom     string
@@ -2877,12 +2931,9 @@ func (a *app) showSheetTab(sh *sheet, t sheetTab) {
 	} else if f := sh.feed(t); f != nil && len(f.items) == 0 && f.page == nil {
 		a.moreFeed(sh, t)
 	}
-	// TA的作品 shown beside the video finds it there at once, as 正在播放
-	// would, so the player's up and down go through the author's videos
-	// rather than the feed, as on Douyin's own apps (#738). A list the user
-	// sorted by 最热 keeps its order.
-	if f := sh.author; t == sheetTabAuthor && f != nil && !f.located && !f.seeking && !f.order.hot() {
-		f.seeking, f.seekPages = true, 0
+	// A cached grid must not resume an earlier 正在播放 request (#955).
+	if f := sh.author; t == sheetTabAuthor && f != nil {
+		f.located, f.seeking, f.seekPages = false, false, 0
 	}
 }
 
@@ -3988,8 +4039,13 @@ func (a *app) more(p *page) {
 				c = a.cur()
 			}
 			if added == 0 && !p.done && a.filters(p) && p.emptyBatches < maxEmptySkipBatches {
-				p.emptyBatches++
-				if p.skipRun >= dyMaxSkipRun {
+				// Batches the rules emptied count toward 连续过滤暂停上限 alone,
+				// by the videos they left out, so that a pause of 100 is not cut
+				// short by the batches of the rest (#1006).
+				if !ruled {
+					p.emptyBatches++
+				}
+				if p.skipRun >= a.dyf.rules.skipCap() {
 					p.emptyBatches = maxEmptySkipBatches
 				}
 				if p.emptyBatches == maxEmptySkipBatches {
@@ -4073,11 +4129,13 @@ func (a *app) hold(s *slot) {
 	a.held = s
 	s.pause()
 	s.clock.stop(a.clockNow())
+	s.rewindAlbum(a.clockNow())
 }
 
 // open preserves the current video while browsing a child page.
 func (a *app) open(p *page) {
 	a.mentionSeq++
+	a.keepLiveRoom() // gone to the room's author, a search, …: back, it stays
 	old := a.cur()
 	if old.dmShares && p.dmShares {
 		a.pages[len(a.pages)-1] = p
@@ -5008,6 +5066,7 @@ func (a *app) release(s *slot) {
 	}
 	s.players = players{}
 	s.clock.stop(a.clockNow())
+	s.rewindAlbum(a.clockNow())
 	if a.clip != nil && a.clip.s == s {
 		a.closeClip()
 	}
@@ -5157,6 +5216,9 @@ func (a *app) stepVideo(p *page, d int, now time.Time) {
 	if a.stepLocatedWorks(p, d, now) {
 		return
 	}
+	if p.worksDetour && p == a.cur() && (a.sheet == nil || a.sheet.tab != sheetTabAuthor) {
+		p = a.leaveWorksDetour()
+	}
 	i := p.idx + d
 	if p.plays() && i >= 0 && i < len(p.list) {
 		a.moveVideo(p, i, d, now)
@@ -5172,25 +5234,47 @@ func (a *app) stepVideo(p *page, d int, now time.Time) {
 	}
 }
 
-// stepLocatedWorks continues up/down player navigation along TA的作品 after
-// 正在播放 locates the current video there (#499, #567). Returns true when
+// leaveWorksDetour goes back from the works pages stepped into while
+// TA的作品 showed to the page under them, at the video it was left on, the
+// panel beside it as it is now, and returns that page (#1003).
+func (a *app) leaveWorksDetour() *page {
+	sh := a.sheet
+	for len(a.pages) > 1 && a.cur().worksDetour {
+		a.back()
+	}
+	if p := a.cur(); sh != nil && p.plays() && p.idx >= 0 && p.idx < len(p.list) {
+		a.followSheet(p.list[p.idx], sh)
+	}
+	return a.cur()
+}
+
+// stepLocatedWorks steps up/down along TA的作品 while it shows: after
+// 正在播放 locates the current video there (#499, #567), or right away
+// unless 打开「TA的作品」时优先切换作者作品 is off (#1003). Returns true when
 // TA的作品 handled (or bounded) the step so the underlying feed does not advance.
 func (a *app) stepLocatedWorks(p *page, d int, now time.Time) bool {
 	sh := a.sheet
-	if d == 0 || sh == nil || sh.tab != sheetTabAuthor || sh.author == nil || !sh.author.located || !p.plays() {
+	if d == 0 || sh == nil || sh.tab != sheetTabAuthor || sh.author == nil || !p.plays() {
 		return false
 	}
 	f := sh.author
-	if p == f.page {
+	first := !a.worksStepOff
+	if p == f.page || !f.located && !first {
 		return false
 	}
 	vs, busy, done, _ := f.videos()
 	curIdx := workIndex(vs, sh.v.ID)
-	if curIdx < 0 {
+	target := curIdx + d
+	switch {
+	case curIdx >= 0:
+	case !first:
 		f.located = false
 		return false
+	case len(vs) == 0:
+		return busy // the works on their way: the feed waits for them
+	default:
+		target = worksEntry(vs, sh.v, d, f.order.hot())
 	}
-	target := curIdx + d
 	if target < 0 {
 		if f.canLoadNewer() {
 			f.stepUp, f.stepUpPage, f.stepUpFrom = true, p, sh.v.ID
@@ -5215,13 +5299,14 @@ func (a *app) stepLocatedWorks(p *page, d int, now time.Time) bool {
 		f.next = next
 	}
 	wp := &page{
-		title:     "@" + sh.v.Author,
-		authorID:  sh.v.AuthorID,
-		worksFeed: f,
-		idx:       target,
-		next:      next,
-		done:      f.done || next == nil,
-		fetching:  f.busy,
+		title:       "@" + sh.v.Author,
+		authorID:    sh.v.AuthorID,
+		worksFeed:   f,
+		worksDetour: !f.located, // 正在播放 pressed, the works play on with the panel closed (#567)
+		idx:         target,
+		next:        next,
+		done:        f.done || next == nil,
+		fetching:    f.busy,
 	}
 	if q := f.page; q != nil {
 		wp.next, wp.done, wp.fetching = q.next, q.done || q.next == nil, q.fetching
@@ -5246,6 +5331,29 @@ func (a *app) stepLocatedWorks(p *page, d int, now time.Time) bool {
 	a.followSheet(wp.list[target], sh)
 	syncWorksScroll(f, target)
 	return true
+}
+
+// worksEntry is where a step d goes in the author's works vs from v, a
+// video of theirs not among them: the next older work (d > 0) or the next
+// newer one (d < 0) by publish time, as the works list newest first; the
+// first work where that tells nothing, a list ordered 最热 or no time.
+func worksEntry(vs []dy.Video, v dy.Video, d int, hot bool) int {
+	if !hot && !v.Created.IsZero() {
+		entry := -1
+		for i, w := range vs {
+			switch {
+			case w.Pinned || w.Created.IsZero():
+			case d > 0 && w.Created.Before(v.Created):
+				return i
+			case d < 0 && w.Created.After(v.Created):
+				entry = i
+			}
+		}
+		if entry >= 0 {
+			return entry
+		}
+	}
+	return 0
 }
 
 func syncWorksScroll(f *sheetFeed, idx int) {
@@ -5449,8 +5557,9 @@ func (a *app) followVideo() {
 		if s.vp == nil || s.albumOpen() {
 			return
 		}
-		at := s.at()
-		if s.v.Live == nil && a.watch(s, at) {
+		if s.v.Live != nil {
+			a.tickLiveSkip(p, s, a.clockNow())
+		} else if a.watch(s, s.at()) {
 			a.advanceAfterFrame(p, s)
 		}
 	}
@@ -6134,6 +6243,7 @@ func Run() error {
 		// restore Jvideo/logs/crash.log so crashes and diagnostics stay together.
 		setCrashLog(logDir())
 		a.startMainWatchLoop()
+		healLaunchWindowState(runtime.GOOS)
 		a.win = mygo.NewWindow(mygo.WindowOptions{
 			Title:     tl(a.windowTitle()),
 			Hidden:    os.Getenv("DY_LIVE_WRITE") != "",
@@ -6141,7 +6251,7 @@ func Run() error {
 			Height:    launchWinH,
 			MinWidth:  minWinW,
 			MinHeight: minWinH,
-			StateKey:  "main",
+			StateKey:  mainStateKey,
 			// As MySpotify's: no title bar, the window buttons inset at the top left.
 			TitleBarStyle:        mygo.TitleBarHidden,
 			TitleBarHeight:       topBarHeight,

@@ -63,6 +63,7 @@ func (a *app) enterSession(session string) {
 // the settings' 抖音启动默认页 (#836).
 func (a *app) resetAccount() {
 	a.acctGen++
+	a.shared = nil
 	a.accountGen++
 	a.stopDMWatch()
 	a.signedIn = false
@@ -146,6 +147,15 @@ func (a *app) accountBusy() bool {
 	return false
 }
 
+// queueAccountChange invalidates pending sends immediately, while a send
+// already using the client finishes before the next login takes effect.
+// The UI remains responsive and rejects new sends while acctBusy is set.
+func (a *app) queueAccountChange(change func()) {
+	a.acctBusy = true
+	a.web.authGen.Add(1)
+	a.outbox.add(change)
+}
+
 // switchAccount goes on as the account kept in session. One whose login
 // ended, as Douyin ends logins, shows the login to scan it again, and the
 // account before comes back if that closes without one.
@@ -153,10 +163,8 @@ func (a *app) switchAccount(session string) {
 	if session == a.accounts.Current || a.accountBusy() {
 		return
 	}
-	a.acctBusy = true
-	a.web.authGen.Add(1)
 	back := a.accounts.Current
-	go func() {
+	a.queueAccountChange(func() {
 		cs, err := sessionCookies(douyinSession(session), "douyin.com")
 		if err == nil && a.c != nil {
 			err = a.c.UseLogin(dyCookies(cs))
@@ -184,14 +192,13 @@ func (a *app) switchAccount(session string) {
 				go a.c.RefreshGuard()
 			}
 		})
-	}()
+	})
 }
 
 // restoreLogin makes the login of session, still the one in use, the
 // client's again, after a switch failed half way.
 func (a *app) restoreLogin(session string) {
-	a.acctBusy = true
-	go func() {
+	a.queueAccountChange(func() {
 		cs, err := sessionCookies(douyinSession(session), "douyin.com")
 		if err == nil && a.c != nil {
 			err = a.c.UseLogin(dyCookies(cs))
@@ -204,7 +211,7 @@ func (a *app) restoreLogin(session string) {
 				a.syncDMWatch()
 			}
 		})
-	}()
+	})
 }
 
 // addAccount shows the login in a session of its own, which the accounts
@@ -214,10 +221,8 @@ func (a *app) addAccount() {
 	if a.accountBusy() {
 		return
 	}
-	a.acctBusy = true
-	a.web.authGen.Add(1)
 	back, session := a.accounts.Current, a.accounts.NewSession()
-	go func() {
+	a.queueAccountChange(func() {
 		var err error
 		if a.c != nil {
 			err = a.c.UseLogin(nil)
@@ -233,7 +238,7 @@ func (a *app) addAccount() {
 			a.acctBack = &back
 			a.openLogin()
 		})
-	}()
+	})
 }
 
 // settleAccountLogin follows the login shown for an add or a switch once it
