@@ -94,7 +94,7 @@ func TestStepKeepsSheetTabAndFeeds(t *testing.T) {
 		{v: dy.Video{ID: "y", AuthorID: "other"}, loading: true},
 		{v: dy.Video{ID: "live", Live: &dy.Live{RoomID: "r"}}, loading: true},
 	}}
-	a := withRoots(&app{pages: []*page{p}})
+	a := withRoots(&app{pages: []*page{p}, worksStepOff: true})
 	a.comments(p.list[0])
 	episodes := &sheetFeed{done: true, items: []dy.Video{p.list[0].v, p.list[1].v}}
 	works := &sheetFeed{done: true, items: []dy.Video{{ID: "w"}}}
@@ -440,6 +440,11 @@ func TestWorksTab(t *testing.T) {
 	drain(t, a, func() bool { return sh == nil || !sh.fetching })
 	if a.sheet == nil || a.sheet.v.ID != "w3" || a.sheet.tab != sheetTabAuthor || a.sheet.author != f {
 		t.Fatalf("after a step: %+v", a.sheet)
+	}
+	a.lastNav = time.Time{}
+	a.step(-1)
+	if a.cur().idx != 1 || a.sheet == nil || a.sheet.v.ID != "w2" {
+		t.Fatalf("stepping back after a cover click: %+v", a.sheet)
 	}
 	n := 0
 	for _, u := range asked() {

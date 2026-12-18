@@ -195,6 +195,7 @@ func (a *app) handlePictureClick(p *page, s *slot, downAt time.Time, ev ui.Input
 		a.clearPendingPictureClick()
 		a.lastPictureToggle = lastPictureToggle{}
 		a.stageHUD.wake = true
+		a.keepLiveRoom()
 		return
 	}
 	if !a.canDoubleClickLike(s) {
@@ -291,6 +292,7 @@ func (a *app) absorbPictureClick(p *page, s *slot, ev ui.InputEvent) {
 	if s != nil && s.v.Live != nil {
 		a.clearPendingPictureClick()
 		a.stageHUD.wake = true
+		a.keepLiveRoom()
 		return
 	}
 	if !a.canDoubleClickLike(s) || (ev.Pointer == ui.PointerMouse && a.douyinDoubleClick == doubleNone) {

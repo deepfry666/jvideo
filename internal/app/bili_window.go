@@ -1011,7 +1011,7 @@ func (bw *biliWindow) pictureInput(bp *biliPlayer) func(ui.InputEvent) bool {
 		if click(ev) {
 			return true
 		}
-		if d, ok := wheelVolume(ev); ok {
+		if d, ok := bw.app.wheelVolume(ev); ok {
 			bw.nudgeVolume(d)
 			return true
 		}

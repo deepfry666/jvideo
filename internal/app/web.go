@@ -382,6 +382,12 @@ func (w *web) Load(ctx context.Context, url string, layout bool) error {
 			err = errPageHeld
 			return
 		}
+		// call runs fn without a frame, and only a frame lays the page out:
+		// until one, WebView2 keeps a page the window does not place hidden,
+		// where the share script runs on late timers (#993).
+		if w.layout != layout && w.a.win != nil {
+			w.a.win.Invalidate()
+		}
 		w.layout = layout
 		// There already, as a video's page is once its share panel opened or
 		// after one friend it went to (#134): Eval waits for it, not a reload.
@@ -1133,7 +1139,7 @@ func (a *app) logout() {
 	a.resetAccount()
 	a.acctBusy = true
 	clearSite := a.web.clearCookiesFn
-	go func() {
+	a.outbox.add(func() {
 		var err error
 		if a.c != nil {
 			err = a.c.Logout()
@@ -1154,7 +1160,7 @@ func (a *app) logout() {
 				a.switchAccount(next)
 			}
 		})
-	}()
+	})
 }
 
 // loginPanel is the login over the window while it shows: the code to

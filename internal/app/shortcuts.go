@@ -51,6 +51,8 @@ type keyActionID int
 
 const (
 	actPlayPause keyActionID = iota
+	actPrev
+	actNext
 	actSeekBack
 	actSeekForward
 	actSeekStart
@@ -146,6 +148,8 @@ var keyActions [actCount]keyAction
 // *app methods can never form a package-var initialization cycle with pipView -> playerKeys.
 func initKeyActions() [actCount]keyAction {
 	return [actCount]keyAction{
+		actPrev:        {"prev", scopePlayer, "上一个视频 / 上一集", []keyCombo{{0, ui.KeyUp}, {0, ui.KeyW}}, nil},
+		actNext:        {"next", scopePlayer, "下一个视频 / 下一集", []keyCombo{{0, ui.KeyDown}, {0, ui.KeyS}}, nil},
 		actPlayPause:   {"playPause", scopePlayer, "播放/暂停", key1(ui.KeySpace), nil},
 		actSeekBack:    {"seekBack", scopePlayer, "后退 5 秒，按住连续后退", []keyCombo{{0, ui.KeyLeft}, {0, ui.KeyA}}, nil},
 		actSeekForward: {"seekForward", scopePlayer, "前进 5 秒，按住 2 倍速播放", []keyCombo{{0, ui.KeyRight}, {0, ui.KeyD}}, nil},
@@ -177,6 +181,10 @@ func initKeyActions() [actCount]keyAction {
 			a.sendVideoFeedback(s, feedbackRecommend)
 		}},
 		actComments: {"comments", scopeDouyin, "打开/关闭评论", key1(ui.KeyX), func(a *app, s *slot) {
+			if s.v.Live != nil {
+				a.toggleLiveChat()
+				return
+			}
 			a.toggleVideoSheet(s, sheetTabComments)
 		}},
 		actCollect: {"collect", scopeDouyin, "收藏", key1(ui.KeyC), func(a *app, s *slot) {
@@ -301,8 +309,6 @@ func reservedKey(k keyCombo) (string, bool) {
 		return "窗口快捷键", true
 	case slices.Contains(systemKeys, k):
 		return "系统快捷键", true
-	case k.mods == 0 && (k.key == ui.KeyUp || k.key == ui.KeyDown || k.key == ui.KeyW || k.key == ui.KeyS):
-		return "上一个/下一个", true
 	case k.mods == ui.Shift && k.key == ui.KeySlash:
 		return "快捷键列表", true
 	}
@@ -324,10 +330,9 @@ var keyGroups = []struct {
 	acts  []keyActionID
 }{
 	{"播放", []fixedKey{
-		{"↑ / ↓  或  W / S", "上一个/下一个（红果：上一集/下一集）"},
 		{"?", "快捷键列表"},
 		{onOff(runtime.GOOS == "darwin", "⌘ + 滚轮", "Ctrl + 滚轮"), "缩放画面（抖音与直播），放大后左键拖动画面"},
-	}, []keyActionID{actPlayPause, actSeekBack, actSeekForward, actSeekStart, actClear, actFullscreen, actTheater, actPortrait, actVolumeUp, actVolumeDown, actSpeedUp, actSpeedDown, actSpeedReset, actRotateVideo, actResetRotation, actMirrorH, actMirrorV}},
+	}, []keyActionID{actPrev, actNext, actPlayPause, actSeekBack, actSeekForward, actSeekStart, actClear, actFullscreen, actTheater, actPortrait, actVolumeUp, actVolumeDown, actSpeedUp, actSpeedDown, actSpeedReset, actRotateVideo, actResetRotation, actMirrorH, actMirrorV}},
 	{"抖音", nil, []keyActionID{actLike, actComments, actCommentFind, actCollect, actAuthor, actFollow, actLater, actDownload, actAutoNext, actDanmaku, actNotInterested, actRecommend}},
 	{"本地视频", nil, []keyActionID{actLocalCategory, actLocalTrash}},
 	{"红果短剧", []fixedKey{{"F5", "重新加载正在播放的这一集"}}, []keyActionID{actHGComments, actHGDownload, actHGNextDrama, actHGFavorite, actHGEpisodes, actHGSeason}},
@@ -650,6 +655,14 @@ func (a *app) recordKey(ev ui.InputEvent) {
 	}
 	k := keyCombo{ev.Mods, ev.Key}
 	if _, ok := lookupKey(k.key); !ok {
+		return
+	}
+	// Keep Backspace available to existing back and file actions.
+	if (r.id == actPrev || r.id == actNext) && ev.Mods == 0 && ev.Key == ui.KeyBackspace {
+		b := a.snapshotBindings()
+		b[r.id] = bind([]keyCombo{})
+		a.setKeyBindings(b)
+		a.keyRec = nil
 		return
 	}
 	if keyActions[r.id].scope == scopeGlobal {
@@ -1005,16 +1018,18 @@ func anyKeyDown(c *ui.Context, combos []keyCombo) bool {
 	return false
 }
 
-// wasd are the letters Douyin's web player takes as ↑ and ↓, though its list
-// under ? leaves them out.
-var wasd = map[ui.Key]ui.Key{ui.KeyUp: ui.KeyW, ui.KeyDown: ui.KeyS}
-
-// onArrow runs f on arrow, and on its letter in wasd too when typing cannot
-// take the letter.
-func onArrow(c *ui.Context, arrow ui.Key, letters bool, f func()) {
-	c.OnShortcut(0, arrow, f)
-	if letters {
-		c.OnShortcut(0, wasd[arrow], f)
+// stepKeys runs step(-1) on 上一个's keys and step(1) on 下一个's: ↑ or W
+// and ↓ or S by default, as Douyin's web player has them, though its list
+// under ? leaves the letters out. Callers register it only while no text
+// field, menu or dialog takes the keys (#973).
+func (a *app) stepKeys(c *ui.Context, step func(d int)) {
+	for _, s := range [...]struct {
+		id keyActionID
+		d  int
+	}{{actPrev, -1}, {actNext, 1}} {
+		for _, k := range a.bound(s.id).combos {
+			c.OnShortcut(k.mods, k.key, func() { step(s.d) })
+		}
 	}
 }
 
@@ -1420,12 +1435,20 @@ func (a *app) resetSpeed() {
 
 const maxVolumeStep = 25
 
-func (a *app) volumeStep() int {
-	if a.volumeStepPct == 0 {
+// volumeStepOf is a saved 音量步进 in percent within 1–25; 0 is the default 10.
+func volumeStepOf(pct int) int {
+	if pct == 0 {
 		return 10
 	}
-	return min(maxVolumeStep, max(1, a.volumeStepPct))
+	return min(maxVolumeStep, max(1, pct))
 }
+
+// volumeStep is how far the volume keys turn the sound.
+func (a *app) volumeStep() int { return volumeStepOf(a.volumeStepPct) }
+
+// wheelVolumeStep is how far a notch of the wheel turns the sound (#1000),
+// apart from the keys' step.
+func (a *app) wheelVolumeStep() int { return volumeStepOf(a.wheelStepPct) }
 
 func (a *app) volumeKeyDelta() float64 { return float64(a.volumeStep()) / 100 }
 

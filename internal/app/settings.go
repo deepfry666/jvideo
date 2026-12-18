@@ -79,6 +79,9 @@ func (s settings) equal(other settings) bool {
 		s.QuietLikes == other.QuietLikes &&
 		s.AutoHideHUD == other.AutoHideHUD &&
 		s.RevealOnSwitch == other.RevealOnSwitch &&
+		s.LiveChatHidden == other.LiveChatHidden &&
+		s.WorksStepOff == other.WorksStepOff &&
+		s.TurnToastsOff == other.TurnToastsOff &&
 		s.KeepIdleCaption == other.KeepIdleCaption &&
 		s.LoudnessNorm == other.LoudnessNorm &&
 		s.Danmaku == other.Danmaku &&
@@ -100,6 +103,7 @@ func (s settings) equal(other settings) bool {
 		s.PlaybackSpeed == other.PlaybackSpeed &&
 		s.DouyinDoubleClick == other.DouyinDoubleClick &&
 		maps.Equal(s.ModeSpeeds, other.ModeSpeeds) &&
+		s.WheelVolumeStepPct == other.WheelVolumeStepPct &&
 		s.VolumeStepPercent == other.VolumeStepPercent &&
 		s.SpeedStep == other.SpeedStep &&
 		s.DouyinDefaultSpeed == other.DouyinDefaultSpeed &&
@@ -124,7 +128,7 @@ func (s settings) equal(other settings) bool {
 		slices.Equal(s.DockOrder, other.DockOrder) &&
 		slices.Equal(s.HiddenDock, other.HiddenDock) &&
 		slices.Equal(s.HiddenDouyinPickTabs, other.HiddenDouyinPickTabs) &&
-		s.PickLayout == other.PickLayout && s.FeedView == other.FeedView &&
+		s.PickLayout == other.PickLayout && s.FeedView == other.FeedView && s.FeedCardRatio == other.FeedCardRatio &&
 		slices.Equal(s.BiliDockOrder, other.BiliDockOrder) &&
 		slices.Equal(s.HiddenBiliDock, other.HiddenBiliDock) &&
 		s.EdgeDockOff == other.EdgeDockOff &&
@@ -386,6 +390,9 @@ func (a *app) loadSettings(file string) {
 	if s.AutoCheckUpdate != nil {
 		autoCheckUpdate = *s.AutoCheckUpdate
 	}
+	a.setLiveChatHidden(s.LiveChatHidden)
+	a.worksStepOff = s.WorksStepOff
+	a.turnToastsOff = s.TurnToastsOff
 	a.autoNext, a.autoHideHUD, a.revealOnSwitch, a.keepIdleCaption, a.dmOff, a.quality, a.liveQuality, a.upd.auto = s.AutoNext, s.AutoHideHUD, s.RevealOnSwitch, s.KeepIdleCaption, !s.Danmaku, s.Quality, s.LiveQuality, autoCheckUpdate
 	a.reverseNext, a.followLatest, a.searchVideos = s.ReverseNext, s.FollowLatest, s.SearchVideos
 	a.isolatedSearch = maps.Clone(s.IsolatedSearch)
@@ -395,7 +402,7 @@ func (a *app) loadSettings(file string) {
 	}
 	a.upd.lastSeenVersion = strings.TrimSpace(s.LastSeenVersion)
 	a.setSkipLive(s.SkipLive)
-	a.dyf.rules = dyFilter(s.DouyinFilter)
+	a.dyf.rules = dyFilter(s.DouyinFilter).normalized()
 	a.setSkipAds(s.SkipAds)
 	a.hideDouyinHot = s.HideDouyinHot
 	a.quietLikes = s.QuietLikes
@@ -432,6 +439,7 @@ func (a *app) loadSettings(file string) {
 	a.dyDock = parseDyDockLayout(s.DockOrder, s.HiddenDock)
 	a.setHiddenPickTabs(s.HiddenDouyinPickTabs)
 	a.setPickLayout(pickLayout(s.PickLayout))
+	a.setFeedCardRatio(s.FeedCardRatio)
 	if s.FeedView != a.saved.FeedView { // read anew, as a restored backup is: the view it had before stays otherwise
 		a.setFeedGrid(s.FeedView == "grid")
 	}
@@ -516,6 +524,7 @@ func (a *app) loadSettings(file string) {
 	a.boostRate = normalizeBoostRate(s.BoostRate)
 	a.applyRate()
 	a.volumeStepPct = s.VolumeStepPercent
+	a.wheelStepPct = s.WheelVolumeStepPct
 	a.speedStep = s.SpeedStep
 	a.setKeyBindings(resolveKeys(s.KeyBindings))
 	a.hiddenDMs = s.HiddenDMs
@@ -621,6 +630,9 @@ func (a *app) current() settings {
 		QuietLikes:             a.quietLikes,
 		AutoHideHUD:            a.autoHideHUD,
 		RevealOnSwitch:         a.revealOnSwitch,
+		LiveChatHidden:         a.liveChatHidden,
+		WorksStepOff:           a.worksStepOff,
+		TurnToastsOff:          a.turnToastsOff,
 		KeepIdleCaption:        a.keepIdleCaption,
 		LoudnessNorm:           a.loudnessNorm,
 		Danmaku:                !a.dmOff,
@@ -644,6 +656,7 @@ func (a *app) current() settings {
 		DouyinDefaultSpeed:     a.defaultSpeedOf(modeDouyin),
 		BiliDefaultSpeed:       a.defaultSpeedOf(modeBili),
 		ModeSpeeds:             a.modeSpeeds(),
+		WheelVolumeStepPct:     a.wheelVolumeStep(),
 		VolumeStepPercent:      a.volumeStep(),
 		SpeedStep:              a.playSpeedStep(),
 		BoostRate:              onOff(a.boostRateValue() == defaultBoostRate, 0, a.boostRateValue()),
@@ -668,6 +681,7 @@ func (a *app) current() settings {
 		HiddenDock:             hiddenDock,
 		HiddenDouyinPickTabs:   slices.Clone(a.hiddenPickTabs),
 		PickLayout:             string(a.pickLayout),
+		FeedCardRatio:          a.feedRatio,
 		FeedView:               onOff(a.feedGrid(), "grid", ""),
 		BiliDockOrder:          biliOrder,
 		HiddenBiliDock:         hiddenBili,
@@ -1818,6 +1832,24 @@ func (a *app) settingsBody(c *ui.Context) {
 				}
 			})
 			a.dyFilterSettings(sui)
+			row("默认展开抖音直播互动面板", "在直播间手动开关面板也会更新此设置", func() {
+				on := !a.liveChatHidden
+				if ui.Switch(c.Key("liveChat"), &on).Label(tl("默认展开抖音直播互动面板开关")).Changed() {
+					a.setLiveChatHidden(!on)
+				}
+			})
+			row("打开「TA的作品」时优先切换作者作品", "用滚轮或上下切换键浏览作者作品，离开面板后继续浏览原列表", func() {
+				on := !a.worksStepOff
+				if ui.Switch(c.Key("worksStep"), &on).Label(tl("打开「TA的作品」时优先切换作者作品开关")).Changed() {
+					a.worksStepOff = !on
+				}
+			})
+			row("点赞 / 收藏操作提示", "关闭后仍会更新图标和数量，并提示操作失败", func() {
+				on := !a.turnToastsOff
+				if ui.Switch(c.Key("turnToasts"), &on).Label(tl("点赞 / 收藏操作提示开关")).Changed() {
+					a.turnToastsOff = !on
+				}
+			})
 			row("音量均衡", "自动平衡不同视频、直播间和音乐的响度差异", func() {
 				on := a.loudnessNorm
 				if ui.Switch(c.Key("loudnessNorm"), &on).Label(tl("音量均衡开关")).Changed() {
@@ -1851,6 +1883,15 @@ func (a *app) settingsBody(c *ui.Context) {
 						a.volumeStepPct = int(step)
 					}
 					ui.Text(c, fmt.Sprintf("%d%%", a.volumeStep())).FontSize(13).TextColor(pal.muted).Width(36)
+				})
+			})
+			row("滚轮音量步进", "鼠标滚轮在喇叭、音量弹窗和播放画面上每格增减的百分比", func() {
+				step := float64(a.wheelVolumeStep())
+				ui.Row(c).Gap(10).AlignItems(ui.Center).Children(func() {
+					if ui.Slider(c.Key("wheelVolumeStep"), &step, 1, maxVolumeStep).Step(1).Width(150).Label(tl("鼠标滚轮音量步进")).Changed() {
+						a.wheelStepPct = int(step)
+					}
+					ui.Text(c, fmt.Sprintf("%d%%", a.wheelVolumeStep())).FontSize(13).TextColor(pal.muted).Width(36)
 				})
 			})
 			row("调速步进", "按 [ / ] 快捷键增减倍速的幅度", func() {
@@ -2798,7 +2839,11 @@ func (a *app) settingsBody(c *ui.Context) {
 							a.keyRec = nil
 						}
 						if r.other == actNone {
-							pill(rec, "按下新的快捷键或鼠标侧键，Esc 取消", pal.accent)
+							if id == actPrev || id == actNext {
+								pill(rec, "按新快捷键，退格清空，Esc 取消", pal.accent)
+							} else {
+								pill(rec, "按下新的快捷键或鼠标侧键，Esc 取消", pal.accent)
+							}
 							return
 						}
 						rec.Children(func() {

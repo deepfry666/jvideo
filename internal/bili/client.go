@@ -245,9 +245,15 @@ func (e apiEnvelope) errText() string {
 type apiError struct {
 	Code    int
 	Message string
+	// Voucher marks Bilibili's risk-control challenge: code 0 whose data is
+	// only {"v_voucher": "voucher_..."} instead of the requested payload.
+	Voucher bool
 }
 
 func (e *apiError) Error() string {
+	if e.Voucher {
+		return "触发B站风控验证（v_voucher），请稍后重试"
+	}
 	switch e.Code {
 	case riskCodeRateLimit:
 		return "当前网络请求过于频繁（B站限流 -412），请稍候再试"
@@ -359,6 +365,9 @@ func (c *Client) getAPIAtWithCookie(ctx context.Context, host, path string, para
 			}
 			return nil, -1, err
 		}
+		if env.Code == 0 && path == "/x/web-interface/wbi/search/type" && isVoucherChallenge(env.Data) {
+			return nil, riskCodeBlocked, &apiError{Code: riskCodeBlocked, Voucher: true}
+		}
 		if env.Code == 0 {
 			return env.Data, 0, nil
 		}
@@ -375,6 +384,16 @@ func (c *Client) getAPIAtWithCookie(ctx context.Context, host, path string, para
 		return env.Data, env.Code, &apiError{Code: env.Code, Message: env.errText()}
 	}
 	return nil, riskCodeRateLimit, &apiError{Code: riskCodeRateLimit}
+}
+
+// isVoucherChallenge reports whether data is exactly {"v_voucher": "..."}.
+func isVoucherChallenge(data json.RawMessage) bool {
+	var obj map[string]json.RawMessage
+	if json.Unmarshal(data, &obj) != nil || len(obj) != 1 {
+		return false
+	}
+	var v string
+	return json.Unmarshal(obj["v_voucher"], &v) == nil && v != ""
 }
 
 // postAPI sends an authenticated x-www-form-urlencoded POST request to a

@@ -437,6 +437,7 @@ func (a *app) hgDiscoverView(c *ui.Context, h *hgApp) {
 	}, func() {
 		a.hgLoadDiscover(h.discChannel, len(l.items) == 0)
 	})
+	a.hgPrefetchDiscover(h, h.discChannel)
 }
 
 func (a *app) hgRankView(c *ui.Context, h *hgApp) {
@@ -715,6 +716,7 @@ type hgTrackCache struct {
 	favHasFanqie        bool
 	favSourceCounts     [3]int
 	resv                [3][]hgReservation
+	upcoming            []hgParsedSeason // reservations still to come, for 已追剧 (#978)
 	resvGroups          [3][]hgSeasonGroup[hgReservation]
 	unread              int
 }
@@ -771,23 +773,10 @@ func (a *app) hgTrackView(c *ui.Context, h *hgApp) {
 			h.trackSourceFilter = hgFavSourceAll
 			watch.fqSourceFilter = hgFavSourceAll
 		}
-		filteredFavs := hgFilterFavoritesBySource(allFavs, h.trackSourceFilter)
-		watched := hgSplitWatched(filteredFavs)
-		copy(cache.favs[:], watched[:])
-		var updated []hgTrackEntry
-		for _, e := range filteredFavs {
-			if e.update != "" {
-				updated = append(updated, e)
-			}
-		}
-		cache.favs[hgTrackUpdated] = updated
-		for i, entries := range cache.favs {
-			cache.favGroups[i] = hgGroupTrackEntries(entries)
-		}
-		cache.recent = hgSplitWatched(hgMergedHistory(h))
-		for i, entries := range cache.recent {
-			cache.recentGroups[i] = hgGroupTrackEntries(entries)
-		}
+		cache.favs, cache.favGroups = hgSplitTrack(hgFilterFavoritesBySource(allFavs, h.trackSourceFilter))
+		recent, recentGroups := hgSplitTrack(hgMergedHistory(h))
+		copy(cache.recent[:], recent[:])
+		copy(cache.recentGroups[:], recentGroups[:])
 		cache.watch = watch
 	}
 	reservations := hgTrackVersion{local: h.resRev, cloud: auth.resRev, account: auth.gen, signedIn: auth.signedIn}
@@ -800,6 +789,7 @@ func (a *app) hgTrackView(c *ui.Context, h *hgApp) {
 		if h.res != nil {
 			cache.unread = h.res.UnreadOnlineCount()
 		}
+		cache.upcoming = hgUpcomingSeasons(cache.resv[0])
 		cache.reservations = reservations
 	}
 	cache.initialized = true
@@ -978,12 +968,8 @@ func (a *app) hgTrackView(c *ui.Context, h *hgApp) {
 			}
 		}
 		actions := func() {
-			if ui.Button(c.Key("track-watch:"+s.ID), tl(onOff(e.EpisodeIndex > 0, "继续观看", "查看剧集"))).Clicked() {
-				if e.EpisodeIndex > 0 {
-					a.hgOpenPlayer(s, nil, 0)
-				} else {
-					a.hgOpenDetail(s)
-				}
+			if st := h.trackStatus(g); ui.Button(c.Key("track-watch:"+s.ID), tl(st.label())).Clicked() {
+				a.hgTrackOpen(st, g)
 			}
 			switch {
 			case tab == 0:
@@ -1445,8 +1431,10 @@ func (a *app) hgSeriesGrid(c *ui.Context, h *hgApp, key string, l *hgSeriesList,
 		return row
 	}
 	a.registerBackToTopList(&l.list)
+	footBuilt := false
 	ui.List(c.Key("hg-grid:"+key), &l.list, totalRows, func(row int) {
 		if row == nCardRows {
+			footBuilt = true
 			// Load by the foot's distance from the window, not by rows: a
 			// Discover page is ~6 cards, less than a row, and its pages come
 			// one after another, so counting rows chained a dozen (#904).
@@ -1455,8 +1443,11 @@ func (a *app) hgSeriesGrid(c *ui.Context, h *hgApp, key string, l *hgSeriesList,
 			if l.footRows != nCardRows {
 				l.footRows = nCardRows
 				c.Invalidate() // decide once the new rows are laid out
-			} else if near && l.hasMore && !l.loading && l.err.Kind == hg.ErrKindNone && onMore != nil {
-				onMore()
+			} else {
+				l.full = !near
+				if near && (l.hasMore || len(l.ahead) > 0) && !l.loading && l.err.Kind == hg.ErrKindNone && onMore != nil {
+					onMore()
+				}
 			}
 			foot.Padding(16, 24, 32, 24).AlignItems(ui.Center).Children(func() {
 				if l.err.Kind != hg.ErrKindNone {
@@ -1490,6 +1481,12 @@ func (a *app) hgSeriesGrid(c *ui.Context, h *hgApp, key string, l *hgSeriesList,
 			}
 		})
 	}).Grow(1).Padding(4, 0, 0, 0)
+	if !footBuilt && nCardRows > 0 {
+		l.full = true // the foot lies past the rows the list built
+	}
+	if l.full && l.screenful == 0 && l.loaded && !l.loading {
+		l.screenful = len(l.items)
+	}
 }
 
 // showsGrid tells whether the page on screen is a poster grid or waterfall,
