@@ -764,10 +764,11 @@ func TestCycleModeKey(t *testing.T) {
 		newBiliService:    func(bili.Config) bili.Service { return &stubBiliService{} },
 		newNeteaseService: func(netease.Config) netease.Service { return &stubNeteaseService{} },
 		newFQService:      newOfflineFQService,
+		newWRClient:       offlineWRClient,
 	})
 	tt := newTester(a)
 	tt.Frame()
-	want := []appMode{modeHongguo, modeBili, modeNetease, modeFanqie, modeDouyin}
+	want := []appMode{modeHongguo, modeBili, modeNetease, modeFanqie, modeWeread, modeDouyin}
 	for _, w := range want {
 		tt.Key(0, ui.KeyM)
 		tt.Frame()

@@ -166,6 +166,7 @@ func (a *app) fqLoadSettings(s settings) {
 	a.fqPageMode = normalizeFQPageMode(s.FQPageMode)
 	a.fqSpineStyle = normalizeFQSpineStyle(s.FQSpineStyle)
 	a.fqTapTurn = normalizeFQTapTurn(s.FQTapTurn)
+	a.fqCommentScalePct = normalizeFQCommentScale(s.FQCommentScale)
 	a.settingsSave.fqCommentsLayout = normalizeFQCommentsLayout(s.FQCommentsLayout)
 	a.settingsSave.fqParaBubblesOff = s.FQParaBubbles != nil && !*s.FQParaBubbles
 	if a.fq != nil {
@@ -217,6 +218,8 @@ func (a *app) fqPutSettings(s *settings) {
 	s.FQSpineStyle = onOff(spine == fqDefaultSpineStyle, "", spine)
 	s.FQTapTurn = onOff(tapTurn == fqDefaultTapTurn, "", tapTurn)
 	s.FQCommentsLayout = onOff(layout == fqDefaultCommentsLayout, "", layout)
+	scale := normalizeFQCommentScale(a.fqCommentScalePct)
+	s.FQCommentScale = onOff(scale == 100, 0, scale)
 	s.FQParaBubbles = off(a.fqParaBubblesOffValue())
 	s.FQCacheLimitMB = cache
 	s.FQRecordHistory = off(a.fqRecordHistoryOff)
@@ -253,6 +256,7 @@ func fqSettingsEqual(s, other settings) bool {
 		normalizeFQSpineStyle(s.FQSpineStyle) == normalizeFQSpineStyle(other.FQSpineStyle) &&
 		normalizeFQTapTurn(s.FQTapTurn) == normalizeFQTapTurn(other.FQTapTurn) &&
 		normalizeFQCommentsLayout(s.FQCommentsLayout) == normalizeFQCommentsLayout(other.FQCommentsLayout) &&
+		normalizeFQCommentScale(s.FQCommentScale) == normalizeFQCommentScale(other.FQCommentScale) &&
 		eqBoolPtr(s.FQParaBubbles, other.FQParaBubbles, true) &&
 		cache(s.FQCacheLimitMB) == cache(other.FQCacheLimitMB) &&
 		eqBoolPtr(s.FQRecordHistory, other.FQRecordHistory, true) &&

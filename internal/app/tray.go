@@ -739,6 +739,9 @@ func (a *app) closeIdleHTTPConnections() {
 	if a.fq != nil && a.fq.imgHTTP != nil {
 		a.fq.imgHTTP.CloseIdleConnections()
 	}
+	if a.wr != nil {
+		a.wr.imgHC.CloseIdleConnections()
+	}
 	if tr, ok := http.DefaultTransport.(*http.Transport); ok && tr != nil {
 		tr.CloseIdleConnections()
 	}
@@ -845,6 +848,9 @@ func (a *app) hibernateForTray() {
 	}
 	if a.fq != nil && a.fq.img != nil {
 		a.fq.img.clear()
+	}
+	if a.wr != nil {
+		a.wr.img.clear()
 	}
 	a.clearDanmakuCanvases()
 	clear(a.dmBadges)
@@ -1279,6 +1285,8 @@ func (a *app) resumeFromTray() {
 		if a.fq != nil {
 			a.fqEnsureActiveLoaded()
 		}
+	case modeWeread:
+		a.wrEnsureActiveLoaded()
 	default:
 		if len(a.pages) > 0 {
 			a.fill()

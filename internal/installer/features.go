@@ -19,6 +19,7 @@ const (
 	FeatureBili    = "bilibili"
 	FeatureNetease = "netease"
 	FeatureFanqie  = "fanqie"
+	FeatureWeread  = "weread"
 
 	ResourceWebView2 = "webview2"
 	ResourceHEVC     = "hevc"
@@ -102,11 +103,12 @@ var AllFeatures = []FeatureInfo{
 	{ID: FeatureBili, Name: "哔哩哔哩", Summary: "视频、番剧、直播与弹幕"},
 	{ID: FeatureNetease, Name: "网易云音乐", Summary: "歌单、排行与双语歌词"},
 	{ID: FeatureFanqie, Name: "番茄小说", Summary: "免费小说、书架与听书"},
+	{ID: FeatureWeread, Name: "微信读书", Summary: "书架、榜单与进度同步"},
 }
 
 // AllFeatureIDs returns a fresh slice of all feature IDs in canonical order.
 func AllFeatureIDs() []string {
-	return []string{FeatureDouyin, FeatureHongguo, FeatureBili, FeatureNetease, FeatureFanqie}
+	return []string{FeatureDouyin, FeatureHongguo, FeatureBili, FeatureNetease, FeatureFanqie, FeatureWeread}
 }
 
 // CanonicalFeatureID maps known aliases (such as "bili" or "ncm") to their
@@ -123,6 +125,8 @@ func CanonicalFeatureID(s string) string {
 		return FeatureNetease
 	case FeatureFanqie, "fq", "novel":
 		return FeatureFanqie
+	case FeatureWeread, "wxread":
+		return FeatureWeread
 	default:
 		return ""
 	}

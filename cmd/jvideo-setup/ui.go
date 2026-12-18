@@ -66,6 +66,7 @@ var jvideoPlatforms = []platformTag{
 	{id: installer.FeatureBili, name: "哔哩哔哩", summary: "视频、番剧与直播", color: ui.Hex("#fb7299")},
 	{id: installer.FeatureNetease, name: "网易云音乐", summary: "歌单、排行与双语歌词", color: ui.Hex("#ec4141")},
 	{id: installer.FeatureFanqie, name: "番茄小说", summary: "免费小说、书架与听书", color: ui.Hex("#fa541c")},
+	{id: installer.FeatureWeread, name: "微信读书", summary: "书架、榜单与进度同步", color: ui.Hex("#1b88ee")},
 }
 
 type setupPalette struct {
@@ -678,7 +679,7 @@ func (s *setupApp) featurePicker(c *ui.Context, pal setupPalette) {
 							dotColor = pal.faint
 						}
 						ui.Box(c.Key("feat-dot-"+tag.id)).Size(8, 8).Radius(999).Background(dotColor).Shrink(0)
-						ui.Column(c.Key("feat-text-"+tag.id)).Grow(1).MinWidth(0).Gap(1).Children(func() {
+						ui.Column(c.Key("feat-text-" + tag.id)).Grow(1).MinWidth(0).Gap(1).Children(func() {
 							nameCol := pal.muted
 							if on {
 								nameCol = pal.strong
@@ -748,7 +749,7 @@ func (s *setupApp) resourcePreflight(c *ui.Context, pal setupPalette) {
 		})
 		for _, r := range reqs {
 			installed := s.resourceInstalled[r.ID]
-			ui.Row(c.Key("res-item-"+r.ID)).Gap(6).AlignItems(ui.Center).Children(func() {
+			ui.Row(c.Key("res-item-" + r.ID)).Gap(6).AlignItems(ui.Center).Children(func() {
 				if installed {
 					ui.Icon(c, iconCheck).Size(11, 11).TextColor(pal.success).Shrink(0)
 				} else {

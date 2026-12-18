@@ -33,6 +33,7 @@ import (
 	"douyin/internal/hub"
 	"douyin/internal/media"
 	"douyin/internal/netease"
+	"douyin/internal/weread"
 )
 
 // slot holds a feed entry, its playback state, and its player while visible.
@@ -770,6 +771,7 @@ type app struct {
 	neteasePlayMode     neteasePlayMode
 	neteaseShowTransOff bool
 	fq                  *fqApp // 番茄小说 (MyFanqie), made on first entry (fq_jvideo.go)
+	wr                  *wrApp // 微信读书, nil until used
 	settingsSave        fqSavedPrefs
 	settingsFQTTSOpen   bool // collapsible 番茄小说听书 panel in settings
 
@@ -777,6 +779,7 @@ type app struct {
 	fqFontSize           int    // default 18 (13..32)
 	fqLineHeightPct      int    // default 175 (130..240 -> 1.30..2.40)
 	fqPageWidth          int    // default 760 (520..1200)
+	fqCommentScalePct    int    // 评论字号, one of fqCommentScales; 0 is 100
 	fqPaperTheme         string // "", "follow", "paper", "sepia", "green", "night"
 	fqReaderFont         string
 	fqPageAnimation      string
@@ -842,6 +845,7 @@ type app struct {
 	guestSigner            guestLiveSigner
 	newNeteaseService      func(netease.Config) netease.Service // test hook for lazy NetEase service creation
 	newFQService           func(fq.Config) (*fq.Service, error) // test hook for lazy Fanqie novel service creation
+	newWRClient            func(weread.Config) *weread.Client   // test hook for the 微信读书 client
 	openNeteaseTrack       func(ctx context.Context, rawURL string, opts media.StreamOptions) (neteaseAudioPlayer, error)
 	openExternalURL        func(rawURL string) error                                                                            // test hook for external browser launches
 	launchExternalPlayer   func(p externalPlayer, url, title string, headers map[string]string) error                           // defaults to launchExternalPlayer
@@ -3580,6 +3584,10 @@ func (a *app) escape() {
 		a.fqEscape()
 		return
 	}
+	if a.mode == modeWeread {
+		a.wrEscape()
+		return
+	}
 	if a.barMoreOpen || a.dmSettingsOpen || a.subtitleOpen || a.qualityOpen || a.speedOpen || a.volumeOpen || a.chaptersOpen || a.scaleOpen || a.moreOpen || a.shareOpen {
 		a.barMoreOpen = false
 		a.dmSettingsOpen, a.subtitleOpen, a.qualityOpen, a.speedOpen, a.volumeOpen, a.chaptersOpen, a.scaleOpen, a.moreOpen, a.shareOpen = false, false, false, false, false, false, false, false, false
@@ -6014,6 +6022,7 @@ func (a *app) shutdownBeforeDestroy() {
 	a.hgClose()
 	a.biliClose()
 	a.neteaseClose()
+	a.wrClose() // before 番茄, whose reader it may have
 	a.fqClose()
 	if a.win != nil && shutdownPlayback != nil {
 		shutdownPlayback()
@@ -6229,6 +6238,8 @@ func Run() error {
 		case modeFanqie:
 			a.ensureFQ()
 			a.fqEnsureActiveLoaded()
+		case modeWeread:
+			a.wrEnsureActiveLoaded()
 		default:
 			a.startDouyinServices()
 		}

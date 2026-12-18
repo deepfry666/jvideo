@@ -163,6 +163,8 @@ func modeLogo(m appMode) *ui.Bitmap {
 		return neteaseLogo
 	case modeFanqie:
 		return fanqieLogo
+	case modeWeread:
+		return wereadLogo
 	}
 	return logo
 }
@@ -174,6 +176,7 @@ var modeAbout = [modeCount]struct{ short, sub string }{
 	modeBili:    {"B站", "B站首页 · 热门 · 弹幕"},
 	modeNetease: {"网易云", "发现歌单 · 排行榜 · 滚动歌词"},
 	modeFanqie:  {"番茄", "番茄小说 · 书架 · 阅读"},
+	modeWeread:  {"微信读书", "书架 · 榜单 · 进度同步"},
 }
 
 // modeDock slides out after dockDwell at the window's left edge and

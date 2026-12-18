@@ -126,6 +126,7 @@ type Profile[Enhance, TTS, Subtitle any] struct {
 	FQCommentsLayout     string    `json:"fqCommentsLayout,omitempty"` // "", "modal", "docked"
 	FQParaBubbles        *bool     `json:"fqParaBubbles,omitempty"`    // nil or true shows inline paragraph comment bubbles
 	FQCacheLimitMB       *int      `json:"fqCacheLimitMB,omitempty"`
+	FQCommentScale       int       `json:"fqCommentScale,omitempty"`  // 评论字号 in percent; 0 is 100
 	FQRecordHistory      *bool     `json:"fqRecordHistory,omitempty"` // nil or true records local reading history
 	FQSidecarURL         string    `json:"fqSidecarURL,omitempty"`
 	FQSidecarAllowRemote bool      `json:"fqSidecarAllowRemote,omitempty"`
