@@ -83,3 +83,17 @@ var fanqieLogo = func() *ui.Bitmap {
 	}
 	return b
 }()
+
+// weread_logo.png is the 微信读书 mode's badge at 128 pixels, upstream's.
+//
+//go:embed weread_logo.png
+var wereadLogoPNG []byte
+
+// wereadLogo is the 微信读书 mode icon, shown in the brand switcher and menu.
+var wereadLogo = func() *ui.Bitmap {
+	b, err := ui.DecodeBitmap(wereadLogoPNG)
+	if err != nil {
+		panic(err)
+	}
+	return b
+}()

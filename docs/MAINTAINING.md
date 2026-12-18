@@ -14,6 +14,8 @@ Jvideo 由本仓库独立维护。它在 2026-12-03 从 [margbug01/MyDouyin](htt
 | `internal/netease` | 网易云音乐 | Jvideo 独有，上游没有 |
 | `internal/fq`、`internal/fq/tts`、`internal/sign/fq` | 番茄小说（书城、搜索、阅读、字体解混淆、云书架、评论、听书）与它的 App 签名 | 2026-12-11 从上游 `05a5eb6` 整包移植，**保持与上游逐字一致**，方便继续套补丁 |
 | `internal/app/fq_*.go` | 番茄小说界面 | 同样逐字取自上游；Jvideo 的接入代码集中在 `fq_jvideo.go`（模式、设置读写、账号行等），改动尽量只落在这里 |
+| `internal/weread` | 微信读书网页接口（登录、书架、搜索、正文、进度、书评） | 依据上游早期的原生实现和现在的 `internal/plugin/builtin/weread` 插件改写；上游修协议时对照插件的 `api.ts` / `chapter.ts` / `crypto.ts` 手工移植 |
+| `internal/app/wr_*.go` | 微信读书界面 | Jvideo 独有。`wr_reader.go` 把书作为外部书源接进番茄阅读器，其中 `plugin*` 名称是 `fq_*.go` 里上游代码要调用的，不要改名 |
 | `internal/app` | 界面与交互 | 已与上游大幅分化，只挑修复移植 |
 | `internal/installer`、`cmd/jvideo-setup` | Windows 安装器 | Jvideo 独有 |
 

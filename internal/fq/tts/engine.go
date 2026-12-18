@@ -6,6 +6,7 @@ package tts
 import (
 	"context"
 	"errors"
+	"log"
 	"strings"
 	"sync"
 	"time"
@@ -49,6 +50,7 @@ type EngineOptions struct {
 	Cache               *Cache
 	NewPlayer           PlayerFactory
 	StreamSource        StreamAudioSource
+	StreamFirst         bool // try StreamSource before ChapterSource; otherwise only for chapters ChapterSource has no audio for
 	ChapterSource       ChapterAudioSource
 	NewChapterPlayer    ChapterPlayerFactory
 	ToneID              int64
@@ -113,6 +115,12 @@ type Engine struct {
 	duration        time.Duration
 	toneID          int64
 	toneLabel       string
+
+	// Official routes the current chapter has ruled out, so whole-chapter
+	// audio and streaming fall through to each other at most once before the
+	// system voice.
+	noChapterAudio bool
+	streamFailed   bool
 
 	wg sync.WaitGroup
 
@@ -212,6 +220,8 @@ func (e *Engine) Start(chapter ChapterInput, startPara int) {
 	e.errMsg = ""
 	e.usingFallback = false
 	e.fallbackAnnounced = false
+	e.noChapterAudio = false
+	e.streamFailed = false
 	e.resetChapterStateLocked()
 
 	if len(chapter.Paragraphs) == 0 {
@@ -251,7 +261,7 @@ func (e *Engine) Start(chapter ChapterInput, startPara int) {
 	var st State
 	var cb func(State)
 	var startFn func()
-	if e.opts.StreamSource != nil && e.opts.NewChapterPlayer != nil {
+	if e.opts.StreamSource != nil && e.opts.NewChapterPlayer != nil && (e.opts.StreamFirst || e.opts.ChapterSource == nil) {
 		seq, st, cb, startFn = e.launchStreamLocked(idx)
 	} else if e.opts.ChapterSource != nil && e.opts.NewChapterPlayer != nil {
 		seq, st, cb, startFn = e.launchChapterLocked(idx, emitFlags{})
@@ -377,6 +387,8 @@ func (e *Engine) Stop() {
 	e.errMsg = ""
 	e.usingFallback = false
 	e.fallbackAnnounced = false
+	e.noChapterAudio = false
+	e.streamFailed = false
 	e.resetChapterStateLocked()
 	var seq uint64
 	var st State
@@ -1335,7 +1347,9 @@ func (e *Engine) handleStreamFailure(chGen, stepGen uint64, startPara int, err e
 	if targetPara < 0 || targetPara >= len(e.chapter.Paragraphs) {
 		targetPara = startPara
 	}
-	if e.opts.ChapterSource != nil && e.opts.NewChapterPlayer != nil {
+	e.streamFailed = true
+	if e.opts.ChapterSource != nil && e.opts.NewChapterPlayer != nil && !e.noChapterAudio {
+		log.Printf("tts: streaming TTS failed (%s), trying whole-chapter audio: %v", reason, err)
 		e.resetChapterStateLocked()
 		seq, st, cb, startFn := e.launchChapterLocked(targetPara, emitFlags{
 			streamFallbackNotice: true,
@@ -1489,11 +1503,22 @@ func (e *Engine) handleChapterFailure(chGen, stepGen uint64, startPara int, err 
 		e.mu.Unlock()
 		return
 	}
+	targetPara := e.paraIdx
+	if targetPara < 0 || targetPara >= len(e.chapter.Paragraphs) {
+		targetPara = startPara
+	}
+	if errors.Is(err, ErrNoChapterAudio) && !e.streamFailed && e.opts.StreamSource != nil && e.opts.NewChapterPlayer != nil {
+		log.Printf("tts: no whole-chapter audio, trying streaming TTS: %v", err)
+		e.noChapterAudio = true
+		e.resetChapterStateLocked()
+		seq, st, cb, startFn := e.launchStreamLocked(targetPara)
+		e.mu.Unlock()
+		e.deliver(seq, st, cb)
+		startFn()
+		return
+	}
 	if e.opts.FallbackSystem && e.opts.Fallback != nil {
-		targetPara := e.paraIdx
-		if targetPara < 0 || targetPara >= len(e.chapter.Paragraphs) {
-			targetPara = startPara
-		}
+		log.Printf("tts: official reading failed, falling back to the system voice: %v", err)
 		e.resetChapterStateLocked()
 		e.usingFallback = true
 		fallbackNotice := !e.fallbackAnnounced
@@ -1505,6 +1530,7 @@ func (e *Engine) handleChapterFailure(chGen, stepGen uint64, startPara int, err 
 		return
 	}
 	e.mu.Unlock()
+	log.Printf("tts: official reading failed: %v", err)
 	e.finishSynthError(stepGen, err)
 }
 

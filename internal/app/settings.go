@@ -2142,6 +2142,9 @@ func (a *app) settingsBody(c *ui.Context) {
 			if a.isModeEnabled(modeFanqie) {
 				a.fqAccountSummaryRow(c, row)
 			}
+			if a.isModeEnabled(modeWeread) {
+				a.wrAccountRow(c, row)
+			}
 		})
 
 		enabledCount := len(a.enabledModeList())
@@ -2191,7 +2194,7 @@ func (a *app) settingsBody(c *ui.Context) {
 							if !a.hasHEVCDecoder() {
 								desc += " · 推荐安装 HEVC 视频扩展（开启高清硬解）"
 							}
-						case modeNetease, modeFanqie:
+						case modeNetease, modeFanqie, modeWeread:
 							desc += " · 无需额外系统组件"
 						}
 						ui.Text(c, tl(desc)).FontSize(12).TextColor(pal.muted)

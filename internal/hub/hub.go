@@ -1,4 +1,4 @@
-// Package hub is the layer the five modes share: one item type for what they
+// Package hub is the layer the modes share: one item type for what they
 // search, one timeline of what was watched, and the searches typed into them.
 // It holds no network of its own; each mode brings a Provider.
 package hub
@@ -19,9 +19,10 @@ const (
 	Bili    Source = "bili"
 	Netease Source = "netease"
 	Fanqie  Source = "fanqie"
+	Weread  Source = "weread"
 )
 
-var allSources = []Source{Douyin, Hongguo, Bili, Netease, Fanqie}
+var allSources = []Source{Douyin, Hongguo, Bili, Netease, Fanqie, Weread}
 
 // Sources is every mode the hub can list, in the order the UI shows them.
 func Sources() []Source { return append([]Source(nil), allSources...) }
@@ -37,6 +38,8 @@ func (s Source) Label() string {
 		return "网易云"
 	case Fanqie:
 		return "番茄"
+	case Weread:
+		return "微信读书"
 	}
 	return "抖音"
 }

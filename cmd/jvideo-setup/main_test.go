@@ -355,12 +355,12 @@ func TestInstallerFeatureSelectionUIAndPersistence(t *testing.T) {
 	s.themePicked = true
 
 	tt := ui.NewTester(s.view, winWidth, winHeight)
-	if !tt.HasText("选择要安装的功能") || !tt.HasText("已选 5/5 项 · 后续可随时增减") {
+	if !tt.HasText("选择要安装的功能") || !tt.HasText("已选 6/6 项 · 后续可随时增减") {
 		t.Fatalf("missing feature picker header: %q", tt.Texts())
 	}
 
-	// Uncheck Douyin, Hongguo, NetEase and Fanqie -> only Bilibili remains.
-	for _, label := range []string{"抖音", "红果短剧", "网易云音乐", "番茄小说"} {
+	// Uncheck all the others -> only Bilibili remains.
+	for _, label := range []string{"抖音", "红果短剧", "网易云音乐", "番茄小说", "微信读书"} {
 		if err := tt.Click(label); err != nil {
 			t.Fatalf("click %s: %v", label, err)
 		}

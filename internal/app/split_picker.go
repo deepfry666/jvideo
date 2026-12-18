@@ -65,6 +65,8 @@ func modeHubSource(m appMode) hub.Source {
 		return hub.Netease
 	case modeFanqie:
 		return hub.Fanqie
+	case modeWeread:
+		return hub.Weread
 	}
 	return hub.Douyin
 }
