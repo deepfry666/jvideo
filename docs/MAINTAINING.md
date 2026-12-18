@@ -19,24 +19,33 @@ Jvideo 由本仓库独立维护。它在 2026-12-03 从 [margbug01/MyDouyin](htt
 
 ## 上游雷达
 
-`.github/workflows/upstream-radar.yml` 每 30 分钟运行 `scripts/upstream_radar.py`，结果写进标签为
-`upstream-radar` 的常驻 Issue。有新内容时会在 Issue 下发一条评论，GitHub 会推送通知。
+想看上游有什么更新时，在本机手动运行：
+
+```sh
+python3 scripts/upstream_radar.py          # 列出上次处理之后的变化，可反复运行
+python3 scripts/upstream_radar.py --done   # 要做的都建好 Issue 后，记下进度
+```
+
+结果只打印在终端，没有定时任务。看完后：
+
+1. 筛掉 Jvideo 用不上的，剩下的先查有没有重复，再**每项建一个 Issue**，只用 `bug` 或 `enhancement` 标签；关系紧密的几个提交合成一个。
+2. Issue 标题写用户能看懂的功能或问题，正文附上游提交链接和需要先确定的事。
+3. 建完后运行 `--done`，再逐个处理；PR 描述写 `Closes #N`，合并后自动关闭。
+
+不建常驻的汇总 Issue。
 
 | 分组 | 含义 | 建议 |
 | --- | --- | --- |
-| 🚨 P0 | 碰到签名或 `go.mod`，或提交信息里有签名 / 风控 / 拒播 / 失效 / 412 等字样；红果依赖升级 | 当天处理 |
+| 🚨 P0 | 碰到签名或 `go.mod`，或提交信息里有签名 / 风控 / 拒播 / 失效 / 412 等字样；红果依赖升级 | 看到后优先处理 |
 | 📦 依赖与热配置 | 上游升级了 `mygo`，或红果热配置发布新 revision | 跑 `scripts/sync-dep.sh`，或检查默认值 |
-| 🔧 P1 | 与 Jvideo 相关的 bug 修复 | 每天或每几天批量同步 |
+| 🔧 P1 | 与 Jvideo 相关的 bug 修复 | 批量同步 |
 | ✨ P2 | 新功能、性能优化 | 按需挑选 |
 | 👀 Issue 预警 | 上游有人报"播放失败 / 登录不了"等 | 平台可能改了接口，等上游修复提交出来 |
 
 会被自动过滤掉的：YouTube、TikTok、TV、Android、companion 等 Jvideo 没有的模块，纯文档、测试和发版提交。
-处理完一项就在 Issue 里**勾掉**，下次运行会把它移到底部「已处理」。
 
-雷达的游标（上游已看到哪个提交）保存在 Issue 正文开头的 `radar-state` 注释里。想重新从某个提交开始扫描，
-关掉这个 Issue 再手动运行一次 workflow 即可（会从 `BASELINE_SHA` 重新开始），或者编辑注释里的 `mydouyin_sha`。
-
-可选：在仓库 Secrets 里设置 `T3_RADAR_WEBHOOK`，出现新的 P0 时雷达会把条目 POST 给 T3，触发自动移植。
+进度保存在本机 `~/.config/jvideo/upstream-radar.json`。想重新从某个提交开始看，改里面的 `mydouyin_sha`；
+文件不存在时从脚本里的 `BASELINE` 开始。
 
 ## 移植一条上游修复
 
@@ -51,7 +60,7 @@ git apply -3 --include='internal/hg/*' --include='internal/sign/*' "$TMPDIR/up.d
 go vet ./... && go test ./internal/...
 ```
 
-一个 PR 可以带多条修复。PR 描述里列出移植了哪些上游提交（带短 SHA），跳过的写明原因，然后在雷达 Issue 里勾掉。
+一个 PR 可以带多条修复。PR 描述里列出移植了哪些上游提交（带短 SHA），跳过的写明原因，并用 `Closes #N` 关联对应 Issue。
 
 ## 依赖 fork
 
@@ -80,7 +89,7 @@ fork 和原作者、margbug01 的仓库在同一个 GitHub fork 网络里，提�
 验签失败或拿不到时用代码里的内置默认值。这是目前唯一还在运行时访问上游设施的地方。
 
 **决定（2026-12-04）：继续使用上游这份配置，不自托管。** 上游修红果播放路由时，Jvideo 用户无需发版就能自动受益；
-就算上游停掉这个地址，客户端也会回退到内置默认值，不会坏。雷达会在它发布新 revision 时提醒，
+就算上游停掉这个地址，客户端也会回退到内置默认值，不会坏。运行雷达脚本时会提示它是否发布了新 revision，
 届时把内置默认值同步成新值，这样即使远程配置失效，新装的用户也能用上最新路由。
 
 ## 发版
@@ -115,7 +124,7 @@ Evil0ctal/Douyin_TikTok_Download_API 出处、两个依赖 fork 里原作者的 
 
 ## 定期事项
 
-- **平台接口坏了**：先看雷达里上游有没有修 → 移植 → 发 `0.x.y` 补丁版。
-- **每月**：清一遍雷达里的 P1/P2；跟一次 `egoist/mygo` 的新版本（可选）。
+- **平台接口坏了**：先运行雷达脚本看上游有没有修 → 移植 → 发 `0.x.y` 补丁版。
+- **每月**：运行雷达脚本，清一遍 P1/P2；跟一次 `egoist/mygo` 的新版本（可选）。
 - **每年**：续阿里云 VPS 与 `imfourj.cn` 域名，确认 Let's Encrypt 自动续期正常。
-- 仓库连续 60 天没有提交时，GitHub 会自动停用定时 workflow（雷达、官网每日刷新），需要到 Actions 页面重新启用。
+- 仓库连续 60 天没有提交时，GitHub 会自动停用定时 workflow（官网每日刷新），需要到 Actions 页面重新启用。
