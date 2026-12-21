@@ -537,6 +537,9 @@ func hgMergedProgress(h *hgApp, seriesID string) (hg.WatchEntry, bool) {
 	}
 	cloud, hasCloud := h.auth.histBy[seriesID]
 	if !hasCloud || !hg.ShouldPreferCloudProgress(local, hasLocal, cloud) {
+		if hasCloud && hasLocal {
+			local.MarkCloudProgress(cloud.EpisodeIndex, cloud.Position, cloud.Duration) // played through there
+		}
 		return local, hasLocal
 	}
 	return hgApplyCloudProgress(local, cloud), true
@@ -592,7 +595,7 @@ func hgApplyCloudProgress(local hg.WatchEntry, cloud hg.CloudProgress) hg.WatchE
 	e.MarkCloudProgress(cloud.EpisodeIndex, cloud.Position, cloud.Duration)
 	e.Positions = maps.Clone(local.Positions)
 	e.SetEpisodeProgress(cloud.EpisodeID, cloud.EpisodeIndex, cloud.Position)
-	if !cloud.UpdatedAt.IsZero() {
+	if cloud.UpdatedAt.After(e.UpdatedAt) {
 		e.UpdatedAt = cloud.UpdatedAt
 	}
 	return e
@@ -608,6 +611,9 @@ type hgTrackEntry struct {
 	InLocal, InCloud bool
 	InFanqie         bool
 	update           string
+	// next is a later season of the same drama, watched but not followed,
+	// that the drama's 继续观看 plays (#937). The row stays its own season (#1078).
+	next hg.WatchEntry
 }
 
 func (e hgTrackEntry) InHongguo() bool {
@@ -628,6 +634,14 @@ func (e *hgTrackEntry) fill(s hg.Series) {
 	if e.ContentType == 0 {
 		e.ContentType = s.ContentType
 	}
+}
+
+// resumeEntry is where e's drama resumes: its next season if there is one.
+func (e hgTrackEntry) resumeEntry() hgTrackEntry {
+	if e.next.SeriesID == "" {
+		return e
+	}
+	return hgTrackEntry{WatchEntry: e.next, AlbumID: cmp.Or(e.next.AlbumID, e.AlbumID), ContentType: e.ContentType}
 }
 
 func (e hgTrackEntry) series() hg.Series {
@@ -809,8 +823,11 @@ func hgShelfByCollectTime(favs []hg.CloudFavorite) []hg.CloudFavorite {
 	return out
 }
 
+// rollupFavorites points each followed season at the newest season of its
+// drama watched. Each row stays the season followed, with its own status: a
+// season watched but not followed is no row, only where the drama resumes
+// (#1078).
 func (h *hgApp) rollupFavorites(rows []hgTrackEntry, at map[string]int) {
-	h.favoriteOrigins = nil
 	if len(rows) == 0 {
 		return
 	}
@@ -828,7 +845,6 @@ func (h *hgApp) rollupFavorites(rows []hgTrackEntry, at map[string]int) {
 		}
 		return nil
 	})
-	h.favoriteOrigins = map[string]string{}
 	for i := range rows {
 		row := &rows[i]
 		id := row.SeriesID
@@ -840,7 +856,6 @@ func (h *hgApp) rollupFavorites(rows []hgTrackEntry, at map[string]int) {
 			row.UpdatedAt = latest.UpdatedAt
 			continue
 		}
-		// Explicit favorites remain individually removable in the season drawer.
 		// The first row in a group supplies its collapsed card.
 		if j, exists := at[latest.SeriesID]; exists {
 			if j > i {
@@ -850,11 +865,7 @@ func (h *hgApp) rollupFavorites(rows []hgTrackEntry, at map[string]int) {
 			}
 			continue
 		}
-		h.favoriteOrigins[latest.SeriesID] = id
-		delete(at, id)
-		at[latest.SeriesID] = i
-		row.WatchEntry = latest
-		row.AlbumID = cmp.Or(latest.AlbumID, row.AlbumID)
+		row.next = latest
 	}
 }
 
@@ -913,6 +924,8 @@ func hgMergeHistory(hist *hg.HistoryStore, cloud []hg.CloudProgress) []hgTrackEn
 		if ok {
 			if hg.ShouldPreferCloudProgress(out[i].WatchEntry, true, p) {
 				out[i].WatchEntry = hgApplyCloudProgress(out[i].WatchEntry, p)
+			} else if p.UpdatedAt.After(out[i].UpdatedAt) {
+				out[i].UpdatedAt = p.UpdatedAt // watched there last, not as far
 			}
 			if out[i].EpisodeCount == 0 {
 				out[i].EpisodeCount = p.EpisodeCount
@@ -1086,6 +1099,7 @@ func (a *app) hgFlushDeferredUploads(h *hgApp, gen int) {
 	if len(au.upDeferred) == 0 {
 		return
 	}
+	maps.DeleteFunc(au.upDeferred, func(_ string, p hg.CloudProgress) bool { return hgBehindAccount(h, p) })
 	// Preserve any newer item already queued in upPending.
 	queued := make(map[string]bool, len(au.upPending))
 	for _, x := range au.upPending {
@@ -1161,6 +1175,9 @@ func (a *app) hgSyncProgress(series hg.Series, ep hg.Episode, pos, dur time.Dura
 			return
 		}
 	}
+	if hgBehindAccount(h, p) {
+		return
+	}
 	delete(au.upDeferred, series.ID)
 	au.upRetries = 0
 	au.upLastAt, au.upLastPos, au.upLastEp = now, pos, ep.ID
@@ -1169,6 +1186,25 @@ func (a *app) hgSyncProgress(series hg.Series, ep hg.Episode, pos, dur time.Dura
 		return
 	}
 	a.hgSendProgress(p)
+}
+
+// hgBehindAccount reports whether the account has the series further on than
+// p from a record this device did not go back from by hand: sending p would
+// take every device back (#1026).
+func hgBehindAccount(h *hgApp, p hg.CloudProgress) bool {
+	cloud, ok := h.auth.histBy[p.Series.ID]
+	if !ok || !hg.Ahead(cloud.EpisodeIndex, cloud.Position, p.EpisodeIndex, p.Position) {
+		return false
+	}
+	// Replaying an episode played through, as 继续播放 does a finished series' last (#346).
+	if cloud.EpisodeIndex == p.EpisodeIndex && hg.PlayedThrough(cloud.Position, cloud.Duration) {
+		return false
+	}
+	if h.hist == nil {
+		return true
+	}
+	local, _ := h.hist.Get(p.Series.ID)
+	return !local.RewoundAt.After(cloud.UpdatedAt)
 }
 
 func (a *app) hgSendProgress(p hg.CloudProgress) {
@@ -1369,9 +1405,6 @@ func (a *app) hgSyncFavorite(series hg.Series, add bool) {
 	h := a.hg
 	if h == nil || h.auth.api == nil || !h.auth.signedIn || series.ID == "" {
 		return
-	}
-	if origin := h.favoriteOrigins[series.ID]; add && origin != "" {
-		series.ID = origin
 	}
 	au, api, gen := &h.auth, h.auth.api, h.auth.gen
 	before := au.favs
