@@ -447,12 +447,12 @@ func (a *app) view(c *ui.Context) {
 		a.mainVideo.off = !a.hgPlaying() || a.settingsOpen || a.closePromptOpen || a.quitConfirmOpen || a.upd.modalOpen() || a.hgModalOpen() || a.picViewer.open || a.dl.open
 	case modeBili:
 		a.mainVideo.off = !(a.biliPlaying() || a.biliLivePlaying()) || a.pipOn || a.settingsOpen || a.closePromptOpen || a.quitConfirmOpen || a.upd.modalOpen() || a.biliModalOpen() || a.picViewer.open || a.dl.open
-	case modeNetease, modeFanqie:
+	case modeNetease, modeFanqie, modeWeread:
 		a.mainVideo.off = true
 	default:
 		a.mainVideo.off = giftOpen || a.group.open || a.picViewer.open || a.upd.modalOpen() || a.closePromptOpen || a.quitConfirmOpen || a.dl.open || a.dlConfirm != nil || a.lv.modalOpen() || a.loginOpen && a.login.verify && a.web.v != nil
 	}
-	if a.fq != nil && a.fq.reader.autoRead.active && a.mode != modeFanqie {
+	if a.fq != nil && a.fq.reader.autoRead.active && a.mode != modeFanqie && !a.fqHosted() {
 		a.fqAutoReadStop()
 	}
 	if a.dragTrack.on && !a.split.on { // the drop zone goes over the picture, which would hide it
@@ -492,10 +492,11 @@ func (a *app) view(c *ui.Context) {
 		((a.bili.player != nil && (c.Focused(a.bili.player.dmInputBox) || c.Focused(a.bili.player.cmInputBox))) ||
 			(a.bili.live != nil && c.Focused(a.bili.live.chatBox)))
 	neteaseSearchFocused := a.mode == modeNetease && a.netease != nil && c.Focused(a.netease.searchBox)
-	fqInputFocused := a.mode == modeFanqie && a.fq != nil && a.fq.inputFocused(c)
+	fqInputFocused := (a.mode == modeFanqie || a.fqHosted()) && a.fq != nil && a.fq.inputFocused(c)
+	wrInputFocused := a.mode == modeWeread && a.wr != nil && (c.Focused(a.wr.searchBox) || c.Focused(a.wr.login.otpBox))
 	collectFolderInput := a.collectFolders != nil && a.collectFolders.open && a.collectFolders.newOpen
-	modalOpen := a.settingsOpen || a.closePromptOpen || a.quitConfirmOpen || a.upd.modalOpen() || a.group.open || a.relations.open || a.picViewer.open || giftOpen || a.hgModalOpen() || a.biliModalOpen() || a.neteaseModalOpen() || a.fqModalOpen() || a.hubUI.open || a.dl.open || ((a.loginOpen || a.dlConfirm != nil || a.lv.modalOpen()) && a.isShortVideo())
-	textFocused := liveInputFocused || dmInputFocused || commentInputFocused || settingsInputFocused || hgSearchFocused || biliSearchFocused || biliPlayerInputFocused || neteaseSearchFocused || fqInputFocused || c.Focused(a.searchBox) || c.Focused(a.shareBox) || c.Focused(a.dmBox) || collectFolderInput || c.Focused(a.lv.catBox) || c.Focused(a.split.picker.searchBox) || c.Focused(a.subPanel.box)
+	modalOpen := a.settingsOpen || a.closePromptOpen || a.quitConfirmOpen || a.upd.modalOpen() || a.group.open || a.relations.open || a.picViewer.open || giftOpen || a.hgModalOpen() || a.biliModalOpen() || a.neteaseModalOpen() || a.fqModalOpen() || a.wrModalOpen() || a.hubUI.open || a.dl.open || ((a.loginOpen || a.dlConfirm != nil || a.lv.modalOpen()) && a.isShortVideo())
+	textFocused := liveInputFocused || dmInputFocused || commentInputFocused || settingsInputFocused || hgSearchFocused || biliSearchFocused || biliPlayerInputFocused || neteaseSearchFocused || fqInputFocused || wrInputFocused || c.Focused(a.searchBox) || c.Focused(a.shareBox) || c.Focused(a.dmBox) || collectFolderInput || c.Focused(a.lv.catBox) || c.Focused(a.split.picker.searchBox) || c.Focused(a.subPanel.box)
 	if !modalOpen && !textFocused {
 		for _, k := range a.bound(actSplit).combos { // 分屏 (#288)
 			c.OnShortcut(k.mods, k.key, func() {
@@ -628,6 +629,10 @@ func (a *app) view(c *ui.Context) {
 				a.fqView(c)
 				return
 			}
+			if a.mode == modeWeread {
+				a.wrView(c)
+				return
+			}
 			if chat := a.liveChat; chat != nil && chat.view != nil {
 				ui.WebView(c.Key("live-web"), chat.view).Absolute().Top(0).Left(0).Size(4, 4).ZIndex(-3)
 			}
@@ -727,6 +732,9 @@ func (a *app) view(c *ui.Context) {
 		if a.mode == modeFanqie && a.fq != nil && c.Focused(a.fq.searchBox) {
 			a.fqSearchList(c)
 		}
+		if a.mode == modeWeread && a.wr != nil && c.Focused(a.wr.searchBox) {
+			a.wrSearchList(c)
+		}
 		a.downloadProgressOverlay(c)
 		a.brandMenu(c, a.brandMenuLeft())
 		px, _, over := root.PointerPosition()
@@ -768,6 +776,9 @@ func (a *app) view(c *ui.Context) {
 		}
 		if a.mode == modeFanqie {
 			a.fqDialogs(c)
+		}
+		if a.mode == modeWeread {
+			a.wrDialogs(c)
 		}
 		a.hubOverlay(c) // 历史 / 全部来源搜索, over whichever mode shows
 		a.indicatorElsewhere(c)
@@ -3785,7 +3796,7 @@ func (a *app) showsPlayer() bool {
 		return a.hgPlaying()
 	case modeBili:
 		return a.biliPlaying() || a.biliLivePlaying()
-	case modeNetease, modeFanqie:
+	case modeNetease, modeFanqie, modeWeread:
 		return false
 	}
 	return len(a.pages) > 0 && a.cur().plays()

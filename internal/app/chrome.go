@@ -55,6 +55,9 @@ func (a *app) dockAway() bool {
 	if a.split.on && a.split.zoomed {
 		return false
 	}
+	if a.fqHosted() {
+		return false
+	}
 	if a.mode == modeFanqie && (a.fqBeside() || a.fq != nil && a.fq.top() != nil && a.fq.top().kind == fqPageReader) {
 		return false
 	}
@@ -90,7 +93,7 @@ func (a *app) leftEdge(modalOpen bool) leftEdgeOwner {
 	if a.pageDockAtEdge() {
 		return leftEdgePageDock
 	}
-	if a.mode == modeFanqie && a.fq != nil && a.fq.top() != nil && a.fq.top().kind == fqPageReader && a.fq.reader.tocOpen {
+	if (a.mode == modeFanqie || a.fqHosted()) && a.fq != nil && a.fq.top() != nil && a.fq.top().kind == fqPageReader && a.fq.reader.tocOpen {
 		return leftEdgeNone
 	}
 	if a.dockOff {
@@ -142,7 +145,7 @@ func (a *app) themeButton(c *ui.Context) {
 // dock and 红果's sidebar already carry one with a count.
 func (a *app) topDownloadsButton(c *ui.Context) {
 	switch a.mode {
-	case modeBili, modeNetease, modeFanqie:
+	case modeBili, modeNetease, modeFanqie, modeWeread:
 	default:
 		return
 	}
@@ -656,6 +659,8 @@ func (a *app) topRight(c *ui.Context) {
 			a.neteaseAccountCapsule(c, nameW)
 		} else if a.mode == modeFanqie && a.fq != nil {
 			a.fqTopRight(c)
+		} else if a.mode == modeWeread && a.wr != nil {
+			a.wrAccountCapsule(c, nameW)
 		}
 		if !horizSplit {
 			ui.Box(c.Key("settings-wrap")).Children(func() {

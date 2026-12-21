@@ -18,6 +18,7 @@ import (
 	"douyin/internal/hub"
 	"douyin/internal/media"
 	"douyin/internal/netease"
+	"douyin/internal/weread"
 
 	"github.com/egoist/mygo/ui"
 )
@@ -73,6 +74,8 @@ func (a *app) currentHubSource() hub.Source {
 		return hub.Netease
 	case modeFanqie:
 		return hub.Fanqie
+	case modeWeread:
+		return hub.Weread
 	}
 	return hub.Douyin
 }
@@ -335,6 +338,10 @@ func (a *app) hubCheckpointActive() {
 				a.fqReaderCheckpoint()
 			}
 		}
+	case modeWeread:
+		if a.fqHosted() {
+			a.fqReaderCheckpoint()
+		}
 	}
 }
 
@@ -519,6 +526,10 @@ func (a *app) hubImages(src hub.Source) *images {
 		if a.fq != nil {
 			return a.fq.img
 		}
+	case hub.Weread:
+		if a.wr != nil {
+			return a.wr.img
+		}
 	}
 	return a.img
 }
@@ -588,6 +599,9 @@ func (a *app) hubOpenItem(it hub.Item) {
 	case hub.Fanqie:
 		a.switchMainMode(modeFanqie)
 		a.fqHubOpen(it)
+	case hub.Weread:
+		a.switchMainMode(modeWeread)
+		a.wrOpenBook(weread.Book{ID: it.ID, Title: it.Title, Author: it.Author, Cover: it.Cover})
 	default:
 		a.switchMainMode(modeDouyin)
 		if it.Live {
@@ -719,6 +733,9 @@ func (a *app) hubOpenNative(src hub.Source, q string) {
 	case hub.Fanqie:
 		a.switchMainMode(modeFanqie)
 		a.fqSearch(q)
+	case hub.Weread:
+		a.switchMainMode(modeWeread)
+		a.wrSearch(q)
 	default:
 		a.switchMainMode(modeDouyin)
 		a.query = q
@@ -1166,8 +1183,11 @@ const (
 )
 
 func hubPortrait(src hub.Source) bool {
-	return src == hub.Douyin || src == hub.Hongguo || src == hub.Fanqie
+	return src == hub.Douyin || src == hub.Hongguo || hubIsBook(src)
 }
+
+// hubIsBook reports whether src is of books, which have chapters and no clock.
+func hubIsBook(src hub.Source) bool { return src == hub.Fanqie || src == hub.Weread }
 
 func hubSourceColor(src hub.Source) ui.Color {
 	switch src {
@@ -1179,6 +1199,8 @@ func hubSourceColor(src hub.Source) ui.Color {
 		return neteaseAccent
 	case hub.Fanqie:
 		return fanqieAccent
+	case hub.Weread:
+		return wereadAccent
 	}
 	return douyinAccent
 }
@@ -1263,7 +1285,7 @@ func (a *app) hubThumb(c *ui.Context, it hub.Item) {
 				ui.Image(c, bmp).Absolute().Top(0).Left(0).Right(0).Bottom(0).Fit(ui.Cover).Transition(coverFade)
 			}
 		}
-		if it.Source == hub.Fanqie { // a book: no clock and no progress bar
+		if hubIsBook(it.Source) { // a book: no clock and no progress bar
 			return
 		}
 		if it.Live {
@@ -1302,7 +1324,7 @@ func hubItemSub(it hub.Item) string {
 		parts = append(parts, s)
 	}
 	if it.Episode > 0 {
-		if it.Source == hub.Fanqie {
+		if hubIsBook(it.Source) {
 			parts = append(parts, fmt.Sprintf("第 %d 章", it.Episode))
 		} else {
 			parts = append(parts, fmt.Sprintf("第 %d 集", it.Episode))
@@ -1313,7 +1335,7 @@ func hubItemSub(it hub.Item) string {
 
 // hubProgressText says how far an entry was watched, as B站's history does.
 func hubProgressText(it hub.Item) string {
-	if it.Source == hub.Fanqie {
+	if hubIsBook(it.Source) {
 		return ""
 	}
 	switch {

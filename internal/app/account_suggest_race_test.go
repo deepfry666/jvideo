@@ -215,7 +215,7 @@ func TestSuggestSlowResponseDoesNotOverwriteNewQuery(t *testing.T) {
 	releaseOldFn := func() { releaseOldOnce.Do(func() { close(releaseOld) }) }
 
 	c, _ := fakeDouyin(t, func(w http.ResponseWriter, r *http.Request) {
-		if strings.Contains(r.URL.RawQuery, "old") {
+		if r.URL.Query().Get("keyword") == "old" { // not RawQuery: its random msToken and a_bogus may hold "old" too
 			startOldOnce.Do(func() { close(oldStarted) })
 			select {
 			case <-releaseOld:

@@ -11,6 +11,7 @@ import (
 	"douyin/internal/fq"
 	"douyin/internal/hg"
 	"douyin/internal/hub"
+	"douyin/internal/weread"
 )
 
 // hubEnsure sets up src's mode without entering it, so the hub can search it
@@ -30,6 +31,8 @@ func (a *app) hubEnsure(src hub.Source) {
 		a.ensureNetease()
 	case hub.Fanqie:
 		a.ensureFQ()
+	case hub.Weread:
+		a.ensureWR()
 	}
 }
 
@@ -57,6 +60,9 @@ func (a *app) hubProviders() []hub.Provider {
 	}
 	if a.isModeEnabled(modeFanqie) && a.fq != nil && a.fq.svc != nil {
 		ps = append(ps, fqHubProvider{svc: a.fq.svc})
+	}
+	if a.isModeEnabled(modeWeread) && a.wr != nil {
+		ps = append(ps, wrHubProvider{client: a.wr.client})
 	}
 	return ps
 }
@@ -360,6 +366,26 @@ func (p fqHubProvider) Search(ctx context.Context, q string) ([]hub.Item, error)
 			Author: b.Author,
 			Cover:  b.CoverURL,
 		})
+	}
+	return out, nil
+}
+
+// wrHubProvider serves 微信读书's search. Its books go on the timeline as
+// they are read, so Recent has none to add.
+type wrHubProvider struct{ client *weread.Client }
+
+func (p wrHubProvider) Source() hub.Source { return hub.Weread }
+
+func (p wrHubProvider) Recent(context.Context) ([]hub.Item, error) { return nil, nil }
+
+func (p wrHubProvider) Search(ctx context.Context, q string) ([]hub.Item, error) {
+	books, _, err := p.client.Search(ctx, q, 0)
+	if err != nil {
+		return nil, err
+	}
+	var out []hub.Item
+	for _, b := range books[:min(hubSearchPerSource, len(books))] {
+		out = append(out, hub.Item{Source: hub.Weread, ID: b.ID, Title: b.Title, Author: b.Author, Cover: b.Cover})
 	}
 	return out, nil
 }

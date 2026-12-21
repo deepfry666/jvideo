@@ -716,6 +716,9 @@ func (a *app) searchKeys(c *ui.Context, textFocused bool) {
 			return // The reader owns actFQFind.
 		}
 	}
+	if !zoomed && a.fqHosted() {
+		return // and so it does in 微信读书
+	}
 	if !zoomed && mode == modeDouyin {
 		a.commentFindKeys(c, textFocused)
 	}
@@ -764,6 +767,11 @@ func (a *app) focusSearch(c *ui.Context, mode appMode) {
 			return
 		}
 		box = &a.fq.searchBox
+	case modeWeread:
+		if a.wr == nil {
+			return
+		}
+		box = &a.wr.searchBox
 	default:
 		return
 	}

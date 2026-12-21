@@ -1,0 +1,357 @@
+package weread
+
+import (
+	"context"
+	"encoding/base64"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"reflect"
+	"slices"
+	"strings"
+	"sync/atomic"
+	"testing"
+	"time"
+)
+
+// Values the live web reader sent.
+func TestSigning(t *testing.T) {
+	for in, want := range map[string]string{
+		"25802407": "832322d07189b6a783291eb",
+		"53":       "d8232f00235d82c8d161fb2",
+		"54":       "a6832360236a684eceeee20",
+	} {
+		if got := encodeE(in); got != want {
+			t.Errorf("encodeE(%q) = %q, want %q", in, got, want)
+		}
+	}
+	qs := sortedQS(map[string]string{
+		"b": "832322d07189b6a783291eb", "c": "d8232f00235d82c8d161fb2",
+		"r": "90345025", "st": "1", "ct": "1797435085",
+		"ps": "9d2320107ab6ab14g01486c", "pc": "26732f707ab6ab14g01516c", "sc": "0",
+	})
+	if got := sign(qs); got != "a6287e40" {
+		t.Errorf("sign = %q, want a6287e40", got)
+	}
+	if got := escapeComponent("a b!'()*~中"); got != "a%20b!'()*~%E4%B8%AD" {
+		t.Errorf("escapeComponent = %q", got)
+	}
+}
+
+// scramble is what the server does to a chapter: unscramble's inverse.
+func scramble(text string) string {
+	s := []byte(strings.TrimRight(base64.StdEncoding.EncodeToString([]byte(text)), "="))
+	pos := swapPositions(string(s))
+	for i := 1; i < len(pos); i += 2 {
+		for j := range 2 {
+			if x, y := pos[i]+j, pos[i-1]+j; x < len(s) && y < len(s) {
+				s[x], s[y] = s[y], s[x]
+			}
+		}
+	}
+	return "P" + string(s)
+}
+
+func checked(body string) string { return strings.ToUpper(md5hex(body)) + body }
+
+func TestUnscramble(t *testing.T) {
+	for n := range 60 {
+		want := strings.Repeat("天地玄黄 abc，", n)
+		if got := unscramble(scramble(want)); got != want {
+			t.Fatalf("%d: got %q, want %q", n, got, want)
+		}
+	}
+	if checkedBody(checked("Pabc")) != "Pabc" || checkedBody(strings.Repeat("0", 32)+"Pabc") != "" {
+		t.Error("checkedBody does not check")
+	}
+}
+
+// A capture of a live chapter, which is a book's text and so not kept here:
+// WEREAD_CAPTURE names a directory holding one.
+func TestLiveCapture(t *testing.T) {
+	dir := os.Getenv("WEREAD_CAPTURE")
+	if dir == "" {
+		t.Skip("no capture")
+	}
+	read := func(name string) string {
+		b, err := os.ReadFile(filepath.Join(dir, name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(b)
+	}
+	got := unscramble(read("chapter5_input.bin"))
+	if got != read("chapter5_html.txt") {
+		t.Fatal("text differs from the live reader's")
+	}
+	var want []string
+	if err := json.Unmarshal([]byte(read("chapter5_paragraphs.json")), &want); err != nil {
+		t.Fatal(err)
+	}
+	paras, images := parseChapter(got)
+	if len(images) != 1 || images[0].Index != len(want) || images[0].Ratio != 1.441 || !slices.Equal(paras[:len(want)], want) {
+		t.Fatalf("%d paragraphs (want %d), images %+v", len(paras), len(want), images)
+	}
+}
+
+const chapterXHTML = `<?xml version="1.0"?><html><head><title/></head><body>
+<div class="basemap"><img src="https://res.weread.qq.com/texture"/></div>
+<h1 title="a>b">第一章&#12288;开始</h1>
+<p>他姓<img class="s-pic" src="https://res.weread.qq.com/rare" data-ratio="1.1"/>，名某<img class="qqreader-footnote" src="../note.png"/>。</p>
+<p/>
+<div class="bodyPic"><img src="https://res.weread.qq.com/pic" data-w="600" data-ratio="0.5"/></div>
+<p>最后一段&amp;完</p></body></html>`
+
+func TestParseChapter(t *testing.T) {
+	paras, images := parseChapter(chapterXHTML)
+	wantParas := []string{"第一章　开始", "他姓" + InlineMark + "，名某。", "", "最后一段&完"}
+	wantImages := []Image{
+		{Index: 1, URL: "https://res.weread.qq.com/rare", Ratio: 1.1, Inline: true},
+		{Index: 2, URL: "https://res.weread.qq.com/pic", Ratio: 0.5},
+	}
+	if !slices.Equal(paras, wantParas) {
+		t.Errorf("paragraphs %q", paras)
+	}
+	if !reflect.DeepEqual(images, wantImages) {
+		t.Errorf("images %+v", images)
+	}
+	offs := paragraphOffsets(chapterXHTML, paras, images)
+	if !slices.IsSorted(offs) || offs[1] == offs[0] || offs[3] == offs[2] {
+		t.Errorf("offsets %v", offs)
+	}
+	same := "<p>他说的第一句</p><p>他说的第一句，又说</p><p>他说的第一句。</p>"
+	if got := paragraphOffsets(same, []string{"他说的第一句", "他说的第一句，又说", "他说的第一句。"}, nil); !slices.Equal(got, []int{3, 16, 32}) {
+		t.Errorf("paragraphs that begin alike are at %v", got)
+	}
+	if got := paragraphAt(offs, offs[2]+3); got != 2 {
+		t.Errorf("paragraphAt = %d, want 2", got)
+	}
+}
+
+// site is a weread.qq.com with one book of three chapters, the last unbought.
+type fakeSite struct {
+	*httptest.Server
+	key      atomic.Value // the session key it accepts
+	renewals atomic.Int32
+	read     atomic.Value // the last progress report
+}
+
+func newFakeSite(t *testing.T) (*fakeSite, *Client) {
+	t.Helper()
+	f := &fakeSite{}
+	f.key.Store("key-1")
+	mux := http.NewServeMux()
+	answer := func(w http.ResponseWriter, v any) { _ = json.NewEncoder(w).Encode(v) }
+	authed := func(h http.HandlerFunc) http.HandlerFunc {
+		return func(w http.ResponseWriter, r *http.Request) {
+			if ck, err := r.Cookie("wr_skey"); err != nil || ck.Value != f.key.Load() {
+				answer(w, map[string]any{"errCode": codeExpired, "errMsg": "登录超时"})
+				return
+			}
+			h(w, r)
+		}
+	}
+	mux.HandleFunc("POST /web/login/renewal", func(w http.ResponseWriter, r *http.Request) {
+		f.renewals.Add(1)
+		if _, err := r.Cookie("wr_rt"); err != nil {
+			answer(w, map[string]any{"errCode": -2013})
+			return
+		}
+		http.SetCookie(w, &http.Cookie{Name: "wr_skey", Value: f.key.Load().(string)})
+		answer(w, map[string]any{"succ": 1})
+	})
+	mux.HandleFunc("GET /web/book/info", authed(func(w http.ResponseWriter, r *http.Request) {
+		answer(w, map[string]any{"bookId": "42", "title": "测试书", "author": "某人", "cover": "//cdn.weread.qq.com/a/s_x.jpg", "format": "epub"})
+	}))
+	mux.HandleFunc("POST /web/book/chapterInfos", authed(func(w http.ResponseWriter, r *http.Request) {
+		answer(w, map[string]any{"data": []any{map[string]any{"bookId": "42", "updated": []any{
+			map[string]any{"chapterUid": 11, "chapterIdx": 1, "title": "序"},
+			map[string]any{"chapterUid": 12, "chapterIdx": 2, "title": "一"},
+			map[string]any{"chapterUid": 13, "chapterIdx": 3, "title": "二"},
+		}}}})
+	}))
+	mux.HandleFunc("POST /web/book/chapter/{part}", authed(func(w http.ResponseWriter, r *http.Request) {
+		var p map[string]string
+		_ = json.NewDecoder(r.Body).Decode(&p)
+		s := p["s"]
+		delete(p, "s")
+		if s != sign(sortedQS(p)) {
+			answer(w, map[string]any{"errCode": -1})
+			return
+		}
+		text := scramble(chapterXHTML)
+		if p["c"] == encodeE("13") {
+			text = scramble("只有开头的几行...")
+		}
+		n := len(text) / 3
+		switch r.PathValue("part") {
+		case "e_0":
+			fmt.Fprint(w, checked(text[:n]))
+		case "e_1":
+			fmt.Fprint(w, checked(text[n:]))
+		default:
+			fmt.Fprint(w, "{}")
+		}
+	}))
+	mux.HandleFunc("GET /web/getConfig", authed(func(w http.ResponseWriter, r *http.Request) { answer(w, map[string]any{"token": "tok"}) }))
+	mux.HandleFunc("POST /web/book/read", authed(func(w http.ResponseWriter, r *http.Request) {
+		var p map[string]any
+		d := json.NewDecoder(r.Body)
+		d.UseNumber()
+		_ = d.Decode(&p)
+		f.read.Store(p)
+		answer(w, map[string]any{"succ": 1})
+	}))
+	mux.HandleFunc("GET /api/auth/getLoginInfo", func(w http.ResponseWriter, r *http.Request) {
+		switch q := r.URL.Query(); {
+		case q.Get("uid") == "slow":
+			<-r.Context().Done()
+		case q.Get("uid") == "gone":
+			answer(w, map[string]any{"logicCode": "LOGIN_TIMEOUT"})
+		case q.Get("otp") != "1234":
+			answer(w, map[string]any{"logicCode": "NEED_OTP"})
+		default:
+			answer(w, map[string]any{"succeed": true, "webLoginVid": 777, "accessToken": f.key.Load()})
+		}
+	})
+	f.Server = httptest.NewServer(mux)
+	t.Cleanup(f.Close)
+	c := New(Config{BaseURL: f.URL, SessionFile: filepath.Join(t.TempDir(), "weread", "session.json")})
+	return f, c
+}
+
+func TestLogin(t *testing.T) {
+	_, c := newFakeSite(t)
+	ctx := t.Context()
+	for _, tc := range []struct {
+		uid, otp string
+		want     LoginState
+	}{{"slow", "", LoginWaiting}, {"gone", "", LoginExpired}, {"u", "", LoginNeedCode}, {"u", "1234", LoginDone}} {
+		if got, err := c.PollLogin(ctx, tc.uid, tc.otp, 200*time.Millisecond); err != nil || got != tc.want {
+			t.Errorf("%s/%s: %v, %v; want %v", tc.uid, tc.otp, got, err, tc.want)
+		}
+	}
+	if !c.SignedIn() {
+		t.Fatal("not signed in")
+	}
+	st, err := os.Stat(c.file)
+	if err != nil || st.Mode().Perm()&0o077 != 0 && os.PathSeparator == '/' {
+		t.Fatalf("session file %v, %v: want it its owner's alone", st, err)
+	}
+	if !New(Config{SessionFile: c.file}).SignedIn() {
+		t.Error("the sign-in is not kept")
+	}
+	if err := c.SignOut(); err != nil || c.SignedIn() || New(Config{SessionFile: c.file}).SignedIn() {
+		t.Errorf("signed out: %v", err)
+	}
+}
+
+func TestLoginClosedMeanwhile(t *testing.T) {
+	_, c := newFakeSite(t)
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	if _, err := c.PollLogin(ctx, "u", "1234", time.Second); !errors.Is(err, context.Canceled) || c.SignedIn() {
+		t.Errorf("err %v, signed in %v", err, c.SignedIn())
+	}
+}
+
+func TestReadAndReport(t *testing.T) {
+	f, c := newFakeSite(t)
+	ctx := t.Context()
+	if _, err := c.Chapter(ctx, "42", 12); !errors.Is(err, ErrSignedOut) {
+		t.Fatalf("signed out: %v", err)
+	}
+	if err := c.signIn("777", "key-1"); err != nil {
+		t.Fatal(err)
+	}
+	c.cookies["wr_rt"] = "rt"
+	now := time.Unix(1797435085, 0)
+	c.now = func() time.Time { return now }
+	c.Opened("42")
+
+	f.key.Store("key-2") // the key the client holds runs out
+	ch, err := c.Chapter(ctx, "42", 12)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if ch.Prev != 11 || ch.Next != 13 || ch.Pos != 1 || ch.Title != "一" || len(ch.Paragraphs) != 4 || ch.Locked {
+		t.Errorf("chapter %+v", ch)
+	}
+	if n := f.renewals.Load(); n != 1 {
+		t.Errorf("renewed %d times", n)
+	}
+	if locked, err := c.Chapter(ctx, "42", 13); err != nil || !locked.Locked || len(locked.Paragraphs) != 1 {
+		t.Errorf("unbought chapter %+v, %v", locked, err)
+	}
+
+	now = now.Add(90 * time.Second)
+	f.key.Store("key-3") // and again, with all fragments asking at once
+	if _, err := c.Chapter(ctx, "42", 11); err != nil {
+		t.Fatal(err)
+	}
+	if n := f.renewals.Load(); n != 2 {
+		t.Errorf("renewed %d times, want once for each key", n)
+	}
+	if err := c.SavePosition(ctx, "42", 12, 3); err != nil {
+		t.Fatal(err)
+	}
+	p := f.read.Load().(map[string]any)
+	num := func(k string) string { return fmt.Sprint(p[k]) }
+	if num("ci") != "2" || num("rt") != "90" || num("pr") != "67" || num("co") != fmt.Sprint(ch.offsets[3]) || p["sm"] != "最后一段&完" {
+		t.Errorf("report %v", p)
+	}
+	if num("sg") != sha256hex(num("ts")+num("rn")+"tok") {
+		t.Error("report's token signature is off")
+	}
+	signed := map[string]string{}
+	for k := range p {
+		if k != "s" {
+			signed[k] = num(k)
+		}
+	}
+	if p["s"] != sign(sortedQS(signed)) {
+		t.Error("report's signature is off")
+	}
+}
+
+func TestExpiredForGood(t *testing.T) {
+	f, c := newFakeSite(t)
+	_ = c.signIn("777", "old")
+	if _, err := c.BookInfo(t.Context(), "42"); !errors.Is(err, ErrSignedOut) {
+		t.Errorf("err %v, want ErrSignedOut", err)
+	}
+	if n := f.renewals.Load(); n != 1 {
+		t.Errorf("tried to renew %d times", n)
+	}
+}
+
+// Run with WEREAD_LIVE=1 to check the pages anyone may read against the site.
+func TestLiveSignedOut(t *testing.T) {
+	if os.Getenv("WEREAD_LIVE") == "" {
+		t.Skip("set WEREAD_LIVE=1")
+	}
+	c := New(Config{})
+	h, err := c.Home(t.Context())
+	if err != nil || len(h.Hot) == 0 || len(h.Promo) == 0 || len(h.Ranks) != len(homeRanks) || len(h.Categories) < 20 {
+		t.Fatalf("home %+v, %v", h, err)
+	}
+	for _, l := range []List{h.Ranks[0], h.Categories[0]} {
+		if books, more, err := c.ListBooks(t.Context(), l, 20); err != nil || len(books) == 0 || !more {
+			t.Errorf("%s: %d books, more %v, %v", l.Title, len(books), more, err)
+		}
+	}
+	books, more, err := c.Search(t.Context(), "三体", 0)
+	if err != nil || len(books) == 0 || !more || books[0].ID == "" || !strings.Contains(books[0].Cover, "/t6_") {
+		t.Errorf("search %+v, %v, %v", books, more, err)
+	}
+	if uid, scan, err := c.StartLogin(t.Context()); err != nil || !strings.HasSuffix(scan, uid) {
+		t.Errorf("login %q, %v", scan, err)
+	}
+	if _, err := c.BookInfo(t.Context(), books[0].ID); !errors.Is(err, ErrSignedOut) {
+		t.Errorf("book signed out: %v", err)
+	}
+}
