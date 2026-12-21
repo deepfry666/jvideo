@@ -1042,14 +1042,20 @@ func (a *app) stepKeys(c *ui.Context, step func(d int)) {
 }
 
 // defaultBoostRate is what a held → plays at when unconfigured, and boostRates
-// are the selectable choices in 设置 → 播放 (#518).
+// are the selectable choices in 设置 → 播放 (#518): allBoostRates up to
+// maxSpeed, no 4x on Windows (#1043).
 const defaultBoostRate = 2
 
-var boostRates = []float64{1.5, 2, 2.5, 3, 4}
+var (
+	allBoostRates = []float64{1.5, 2, 2.5, 3, 4}
+	boostRates    = slices.DeleteFunc(slices.Clone(allBoostRates), func(r float64) bool { return r > maxSpeed })
+)
 
+// normalizeBoostRate is r where it is a choice, a 4x saved on another
+// platform at maxSpeed, and anything else defaultBoostRate.
 func normalizeBoostRate(r float64) float64 {
-	if slices.Contains(boostRates, r) {
-		return r
+	if slices.Contains(allBoostRates, r) {
+		return min(r, maxSpeed)
 	}
 	return defaultBoostRate
 }
@@ -1083,6 +1089,30 @@ type forward struct {
 }
 
 const backEvery = 200 * time.Millisecond
+
+// repeatEvery is how often a held key turns the volume or the speed one
+// step more, slower than a fast OS repeat that would run it to the end at
+// once (#1042). The other actions switch something and take a press once.
+var repeatEvery = map[keyActionID]time.Duration{
+	actVolumeUp: 100 * time.Millisecond, actVolumeDown: 100 * time.Millisecond,
+	actSpeedUp: 140 * time.Millisecond, actSpeedDown: 140 * time.Millisecond,
+}
+
+type keyTimes [actCount]time.Time
+
+// onKey runs fn on a press of id's keys, and while they are held again
+// every repeatEvery[id], where id has one.
+func (a *app) onKey(c *ui.Context, id keyActionID, fn func()) func() {
+	every, repeats := repeatEvery[id]
+	return func() {
+		now := c.Now()
+		if c.ShortcutRepeated() && (!repeats || now.Sub(a.keyAt[id]) < every) {
+			return
+		}
+		a.keyAt[id] = now
+		fn()
+	}
+}
 
 // rate is what the mode showing plays at.
 func (a *app) rate() float64 {
@@ -1185,6 +1215,18 @@ var pipActs = map[keyActionID]bool{
 var neteasePlayerActs = map[keyActionID]bool{
 	actVolumeUp:   true,
 	actVolumeDown: true,
+}
+
+// clearHeldPlayerKey drops the app-side state of a held player shortcut when
+// the window loses focus. mygo clears its own key state on blur, so waiting for
+// a later KeyUp here can leave → boost active forever.
+func (a *app) clearHeldPlayerKey() {
+	boosted := a.fwd.boosted
+	a.fwd = forward{}
+	if boosted {
+		a.applyRate()
+		a.redraw()
+	}
 }
 
 // playerKeys registers the keys of the player showing unless blocked, as by
@@ -1295,11 +1337,7 @@ func (a *app) playerKeys(c *ui.Context, blocked, pip bool) {
 			continue
 		}
 		for _, k := range a.bound(id).combos {
-			c.OnShortcut(k.mods, k.key, func() {
-				if !c.ShortcutRepeated() {
-					run(a, s)
-				}
-			})
+			c.OnShortcut(k.mods, k.key, a.onKey(c, id, func() { run(a, s) }))
 		}
 	}
 	if seek == nil {
@@ -1462,8 +1500,8 @@ func (a *app) volumeKeyDelta() float64 { return float64(a.volumeStep()) / 100 }
 
 // Detached players also use ↑/↓. In the grid and PiP the arrows navigate.
 func (a *app) volumeKeys(c *ui.Context, arrows bool, nudge func(float64)) {
-	up := func() { nudge(a.volumeKeyDelta()) }
-	down := func() { nudge(-a.volumeKeyDelta()) }
+	up := a.onKey(c, actVolumeUp, func() { nudge(a.volumeKeyDelta()) })
+	down := a.onKey(c, actVolumeDown, func() { nudge(-a.volumeKeyDelta()) })
 	if arrows {
 		c.OnShortcut(0, ui.KeyUp, up)
 		c.OnShortcut(0, ui.KeyDown, down)

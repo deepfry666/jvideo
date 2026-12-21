@@ -974,6 +974,7 @@ func (bw *biliWindow) ensureOSWindow() {
 		a.syncFollowAway()
 	})
 	w.OnBlur(func() {
+		bw.clearHeldKey()
 		bw.awayOff = true
 		a.syncFollowAway()
 	})
@@ -1045,6 +1046,17 @@ func (bw *biliWindow) escape() {
 	}
 	if bw.theater || bw.fullScreen() {
 		bw.setFullScreen(false)
+	}
+}
+
+// clearHeldKey ends a held → as the window loses focus, whose KeyUp may never
+// come, as clearHeldPlayerKey does for the main window.
+func (bw *biliWindow) clearHeldKey() {
+	boosted := bw.fwd.boosted
+	bw.fwd = forward{}
+	if boosted {
+		bw.applyRate()
+		bw.invalidate()
 	}
 }
 
@@ -1152,28 +1164,24 @@ func (bw *biliWindow) registerShortcuts(c *ui.Context, root ui.Element, blocked 
 		c.OnShortcut(k.mods, k.key, toggle)
 	}
 
-	bindOnce := func(id keyActionID, fn func()) {
+	bind := func(id keyActionID, fn func()) {
 		for _, k := range a.bound(id).combos {
-			c.OnShortcut(k.mods, k.key, func() {
-				if !c.ShortcutRepeated() {
-					fn()
-				}
-			})
+			c.OnShortcut(k.mods, k.key, a.onKey(c, id, fn))
 		}
 	}
 
-	bindOnce(actFullscreen, bw.toggleFullScreen)
-	bindOnce(actBiliFullscreen, bw.toggleFullScreen)
-	bindOnce(actTheater, bw.toggleTheater)
-	bindOnce(actBiliTheater, bw.toggleTheater)
-	bindOnce(actClear, func() { bw.setClear(!bw.clear) })
-	bindOnce(actBiliDrawer, func() { bp.drawerOpen = !bp.drawerOpen })
-	bindOnce(actBiliDanmaku, func() {
+	bind(actFullscreen, bw.toggleFullScreen)
+	bind(actBiliFullscreen, bw.toggleFullScreen)
+	bind(actTheater, bw.toggleTheater)
+	bind(actBiliTheater, bw.toggleTheater)
+	bind(actClear, func() { bw.setClear(!bw.clear) })
+	bind(actBiliDrawer, func() { bp.drawerOpen = !bp.drawerOpen })
+	bind(actBiliDanmaku, func() {
 		a.toggleDanmaku(modeBili)
 		a.biliEnsureDanmaku(bp)
 		bw.indicate(onOff(a.dmHidden(modeBili), "已关闭弹幕", "已开启弹幕"), "")
 	})
-	bindOnce(actBiliMute, bw.toggleMute)
+	bind(actBiliMute, bw.toggleMute)
 	c.OnShortcut(0, ui.KeyM, func() {
 		if !c.ShortcutRepeated() {
 			bw.toggleMute()
@@ -1182,23 +1190,23 @@ func (bw *biliWindow) registerShortcuts(c *ui.Context, root ui.Element, blocked 
 
 	a.volumeKeys(c, true, bw.nudgeVolume)
 
-	bindOnce(actSpeedUp, func() { bw.nudgeSpeed(1) })
-	bindOnce(actSpeedDown, func() { bw.nudgeSpeed(-1) })
-	bindOnce(actSpeedReset, bw.resetSpeed)
-	bindOnce(actBiliPrev, func() { a.biliStepPartFor(bp, -1) })
-	bindOnce(actBiliNext, func() { a.biliStepPartFor(bp, 1) })
+	bind(actSpeedUp, func() { bw.nudgeSpeed(1) })
+	bind(actSpeedDown, func() { bw.nudgeSpeed(-1) })
+	bind(actSpeedReset, bw.resetSpeed)
+	bind(actBiliPrev, func() { a.biliStepPartFor(bp, -1) })
+	bind(actBiliNext, func() { a.biliStepPartFor(bp, 1) })
 
 	interactable := bp.pgc == nil || (bp.video.AID > 0 && strings.HasPrefix(bp.video.BVID, "BV"))
 	if interactable {
-		bindOnce(actBiliLike, func() { a.biliToggleLike(bp) })
-		bindOnce(actBiliTriple, func() {
+		bind(actBiliLike, func() { a.biliToggleLike(bp) })
+		bind(actBiliTriple, func() {
 			if bp.rel.Liked && bp.rel.Coins >= 2 && bp.rel.Favorited {
 				bw.toast = "已三连"
 				return
 			}
 			a.biliTripleVideo(bp)
 		})
-		bindOnce(actBiliCoin, func() {
+		bind(actBiliCoin, func() {
 			if !a.biliRequireLogin("请先扫码登录 B 站账号") {
 				return
 			}
@@ -1208,10 +1216,10 @@ func (bw *biliWindow) registerShortcuts(c *ui.Context, root ui.Element, blocked 
 			}
 			a.biliCoinVideo(bp, 1)
 		})
-		bindOnce(actBiliFav, func() { a.biliOpenFavDialog(bp) })
-		bindOnce(actBiliLater, func() { a.biliAddWatchLaterFor(bp, bp.video.BVID) })
+		bind(actBiliFav, func() { a.biliOpenFavDialog(bp) })
+		bind(actBiliLater, func() { a.biliAddWatchLaterFor(bp, bp.video.BVID) })
 	}
-	bindOnce(actBiliFollow, func() { a.biliToggleFollow(bp) })
+	bind(actBiliFollow, func() { a.biliToggleFollow(bp) })
 
 	if len(bp.chapters) > 0 {
 		c.OnShortcut(0, ui.KeyO, func() {
@@ -1222,7 +1230,7 @@ func (bw *biliWindow) registerShortcuts(c *ui.Context, root ui.Element, blocked 
 	}
 
 	if bp.pl.vp != nil {
-		bindOnce(actSeekStart, func() {
+		bind(actSeekStart, func() {
 			a.biliSeek(bp, 0)
 			bw.indicate("回到开头", "00:00")
 		})
@@ -1306,7 +1314,7 @@ func (bw *biliWindow) view(c *ui.Context) {
 	modalOpen := (bp != nil && bp.favOpen) || bw.dlPickerOpen || bw.picViewer.open
 	bw.video.off = bp == nil || modalOpen
 
-	inputFocused := bp != nil && (c.Focused(bp.dmInputBox) || c.Focused(bp.cmInputBox))
+	inputFocused := c.FocusTakesText()
 
 	root := ui.Box(c.Key(fmt.Sprintf("bili-win-root-%d", bw.id))).Fill().Font(t.Font)
 	bw.registerShortcuts(c, root, modalOpen || inputFocused)

@@ -490,6 +490,7 @@ type app struct {
 	speedBits           atomic.Uint64      // speed for the decoders
 	speedDue            time.Time          // when the speed the keys set reaches the players; zero once it has
 	fwd                 forward            // → held down (shortcuts.go)
+	keyAt               keyTimes           // when each action's keys last ran it, for onKey's repeats (#1042)
 	autoNext            bool               // 连播: the next video once one ends, rather than again
 	reverseNext         bool               // 倒序连播: in an author's works or a 合集, 连播 goes up the list (#229)
 	followLatest        bool               // 关注 sorted 最新: the newest videos first, not Douyin's order (#227)
@@ -2472,7 +2473,20 @@ func (a *app) togglePipAlwaysOnTop() {
 }
 
 // minSpeed and maxSpeed bound the speed; the menus' speeds are presets in it.
-const minSpeed, maxSpeed = 0.25, 4.0
+const minSpeed = 0.25
+
+var maxSpeed = fastestSpeed(runtime.GOOS)
+
+// fastestSpeed is the fastest goos's players keep the picture moving at.
+// Above 3x, 3.01x already, Windows' IMFMediaEngine shows key frames alone,
+// a picture every second or more for a Douyin video, as its clock and sound
+// run on: it stops at the speed menu's 3x there (#1043).
+func fastestSpeed(goos string) float64 {
+	if goos == "windows" {
+		return 3
+	}
+	return 4
+}
 
 // setSpeed plays m's videos at s, kept within the bounds to the hundredth,
 // and the ones to come; the other modes keep their own (#217). What is not a
@@ -6301,6 +6315,9 @@ func Run() error {
 			})
 		}
 		a.win.OnClose(a.onMainClose)
+		// mygo clears native key state on blur, so clear app-owned held player
+		// shortcuts at the same boundary instead of waiting for a missing KeyUp.
+		a.win.OnBlur(a.clearHeldPlayerKey)
 		// Leaving the window, the user may look for what was watched on the phone.
 		a.win.OnBlur(func() {
 			if !a.inTray {

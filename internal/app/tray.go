@@ -587,6 +587,7 @@ func (b *blurResumeClick) consumeClick(now time.Time) bool {
 // there is one (抖音、红果和 B 站；网易云音乐为纯音频模式，不弹小窗).
 // 小窗 open already, 后台托盘/老板键隐藏, 锁屏 and a quit are left alone.
 func (a *app) leftApp() {
+	a.clearHeldPlayerKey()
 	// The tray decided what plays there as the window went (minimizedToTray).
 	if a.pipOn || a.stealth.hidMain || a.bossHidden || a.inTray || a.quitting || a.screenLocked {
 		return

@@ -496,7 +496,8 @@ func (a *app) view(c *ui.Context) {
 	wrInputFocused := a.mode == modeWeread && a.wr != nil && (c.Focused(a.wr.searchBox) || c.Focused(a.wr.login.otpBox))
 	collectFolderInput := a.collectFolders != nil && a.collectFolders.open && a.collectFolders.newOpen
 	modalOpen := a.settingsOpen || a.closePromptOpen || a.quitConfirmOpen || a.upd.modalOpen() || a.group.open || a.relations.open || a.picViewer.open || giftOpen || a.hgModalOpen() || a.biliModalOpen() || a.neteaseModalOpen() || a.fqModalOpen() || a.wrModalOpen() || a.hubUI.open || a.dl.open || ((a.loginOpen || a.dlConfirm != nil || a.lv.modalOpen()) && a.isShortVideo())
-	textFocused := liveInputFocused || dmInputFocused || commentInputFocused || settingsInputFocused || hgSearchFocused || biliSearchFocused || biliPlayerInputFocused || neteaseSearchFocused || fqInputFocused || wrInputFocused || c.Focused(a.searchBox) || c.Focused(a.shareBox) || c.Focused(a.dmBox) || collectFolderInput || c.Focused(a.lv.catBox) || c.Focused(a.split.picker.searchBox) || c.Focused(a.subPanel.box)
+	textFocused := liveInputFocused || dmInputFocused || commentInputFocused || settingsInputFocused || hgSearchFocused || biliSearchFocused || biliPlayerInputFocused || neteaseSearchFocused || fqInputFocused || wrInputFocused || c.Focused(a.searchBox) || c.Focused(a.shareBox) || c.Focused(a.dmBox) || collectFolderInput || c.Focused(a.lv.catBox) || c.Focused(a.split.picker.searchBox) || c.Focused(a.subPanel.box) ||
+		c.FocusTakesText() // any other field taking text keeps the keys too: no list of boxes stays whole (#1222)
 	if !modalOpen && !textFocused {
 		for _, k := range a.bound(actSplit).combos { // 分屏 (#288)
 			c.OnShortcut(k.mods, k.key, func() {
@@ -785,7 +786,7 @@ func (a *app) view(c *ui.Context) {
 		a.themeTransitionOverlay(c)
 	})
 	if !modalOpen {
-		a.searchKeys(c, textFocused || c.FocusTakesText())
+		a.searchKeys(c, textFocused)
 	}
 	if a.themeFx.capturePending {
 		themed.Effect(&a.themeFx)
