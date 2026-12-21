@@ -12,6 +12,10 @@ import (
 // rare character the book has no glyph for.
 const InlineMark = "\uFFFC"
 
+// lineCut marks, in a block's gathered text, an inner block's edge or a line
+// break. It only tells a picture on a line of its own from one in a sentence.
+const lineCut = "\x00"
+
 // Image is a picture in a chapter. Paragraphs[Index] is the empty paragraph
 // it takes or, when Inline, the text holding its InlineMark; a paragraph's
 // inline pictures come in the order of their marks.
@@ -130,17 +134,25 @@ func tagEnd(s string) int {
 }
 
 // gather appends all of n's text to b, an InlineMark for each picture, which
-// goes to imgs.
+// goes to imgs, and a lineCut where a line ends.
 func (n *node) gather(b *strings.Builder, imgs *[]*node) {
 	for _, k := range n.kids {
 		switch k.tag {
 		case "":
-			b.WriteString(strings.ReplaceAll(k.text, InlineMark, ""))
+			b.WriteString(strings.NewReplacer(InlineMark, "", lineCut, "").Replace(k.text))
 		case "img":
 			b.WriteString(InlineMark)
 			*imgs = append(*imgs, k)
+		case "br":
+			b.WriteString(lineCut)
 		default:
-			k.gather(b, imgs)
+			if blockTags[k.tag] {
+				b.WriteString(lineCut)
+				k.gather(b, imgs)
+				b.WriteString(lineCut)
+			} else {
+				k.gather(b, imgs)
+			}
 		}
 	}
 }
@@ -209,11 +221,31 @@ func parseChapter(xhtml string) (paras []string, images []Image) {
 				var b strings.Builder
 				var imgs []*node
 				k.gather(&b, &imgs)
-				if text := trim(b.String()); strings.ReplaceAll(text, InlineMark, "") != "" {
-					addText(text, imgs)
-				} else if !decor {
-					addPictures(imgs)
+				// The block's text is one paragraph, its inner lines joined; a
+				// line of pictures alone, its caption on another, is a picture
+				// of its own, as the web reader shows it (upstream #1218).
+				text, from, at := "", 0, 0 // imgs[from:at] are text's
+				flush := func() {
+					if t := trim(text); strings.ReplaceAll(t, InlineMark, "") != "" {
+						addText(t, imgs[from:at])
+					}
+					text, from = "", at
 				}
+				for line := range strings.SplitSeq(b.String(), lineCut) {
+					n := strings.Count(line, InlineMark)
+					if n > 0 && trim(strings.ReplaceAll(line, InlineMark, "")) == "" {
+						flush()
+						at += n
+						if !decor {
+							addPictures(imgs[from:at])
+						}
+						from = at
+						continue
+					}
+					text += line
+					at += n
+				}
+				flush()
 			case k.tag == "img":
 				if !decor {
 					addPictures([]*node{k})
