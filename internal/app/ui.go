@@ -1,6 +1,7 @@
 package app
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
 	"log"
@@ -1060,10 +1061,14 @@ func (a *app) usersRow(c *ui.Context, us []dy.User, rooms []dy.Video) {
 			live[v.AuthorID] = true
 			a.followLiveAvatar(c.Key(v.Live.WebRID), v)
 		}
+		seen := make(map[string]bool, len(us))
 		for _, u := range us {
-			if u.ID != "" && live[u.ID] {
+			// An account Douyin lists twice (its follows paged as they
+			// changed) shows once: two would share the key "u:"+ID.
+			if u.ID != "" && (live[u.ID] || seen[u.ID]) {
 				continue
 			}
+			seen[u.ID] = true
 			b := ui.ButtonBase(c.Key("u:"+u.ID)).Column().Width(68).Padding(6, 2).Gap(6).Radius(10).AlignItems(ui.Center).FocusRing(false).Label(tl(u.Name))
 			if b.Hovered() {
 				b.Background(pal.hover)
@@ -2403,7 +2408,7 @@ func (a *app) caption(c *ui.Context, p *page, s *slot, stageH, alpha float32, ac
 	hovered := false
 	col.Children(func() {
 		if s.coCreatorsOpen && len(s.v.CoCreators) > 0 {
-			hovered = a.coCreatorList(c, p, s.v.CoCreators) || hovered
+			hovered = a.coCreatorList(c, p, s.v) || hovered
 		}
 		ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
 			name := "@" + s.v.Author
@@ -2421,11 +2426,12 @@ func (a *app) caption(c *ui.Context, p *page, s *slot, stageH, alpha float32, ac
 				a.openAuthor(p, s.v.Author, s.v.AuthorID)
 			}
 			if n := len(s.v.CoCreators); n > 0 {
-				cb := ui.ButtonBase(c.Key("co-creators")).Height(22).PaddingX(8).Radius(11).Center().FocusRing(false).Shrink(0).
-					Label(tl(onOff(s.coCreatorsOpen, "收起共创作者", "查看共创作者")))
+				cb := ui.ButtonBase(c.Key("co-creators")).Row().Gap(4).AlignItems(ui.Center).Height(22).PaddingX(8).Radius(11).FocusRing(false).Shrink(0).
+					Cursor(ui.CursorPointer).Label(tl(onOff(s.coCreatorsOpen, "收起共创作者", "查看共创作者")))
 				cb.Background(ui.RGBA(255, 255, 255, onOff[float32](cb.Hovered() || s.coCreatorsOpen, 0.28, 0.16)))
 				cb.Children(func() {
-					ui.Text(c, tl(fmt.Sprintf("共创 %d", n))).FontSize(12).FontWeight(600).TextColor(white).SingleLine()
+					ui.Icon(c, iconFriends).Size(13, 13).TextColor(white)
+					ui.Text(c, tl(fmt.Sprintf("共创 · %d人", n+1))).FontSize(12).FontWeight(600).TextColor(white).SingleLine()
 				})
 				hovered = hovered || cb.Hovered()
 				if cb.Clicked() {
@@ -5545,12 +5551,16 @@ func (a *app) worksTab(c *ui.Context, sh *sheet, panelW float32) {
 	})
 }
 
+// worksMissing says the video playing is not among TA的作品 (#1187).
+const worksMissing = "TA的作品里没有这个视频：可能是共创、未公开或已删除的作品"
+
 // worksPlayingPill floats 正在播放 over TA的作品, newest first as Douyin's
 // app lists an author's videos, while the video playing is not in sight:
 // scrolled away, or further down than the pages loaded. A press brings the
-// grid to it (locatePlaying), loading the pages before it first.
+// grid to it (locatePlaying), loading the pages before it first; it says
+// 定位中… until then, and is gone for a video found not among the works.
 func (a *app) worksPlayingPill(c *ui.Context, sh *sheet, f *sheetFeed, vs []dy.Video) {
-	if sh.v.ID == "" || sh.v.Live != nil || f.recenterID != "" || len(vs) == 0 {
+	if sh.v.ID == "" || sh.v.Live != nil || f.recenterID != "" || len(vs) == 0 || f.missing == sh.v.ID {
 		return
 	}
 	first, last := f.list.Visible()
@@ -5562,7 +5572,7 @@ func (a *app) worksPlayingPill(c *ui.Context, sh *sheet, f *sheetFeed, vs []dy.V
 			return
 		}
 	}
-	label := "正在播放"
+	label := onOff(f.seeking, "定位中…", "正在播放")
 	ui.Row(c).Absolute().Left(0).Right(0).Bottom(18).ZIndex(2).Justify(ui.Center).PassThrough().Children(func() {
 		b := ui.ButtonBase(c.Key("works-playing")).Height(30).PaddingX(16).Radius(15).AlignItems(ui.Center).
 			Background(white).Shadow(0, 6, 18, -6, ui.RGBA(0, 0, 0, 0.5)).
@@ -5580,12 +5590,16 @@ func (a *app) worksPlayingPill(c *ui.Context, sh *sheet, f *sheetFeed, vs []dy.V
 // from its publish time (PostsFrom), then fetches one contiguous batch of newer
 // works above it (PostsNewer) so the grid centers the playing video with both
 // newer and older works around it and can scroll/step seamlessly in either
-// direction all the way to the true newest or oldest work (#294, #567). Not
-// found, the grid stays as it was, and a page playing it keeps it.
+// direction all the way to the true newest or oldest work (#294, #567). A
+// work the author pinned is on no page from a time, only atop the newest, so
+// missing from the jump it is looked for there, the grid starting from the
+// newest again (#1187). Not found in either, the grid stays as it was, a
+// page playing it keeps it, and 正在播放 no longer offers it.
 func (a *app) jumpWorks(sh *sheet, f *sheetFeed) {
 	id := sh.v.ID
 	start := sh.v.Created.UnixMilli() + 1000 // the cursor is exclusive: the video itself comes first
 	olderNext := a.feedPager(sh, sheetTabAuthor, start)
+	newestNext := a.feedPager(sh, sheetTabAuthor, 0)
 	if f.startCursor == 0 && len(f.headItems) == 0 {
 		if cur, _, _, _ := f.videos(); len(cur) > 0 {
 			f.headItems = append([]dy.Video(nil), cur...)
@@ -5595,7 +5609,12 @@ func (a *app) jumpWorks(sh *sheet, f *sheetFeed) {
 	headCeilMs, headSpanMs := worksHeadBounds(headItems)
 	f.busy = true
 	go func() {
+		next, newest := olderNext, false
 		older, err := olderNext()
+		if err == nil && workIndex(older, id) < 0 {
+			next, newest = newestNext, true
+			older, err = newestNext()
+		}
 		if err != nil || workIndex(older, id) < 0 {
 			a.post(func() {
 				f.busy = false
@@ -5606,35 +5625,39 @@ func (a *app) jumpWorks(sh *sheet, f *sheetFeed) {
 				if err != nil {
 					a.toast = err.Error()
 				} else {
-					a.toast = "TA的作品里没找到正在播放的视频"
+					f.missing = id
+					a.toast = worksMissing
 				}
 			})
 			return
 		}
-		afterMs := sh.v.Created.UnixMilli()
-		if len(older) > 0 && !older[0].Created.IsZero() {
-			afterMs = older[0].Created.UnixMilli()
-		}
-		_, spanMs := worksHeadBounds(older)
-		if spanMs <= 0 {
-			spanMs = headSpanMs
-		}
-		ceilMs := int64(0)
-		useHead := headCeilMs > 0 && afterMs <= headCeilMs
-		if useHead {
-			ceilMs = headCeilMs
-		}
-		prev := a.newerWorksPager(sh, afterMs, ceilMs, spanMs)
+		var prev func() ([]dy.Video, bool, error)
 		var newer []dy.Video
-		prevMore := false
-		if prev != nil {
-			var prevErr error
-			newer, prevMore, prevErr = prev()
-			if prevErr != nil {
-				// Keep the located older page and leave prev ready to retry on upward scroll/step.
-				newer, prevMore = nil, true
-			} else if !prevMore && useHead {
-				newer = mergeNewerWorks(headItems, newer)
+		prevMore, useHead := false, false
+		if !newest { // the newest have none above them
+			afterMs := sh.v.Created.UnixMilli()
+			if len(older) > 0 && !older[0].Created.IsZero() {
+				afterMs = older[0].Created.UnixMilli()
+			}
+			_, spanMs := worksHeadBounds(older)
+			if spanMs <= 0 {
+				spanMs = headSpanMs
+			}
+			ceilMs := int64(0)
+			useHead = headCeilMs > 0 && afterMs <= headCeilMs
+			if useHead {
+				ceilMs = headCeilMs
+			}
+			prev = a.newerWorksPager(sh, afterMs, ceilMs, spanMs)
+			if prev != nil {
+				var prevErr error
+				newer, prevMore, prevErr = prev()
+				if prevErr != nil {
+					// Keep the located older page and leave prev ready to retry on upward scroll/step.
+					newer, prevMore = nil, true
+				} else if !prevMore && useHead {
+					newer = mergeNewerWorks(headItems, newer)
+				}
 			}
 		}
 		combined := mergeNewerWorks(newer, older)
@@ -5646,7 +5669,7 @@ func (a *app) jumpWorks(sh *sheet, f *sheetFeed) {
 			f.seeking, f.seekPages = false, 0
 			f.gen++
 			// A page playing the old list keeps it and its own pager.
-			f.page, f.items, f.next, f.done, f.msg = nil, combined, olderNext, false, ""
+			f.page, f.items, f.next, f.done, f.msg = nil, combined, next, false, ""
 			f.prev, f.prevBusy, f.prevDone, f.prevMsg = prev, false, !prevMore, ""
 			f.prevUseHead = useHead && prevMore
 			f.stepUp, f.stepUpPage, f.stepUpFrom = false, nil, ""
@@ -5748,7 +5771,7 @@ func (a *app) locatePlaying(sh *sheet, f *sheetFeed, vs []dy.Video, busy, done b
 	}
 	if done || msg != "" || f.seekPages >= worksSeekPages {
 		f.seeking, f.seekPages = false, 0
-		a.toast = "TA的作品里没找到正在播放的视频"
+		a.toast = cmp.Or(msg, worksMissing) // msg: the works did not load
 		return
 	}
 	f.seekPages++
@@ -5759,7 +5782,7 @@ func (a *app) locatePlaying(sh *sheet, f *sheetFeed, vs []dy.Video, busy, done b
 // away from their page, how many follow them and have liked their videos,
 // and the press that follows them, where that is someone else on Douyin.
 func (a *app) worksHead(c *ui.Context, sh *sheet, u *dy.User) {
-	v := sh.v
+	v := sh.worksOf()
 	ui.Row(c).Padding(10, 12, 12, 12).Gap(10).AlignItems(ui.Center).Children(func() {
 		who := ui.ButtonBase(c.Key("works-who")).Row().Gap(10).Grow(1).Shrink(1).MinWidth(0).AlignItems(ui.Center).
 			Justify(ui.Start).FocusRing(false).Cursor(ui.CursorPointer).Label(tl("查看 " + v.Author + " 的主页"))
@@ -5907,26 +5930,36 @@ func chip(c *ui.Context, label string, on bool) ui.Element {
 	return b.Children(func() { ui.Text(c, tl(label)).FontSize(12.5).FontWeight(600).TextColor(color) })
 }
 
-// coCreatorList shows a video's 共创 over its author's line, each with their
-// part in it, and opens one's works as the author's name does (#760). It
-// reports whether the pointer is over one, which keeps the caption up.
-func (a *app) coCreatorList(c *ui.Context, p *page, cs []dy.CoCreator) (hovered bool) {
-	ui.Row(c.Key("co-creator-list")).Wrap().Gap(6).Children(func() {
-		for _, cc := range cs {
-			b := ui.ButtonBase(c.Key("co:"+cc.ID)).Row().Gap(6).AlignItems(ui.Center).Height(28).Padding(0, 10, 0, 4).Radius(14).
-				FocusRing(false).Cursor(ui.CursorPointer).Label(tl("@" + cc.Name))
-			b.Background(ui.RGBA(0, 0, 0, onOff[float32](b.Hovered(), 0.55, 0.38)))
-			b.Children(func() {
-				a.avatar(c, vid, cc.Avatar, cc.Name, 20)
-				ui.Text(c, tl(cc.Name)).FontSize(12.5).FontWeight(600).TextColor(white).SingleLine()
-				if cc.Role != "" {
-					ui.Text(c, tl(cc.Role)).FontSize(11.5).TextColor(ui.RGBA(255, 255, 255, 0.6)).SingleLine()
-				}
-			})
-			hovered = hovered || b.Hovered()
-			if b.Clicked() {
-				a.openAuthor(p, cc.Name, cc.ID)
+// coCreatorList shows everyone who made v, a 共创, over its author's line:
+// its author first, marked 主作者, then each 共创 with their part in it.
+// A press opens that one's works as the author's name does (#760, #1055).
+// It reports whether the pointer is over one, which keeps the caption up.
+func (a *app) coCreatorList(c *ui.Context, p *page, v dy.Video) (hovered bool) {
+	maker := func(key, id, name, avatar, mark, role string) {
+		b := ui.ButtonBase(c.Key(key)).Row().Gap(6).AlignItems(ui.Center).Height(28).Padding(0, 10, 0, 4).Radius(14).
+			FocusRing(false).Cursor(ui.CursorPointer).Label(tl("@" + name))
+		b.Background(ui.RGBA(0, 0, 0, onOff[float32](b.Hovered(), 0.55, 0.38)))
+		b.Children(func() {
+			a.avatar(c, vid, avatar, name, 20)
+			ui.Text(c, tl(name)).FontSize(12.5).FontWeight(600).TextColor(white).SingleLine()
+			if mark != "" {
+				ui.Box(c).Height(16).PaddingX(5).Radius(4).Center().Background(vid.accent).Children(func() {
+					ui.Text(c, tl(mark)).FontSize(10.5).FontWeight(700).TextColor(white).SingleLine()
+				})
 			}
+			if role != "" {
+				ui.Text(c, tl(role)).FontSize(11.5).TextColor(ui.RGBA(255, 255, 255, 0.6)).SingleLine()
+			}
+		})
+		hovered = hovered || b.Hovered()
+		if b.Clicked() {
+			a.openAuthor(p, name, id)
+		}
+	}
+	ui.Row(c.Key("co-creator-list")).Wrap().Gap(6).Children(func() {
+		maker("co-author", v.AuthorID, v.Author, v.Avatar, "主作者", v.AuthorRole)
+		for _, cc := range v.CoCreators {
+			maker("co:"+cc.ID, cc.ID, cc.Name, cc.Avatar, "", cmp.Or(cc.Role, "共创"))
 		}
 	})
 	return hovered

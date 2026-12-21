@@ -2762,8 +2762,11 @@ type sheetFeed struct {
 	startCursor int64 // where it begins, 0 its start: 合集's episodes skipped, a late one opened; TA的作品's publish time in ms, 正在播放 jumped (jumpWorks)
 	page        *page
 
-	// TA的作品's: its author, asked for once and filled in when Douyin
-	// answers (loadAuthorProfile), and where the grid is scrolled to.
+	// TA的作品's: the video it opened beside, whose author's works it lists
+	// whichever video plays beside it later (worksOf), its author asked for
+	// once and filled in when Douyin answers (loadAuthorProfile), and where
+	// the grid is scrolled to.
+	of      dy.Video
 	profile *dy.User
 	list    ui.ListState
 	auto    autoPager
@@ -2775,6 +2778,7 @@ type sheetFeed struct {
 	seekPages  int
 	recenterID string // video ID to centre again once an adjacent page loads, or ""
 	located    bool   // 正在播放 located the video in TA的作品: player up/down steps this feed (#499)
+	missing    string // a video 正在播放 found not among the works, no longer offered (#1187)
 
 	// TA的作品's upward (newer) pagination after jumpWorks: prepends contiguous
 	// batches above items until the author's newest works and pinned posts are
@@ -2797,6 +2801,16 @@ func (f *sheetFeed) canLoadNewer() bool {
 	return f != nil && f.prev != nil && !f.prevDone
 }
 
+// worksOf is the video whose author TA的作品 lists: the one it opened beside,
+// not the 共创 of another author's that plays from among those works
+// (#1055); sh's own video before it opens.
+func (sh *sheet) worksOf() dy.Video {
+	if f := sh.author; f != nil && f.of.AuthorID != "" {
+		return f.of
+	}
+	return sh.v
+}
+
 // feed is the videos of tab t, made empty the first time.
 func (sh *sheet) feed(t sheetTab) *sheetFeed {
 	var f **sheetFeed
@@ -2812,6 +2826,9 @@ func (sh *sheet) feed(t sheetTab) *sheetFeed {
 	}
 	if *f == nil {
 		*f = &sheetFeed{}
+		if t == sheetTabAuthor {
+			(*f).of = sh.v
+		}
 		if t == sheetTabMix && sh.v.Mix.Episode > 15 {
 			(*f).startCursor = int64(sh.v.Mix.Episode - 4)
 		}
@@ -2836,6 +2853,14 @@ func (f *sheetFeed) videos() (vs []dy.Video, busy, done bool, msg string) {
 		}
 	}
 	return f.items, p.fetching, p.done || p.next == nil, p.msg
+}
+
+// lists reports whether the video with id is among f's.
+func (f *sheetFeed) lists(id string) bool {
+	if workIndex(f.items, id) >= 0 {
+		return true
+	}
+	return f.page != nil && slices.ContainsFunc(f.page.list, func(s *slot) bool { return s.v.ID == id })
 }
 
 // thread is a comment's replies, shown under it while open, loaded a page
@@ -2882,6 +2907,12 @@ func (a *app) toggleVideoSheet(s *slot, tab sheetTab) {
 		a.notes, a.dms = nil, nil
 		a.sheet = a.videoSheet(s)
 		a.showSheetTab(a.sheet, tab)
+	case tab == sheetTabAuthor && a.sheet.author != nil && a.sheet.worksOf().AuthorID != s.v.AuthorID:
+		// TA的作品 kept the works of the author they were stepped through,
+		// a 共创 of another's playing from among them: asked for, it is the
+		// playing video's own author's (#1055).
+		a.sheet.author = nil
+		a.pickSheetTab(a.sheet, tab)
 	case a.sheet.tab == tab:
 		a.sheet = nil
 	default:
@@ -2910,8 +2941,10 @@ func (a *app) followSheet(s *slot, prev *sheet) {
 	if prev.mix != nil && prev.v.Mix.ID != "" && prev.v.Mix.ID == sh.v.Mix.ID {
 		sh.mix = prev.mix
 	}
-	if prev.author != nil && prev.v.AuthorID != "" && prev.v.AuthorID == sh.v.AuthorID {
-		sh.author = prev.author
+	if f := prev.author; f != nil && (prev.worksOf().AuthorID != "" && prev.worksOf().AuthorID == sh.v.AuthorID || f.lists(sh.v.ID)) {
+		// A 共创 among the works stepped through keeps them, though Douyin
+		// names another of its makers its author (#1055).
+		sh.author = f
 	}
 	a.showSheetTab(sh, prev.tab)
 }
@@ -2958,14 +2991,15 @@ func (sh *sheet) shown() sheetTab { return onOff(sh.fading, sh.from, sh.tab) }
 // author share that feed (followSheet), so they don't ask again.
 func (a *app) loadAuthorProfile(sh *sheet) {
 	f := sh.feed(sheetTabAuthor)
-	if f.profile != nil || sh.v.AuthorID == "" {
+	by := sh.worksOf().AuthorID
+	if f.profile != nil || by == "" {
 		return
 	}
 	if a.c == nil {
 		return
 	}
 	get := a.c.Profile
-	u, id := &dy.User{}, sh.v.AuthorID
+	u, id := &dy.User{}, by
 	f.profile = u
 	go func() {
 		if got, err := get(id); err == nil {
@@ -3128,14 +3162,15 @@ func (a *app) feedPager(sh *sheet, t sheetTab, start int64) dy.Pager[dy.Video] {
 	if a.c == nil {
 		return nil
 	}
+	by := sh.worksOf().AuthorID
 	switch t {
 	case sheetTabMix:
 		return a.c.MixVideosFrom(sh.v.Mix.ID, start)
 	case sheetTabAuthor:
-		if sh.v.AuthorID == a.me.ID {
-			return a.c.MyPostsFrom(sh.v.AuthorID, start)
+		if by == a.me.ID {
+			return a.c.MyPostsFrom(by, start)
 		}
-		return a.c.PostsFrom(sh.v.AuthorID, start)
+		return a.c.PostsFrom(by, start)
 	case sheetTabRelated:
 		return a.c.Related(sh.v.ID)
 	}
@@ -3145,13 +3180,14 @@ func (a *app) feedPager(sh *sheet, t sheetTab, start int64) dy.Pager[dy.Video] {
 // newerWorksPager pages upward from afterMs toward newer videos of sh's author
 // on Douyin; nil without a client.
 func (a *app) newerWorksPager(sh *sheet, afterMs, ceilMs, hintSpanMs int64) func() ([]dy.Video, bool, error) {
-	if a.c == nil || sh == nil || sh.v.AuthorID == "" {
+	if a.c == nil || sh == nil || sh.worksOf().AuthorID == "" {
 		return nil
 	}
-	if sh.v.AuthorID == a.me.ID {
-		return a.c.MyPostsNewer(sh.v.AuthorID, afterMs, ceilMs, hintSpanMs)
+	by := sh.worksOf().AuthorID
+	if by == a.me.ID {
+		return a.c.MyPostsNewer(by, afterMs, ceilMs, hintSpanMs)
 	}
-	return a.c.PostsNewer(sh.v.AuthorID, afterMs, ceilMs, hintSpanMs)
+	return a.c.PostsNewer(by, afterMs, ceilMs, hintSpanMs)
 }
 
 const worksPreloadNewer = 4
@@ -3408,7 +3444,7 @@ func (a *app) playSheetVideo(sh *sheet, t sheetTab, i int) {
 	case sheetTabMix:
 		p.title = mixTitle + sh.v.Mix.Name
 	case sheetTabAuthor:
-		p.title, p.authorID, p.worksFeed = "@"+sh.v.Author, sh.v.AuthorID, f
+		p.title, p.authorID, p.worksFeed = "@"+sh.worksOf().Author, sh.worksOf().AuthorID, f
 	}
 	a.open(p)
 	if t == sheetTabRelated {
@@ -5306,9 +5342,10 @@ func (a *app) stepLocatedWorks(p *page, d int, now time.Time) bool {
 		next = a.feedPager(sh, sheetTabAuthor, f.startCursor)
 		f.next = next
 	}
+	by := sh.worksOf()
 	wp := &page{
-		title:       "@" + sh.v.Author,
-		authorID:    sh.v.AuthorID,
+		title:       "@" + by.Author,
+		authorID:    by.AuthorID,
 		worksFeed:   f,
 		worksDetour: !f.located, // 正在播放 pressed, the works play on with the panel closed (#567)
 		idx:         target,
@@ -5321,10 +5358,10 @@ func (a *app) stepLocatedWorks(p *page, d int, now time.Time) bool {
 	}
 	for _, v := range vs {
 		if v.AuthorID == "" {
-			v.AuthorID = sh.v.AuthorID
+			v.AuthorID = by.AuthorID
 		}
 		if v.Author == "" {
-			v.Author = sh.v.Author
+			v.Author = by.Author
 		}
 		wp.list = append(wp.list, &slot{v: v})
 	}

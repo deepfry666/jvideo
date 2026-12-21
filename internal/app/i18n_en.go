@@ -244,8 +244,7 @@ var enText = map[string]string{
 	"Sidecar 配置已保存":  "Sidecar configuration saved",
 	"T3 引擎进程意外退出：%s": "T3 engine process exited unexpectedly: %s",
 	"TA的作品":          "Their posts",
-	"TA的作品里没找到正在播放的视频": "The video playing is not among their videos",
-	"TMDB 密钥": "TMDB key",
+	"TMDB 密钥":        "TMDB key",
 	"TMDB 拒绝了这个 %s（HTTP 401），请检查是否复制完整或已失效": "TMDB rejected this %s (HTTP 401). Check that it was copied in full and hasn't expired",
 	"TMDB 返回内容异常，未包含 configuration 信息":      "TMDB returned unexpected content without configuration info",
 	"TMDB 连接失败: %w": "TMDB connection failed: %w",
@@ -3962,7 +3961,11 @@ var enText = map[string]string{
 	"通知铃铛的未读数只算评论、回复与关注，下次启动生效": "The bell counts only comments, replies and follows; takes effect on next launch",
 
 	// 抖音视频共创作者 (#760)
-	"共创 %d":  "%d co-creators",
+	"共创 · %d人": "Co-created · %d",
+	"主作者":      "Author",
+	"共创":       "Co-creator",
+	"定位中…":     "Locating…",
+	"TA的作品里没有这个视频：可能是共创、未公开或已删除的作品": "This video is not among their videos: it may be a collaboration, private, or deleted",
 	"查看共创作者": "Show co-creators",
 	"收起共创作者": "Hide co-creators",
 
