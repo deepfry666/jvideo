@@ -74,8 +74,8 @@ func TestDMNotificationBatch(t *testing.T) {
 	if n.ID != "dy-dm:A:" || n.Title != "2 个会话 · 2 条新私信" || n.Body != "Chen: shared work" {
 		t.Fatalf("summary payload: %+v", n)
 	}
-	if !a.openDMNotice(n.ID) || a.dms == nil || a.dms.open != -1 || a.dmUnread() != 0 {
-		t.Fatal("summary did not open inbox and clear badge")
+	if !a.openDMNotice(n.ID) || a.dms == nil || a.dms.open != -1 || a.dmUnread() != 4 {
+		t.Fatal("summary should open the inbox without marking its conversations read")
 	}
 	drain(t, a, func() bool { return !a.dmFetching })
 }
@@ -123,8 +123,8 @@ func TestDMNotificationForegroundAndJump(t *testing.T) {
 		t.Fatalf("jump did not render chat: %q", tt.Texts())
 	}
 	click(t, tt, "返回私信列表")
-	if a.dmUnread() != 0 {
-		t.Fatal("return to inbox left unread badge")
+	if a.dmUnread() != 1 || a.dmWatch.unread[other.ID] != 1 {
+		t.Fatal("returning to the inbox cleared the other conversation")
 	}
 }
 
@@ -244,8 +244,12 @@ func TestDMNotificationTray(t *testing.T) {
 		a.inTray = true
 		items[0].Click(nil, nil)
 		drain(t, a, func() bool { return !a.dmFetching })
-		if a.inTray || a.dms == nil || !bytes.Equal(tr.icon, trayPNG) || tr.tip != "Jvideo" {
-			t.Fatalf("menu click failed to restore empty tray state: inTray=%v dms=%v tip=%q", a.inTray, a.dms, tr.tip)
+		if a.inTray || a.dms == nil || a.dmUnread() != 1 || tr.tip != "Jvideo (1 条未读私信)" {
+			t.Fatal("opening the list lost the unread conversation")
+		}
+		a.openChat(a.dms, 0)
+		if a.dmUnread() != 0 || !bytes.Equal(tr.icon, trayPNG) || tr.tip != "Jvideo" {
+			t.Fatalf("reading the conversation failed to restore empty tray state: inTray=%v dms=%v tip=%q", a.inTray, a.dms, tr.tip)
 		}
 		a.dms = nil
 		chat.Msgs = append(chat.Msgs, dy.Message{Time: a.clockNow().Add(time.Minute), Text: "new"})
@@ -272,7 +276,7 @@ func TestDMNotificationTray(t *testing.T) {
 		if len(*created) != 1 || a.tray == nil || (*created)[0].tip != "Jvideo (1 条未读私信)" {
 			t.Fatalf("unread DM did not show temporary tray: created=%d tray=%v", len(*created), a.tray)
 		}
-		a.readDMs("")
+		a.readDMs(chat.ID)
 		if a.tray != nil || !(*created)[0].destroyed {
 			t.Fatal("temporary unread tray was not removed after reading")
 		}
@@ -370,7 +374,11 @@ func TestDMUnreadBadgeWithoutDesktopNotifications(t *testing.T) {
 	click(t, tt, "私信")
 	drain(t, a, func() bool { return !a.dmFetching })
 	tt.Frame()
+	if a.dmUnread() != 2 || !tt.HasText("2") {
+		t.Fatalf("expected a per-chat badge for Li, got %q", tt.Texts())
+	}
+	click(t, tt, "Li")
 	if a.dmUnread() != 0 {
-		t.Fatalf("opening Messages left %d unread", a.dmUnread())
+		t.Fatalf("reading Li left %d unread", a.dmUnread())
 	}
 }

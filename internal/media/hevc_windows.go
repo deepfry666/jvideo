@@ -42,6 +42,11 @@ func SupportsAV1Hardware() bool { return false }
 func SABRSupportsAV1() bool { return av1Hardware() }
 
 var av1Hardware = sync.OnceValue(func() bool {
+	finish := playback.beginJob()
+	if finish == nil {
+		return false
+	}
+	defer finish()
 	var ok bool
 	runInMTA(func() {
 		ok = mfDecoderInstalled(mfVideoFormatAV1) && d3d11DecodeProfile(d3d11DecoderProfileAV1Profile0)
@@ -53,6 +58,11 @@ var av1Hardware = sync.OnceValue(func() bool {
 // decoder MFT is installed is checked fresh by HasHEVCDecoder, so installing
 // the HEVC Video Extension takes effect without a restart.
 var hevcGPUProfile = sync.OnceValue(func() bool {
+	finish := playback.beginJob()
+	if finish == nil {
+		return false
+	}
+	defer finish()
 	var ok bool
 	runInMTA(func() {
 		ok = d3d11DecodeProfile(d3d11DecoderProfileHEVCMain) || d3d11DecodeProfile(d3d11DecoderProfileHEVCMain10)
@@ -64,6 +74,11 @@ var hevcGPUProfile = sync.OnceValue(func() bool {
 // Media Foundation decoder MFT (such as Microsoft's HEVC Video Extension) is
 // currently registered on Windows.
 func HasHEVCDecoder() bool {
+	finish := playback.beginJob()
+	if finish == nil {
+		return false
+	}
+	defer finish()
 	var ok bool
 	runInMTA(func() {
 		ok = mfDecoderInstalled(mfVideoFormatHEVC)

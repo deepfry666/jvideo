@@ -63,6 +63,25 @@ func (a *app) openAccountLive(v dy.Video) {
 	a.open(&page{title: v.Author + "的直播", done: true, list: []*slot{{v: v}}})
 }
 
+func (a *app) setLiveChatHidden(hidden bool) {
+	a.liveChatHidden = hidden
+	if chat := a.liveChat; chat != nil {
+		chat.hidden = hidden
+	}
+}
+
+func (a *app) toggleLiveChat() {
+	if a.liveChat == nil || a.theater {
+		return
+	}
+	a.keepLiveRoom()
+	a.setLiveChatHidden(!a.liveChat.hidden && !a.clear)
+	if !a.liveChat.hidden {
+		a.setClear(false)
+		a.notes, a.dms, a.sheet = nil, nil, nil
+	}
+}
+
 func (a *app) syncLiveRoom(p *page) {
 	var room *dy.Live
 	if !a.loginOpen && p.plays() && p.idx < len(p.list) {
@@ -77,7 +96,7 @@ func (a *app) syncLiveRoom(p *page) {
 	}
 	p.list[p.idx].clearDanmaku()
 	ctx, cancel := context.WithCancel(context.Background())
-	chat := &liveRoomView{room: room, cancel: cancel, started: time.Now(), signedIn: a.signedIn, status: "正在连接直播消息…"}
+	chat := &liveRoomView{room: room, cancel: cancel, started: time.Now(), signedIn: a.signedIn, hidden: a.liveChatHidden, status: "正在连接直播消息…"}
 	a.liveChat = chat
 	if chat.signedIn {
 		chat.send = func(text string) (dy.LiveMessage, error) {
@@ -265,7 +284,7 @@ func (a *app) liveMessagePanel(c *ui.Context, chat *liveRoomView) {
 				}
 			}
 			if iconButton(c.Key("close"), iconClose, 15, pal.muted, "关闭直播互动").Clicked() {
-				chat.hidden = true
+				a.setLiveChatHidden(true)
 			}
 		})
 		if chat.status != "" || len(chat.messages) == 0 {
@@ -337,6 +356,7 @@ func (a *app) liveCommentInput(c *ui.Context, chat *liveRoomView) {
 				Disabled(chat.send == nil || chat.sending || n == 0 || n > dy.LiveCommentLimit)
 			if in.Changed() {
 				chat.sendError = ""
+				a.keepLiveRoom()
 			}
 			if (in.Submitted() && !in.Composing()) || button.Clicked() {
 				a.sendLiveComment(chat)

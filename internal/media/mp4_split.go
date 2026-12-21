@@ -18,12 +18,13 @@ import (
 
 const (
 	// Windows restores the stream's own sound after this much silence (#259).
-	splitMute             = 8 * time.Second
-	mp4SplitVideo         = "video-only.mp4"
-	mp4SplitAudio         = "audio-source.mp4"
-	mp4SplitBlock         = 2 << 20
-	mp4SplitKeep          = 12 // blocks held, 24 MiB, so long 1080P lookahead stays shared (#78)
-	mp4SplitMaxHead       = 2 << 20
+	splitMute     = 8 * time.Second
+	mp4SplitVideo = "video-only.mp4"
+	mp4SplitAudio = "audio-source.mp4"
+	mp4SplitBlock = 2 << 20
+	mp4SplitKeep  = 12 // blocks held, 24 MiB, so long 1080P lookahead stays shared (#78)
+	// Long Douyin videos can exceed 2 MiB of moov data (about 48 KB per minute, #943).
+	mp4SplitMaxHead       = 32 << 20
 	mp4SplitFetchAttempts = 3
 )
 

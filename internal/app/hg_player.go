@@ -36,6 +36,8 @@ const (
 	// before the stall fallback ends the episode (#398).
 	hgEndStallTimeout     = 1500 * time.Millisecond
 	hgLoadingOverlayDelay = 450 * time.Millisecond
+	// Hold back the loading hint when the last frame is still visible (#961).
+	hgSeamlessLoadingOverlayDelay = 2 * time.Second
 	// hgSwitchStallAfter is how long an episode switch may go without the new
 	// episode's picture before the player stops holding the last frame of the
 	// one before, shows this episode's cover with 重试, and keeps the controls
@@ -158,7 +160,7 @@ type hgPlayer struct {
 	switchStalled bool
 	hadEpisode    bool
 	loading       bool
-	loadingDelay  bool
+	loadingDelay  time.Duration
 	loadingSince  time.Time
 	cancel        context.CancelFunc
 	loadGen       int
@@ -284,7 +286,7 @@ func (hp *hgPlayer) releasePlayer() {
 		hp.cancel = nil
 	}
 	hp.loading = false
-	hp.loadingDelay = false
+	hp.loadingDelay = 0
 	hp.loadingSince = time.Time{}
 	hp.loadGen++
 	hp.pl.close()
@@ -958,7 +960,10 @@ func (a *app) hgOpenEpisode(idx int, at time.Duration) {
 	}
 
 	hp.reservation = nil
-	delayLoading := hp.hadEpisode
+	var delayLoading time.Duration
+	if hp.hadEpisode {
+		delayLoading = hgLoadingOverlayDelay
+	}
 	hp.hadEpisode = true
 
 	// Checkpoint the outgoing episode before switching away.
@@ -1121,7 +1126,9 @@ func (a *app) hgSetQuality(q string) {
 		cachedPB = &cp
 	}
 	hp.releasePlayer()
-	hp.loadingDelay = wasOpen
+	if wasOpen {
+		hp.loadingDelay = hgLoadingOverlayDelay
+	}
 	hp.errInfo = hg.ErrorInfo{}
 	hp.autoRetried = false
 	a.hgLoadEpisodeStream(hp, ep, cachedPB, nil, "", pos, hgPlaybackStart{})
@@ -1528,7 +1535,7 @@ func (a *app) hgLoadEpisodeStream(hp *hgPlayer, ep hg.Episode, cachedPB *hg.Play
 				return
 			}
 			hp.loading = false
-			hp.loadingDelay = false
+			hp.loadingDelay = 0
 			hp.loadingSince = time.Time{}
 			hp.cancel = nil
 			cancel()
@@ -1984,7 +1991,7 @@ func (a *app) hgTickAt(hp *hgPlayer, at, dur time.Duration, now time.Time) {
 				return
 			}
 			hp.releasePlayer()
-			hp.loadingDelay = true
+			hp.loadingDelay = hgLoadingOverlayDelay
 			hp.errInfo = hg.ErrorInfo{}
 			hp.finished = false
 			a.hgLoadEpisodeStream(hp, ep, cached, nil, "", pos, start)
@@ -2060,6 +2067,9 @@ func (a *app) hgFinish(hp *hgPlayer, at, dur time.Duration) {
 		a.post(func() {
 			if a.hg == h && h.player == hp && hp.epIdx+1 == nextIdx {
 				a.hgPlayEpisodeSeamless(nextIdx)
+				if hp.seamlessSwitch {
+					hp.loadingDelay = hgSeamlessLoadingOverlayDelay
+				}
 			}
 		})
 	} else {
@@ -2600,14 +2610,14 @@ func (hp *hgPlayer) showLoadingOverlay(c *ui.Context) bool {
 	if !hp.loading {
 		return false
 	}
-	if !hp.loadingDelay {
+	if hp.loadingDelay <= 0 {
 		return true
 	}
 	now := c.Now()
 	if hp.loadingSince.IsZero() {
 		hp.loadingSince = now
 	}
-	if wait := hgLoadingOverlayDelay - now.Sub(hp.loadingSince); wait > 0 {
+	if wait := hp.loadingDelay - now.Sub(hp.loadingSince); wait > 0 {
 		c.After(wait)
 		return false
 	}
@@ -3116,7 +3126,7 @@ func (a *app) hgVolumeButton(c *ui.Context, hp *hgPlayer) {
 	if a.muted || a.volume == 0 {
 		icon = iconMuted
 	}
-	wheel := volumeWheel(a.nudgeVolume)
+	wheel := a.volumeWheel(a.nudgeVolume)
 	b := iconButton(c.Key("hg-volume"), icon, 17, white, "音量").HandleInput(wheel)
 	if b.Clicked() {
 		hp.volumeOpen = !hp.volumeOpen
@@ -3124,7 +3134,7 @@ func (a *app) hgVolumeButton(c *ui.Context, hp *hgPlayer) {
 			hp.qualityOpen, hp.speedOpen, hp.subtitleOpen, hp.dmSettingsOpen = false, false, false, false
 		}
 	}
-	barMenu(c, "hg-volume-menu", b, &hp.volumeOpen, 48, func() {
+	a.volumeMenu(c, "hg-volume-menu", b, &hp.volumeOpen, a.nudgeVolume, func() {
 		ui.Text(c, tl(fmt.Sprint(int(math.Round(a.loudness()*100))))).FontSize(12).TextColor(vid.text).AlignSelf(ui.Center).Margin(4, 0)
 		const knob, track = 14, 4
 		v := a.volume
@@ -3152,7 +3162,7 @@ func (a *app) hgVolumeButton(c *ui.Context, hp *hgPlayer) {
 			}
 			a.setVolume(a.volume, !a.muted)
 		}
-	}).HandleInput(wheel)
+	}, nil)
 }
 
 func (a *app) hgEpisodeDrawer(c *ui.Context, h *hgApp, hp *hgPlayer) {

@@ -3,6 +3,7 @@ package hub
 import (
 	"context"
 	"errors"
+	"os"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -568,5 +569,31 @@ func TestForgetIgnoresUnchangedCheckpointUntilProgressChanges(t *testing.T) {
 	}
 	if vis := l.Visible([]Item{{Source: Bili, ID: "bv1", WatchedAt: at(10)}}); len(vis) != 1 {
 		t.Fatalf("tombstone should clear after progress advances: %+v", vis)
+	}
+}
+
+func TestLogTimerDoesNotRecreateRemovedDir(t *testing.T) {
+	parent := t.TempDir()
+	root := filepath.Join(parent, "case")
+	if err := os.MkdirAll(root, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	l, err := OpenLog(filepath.Join(root, "hub.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	l.writeDelay = time.Hour
+	l.Record(Item{Source: Douyin, ID: "v1", Title: "视频"})
+
+	if err := os.RemoveAll(root); err != nil {
+		t.Fatal(err)
+	}
+	l.timer.Stop()
+	if err := l.writeWithMode(true); err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := os.Stat(root); !os.IsNotExist(err) {
+		t.Fatalf("debounced hub save recreated removed directory %s (stat err=%v)", root, err)
 	}
 }

@@ -34,6 +34,7 @@ type Query struct {
 // the disk; Flush on the way out.
 type Log struct {
 	path     string
+	baseDir  string
 	mu       sync.Mutex
 	saveMu   sync.Mutex // serializes snapshot -> marshal -> writeFn without holding mu during disk I/O
 	watched  map[string]Item
@@ -51,6 +52,7 @@ type Log struct {
 	forgottenAt map[string]forgottenPos
 	dirty       bool
 	timer       *time.Timer
+	timerGen    uint64
 	retryDelay  time.Duration
 	writeDelay  time.Duration // optional test override; default 1500ms
 	retryBase   time.Duration // optional test override; default 2s
@@ -87,6 +89,7 @@ func OpenLog(path string) (*Log, error) {
 	if path == "" {
 		return l, nil
 	}
+	l.baseDir = existingAncestorDir(filepath.Dir(path))
 	data, err := os.ReadFile(path)
 	if errors.Is(err, os.ErrNotExist) {
 		return l, nil
@@ -373,6 +376,7 @@ func (l *Log) Flush() error {
 		l.timer.Stop()
 		l.timer = nil
 	}
+	l.timerGen++
 	l.mu.Unlock()
 	return l.write()
 }
@@ -390,11 +394,17 @@ func (l *Log) scheduleLocked() {
 }
 
 func (l *Log) armTimerLocked(delay time.Duration) {
+	l.timerGen++
+	gen := l.timerGen
 	l.timer = time.AfterFunc(delay, func() {
 		l.mu.Lock()
+		if l.timer == nil || l.timerGen != gen {
+			l.mu.Unlock()
+			return
+		}
 		l.timer = nil
 		l.mu.Unlock()
-		if err := l.write(); err != nil {
+		if err := l.writeWithMode(true); err != nil {
 			log.Printf("hub: write %s: %v", l.path, err)
 			l.scheduleRetry()
 		}
@@ -426,7 +436,9 @@ func (l *Log) scheduleRetry() {
 	l.armTimerLocked(l.retryDelay)
 }
 
-func (l *Log) write() error {
+func (l *Log) write() error { return l.writeWithMode(false) }
+
+func (l *Log) writeWithMode(scheduled bool) error {
 	l.saveMu.Lock()
 	defer l.saveMu.Unlock()
 
@@ -434,6 +446,15 @@ func (l *Log) write() error {
 	if !l.dirty {
 		l.mu.Unlock()
 		return nil
+	}
+	// A delayed save must not recreate a removed profile directory.
+	// Leave the snapshot dirty so an explicit Flush can still save it.
+	if scheduled && l.baseDir != "" {
+		l.mu.Unlock()
+		if _, err := os.Stat(l.baseDir); errors.Is(err, os.ErrNotExist) {
+			return nil
+		}
+		l.mu.Lock()
 	}
 	items := make([]Item, 0, len(l.watched))
 	for _, it := range l.watched {
@@ -484,6 +505,20 @@ func (l *Log) pruneLocked() {
 	for _, drop := range items[maxWatched:] {
 		delete(l.watched, drop.Key())
 	}
+}
+
+func existingAncestorDir(dir string) string {
+	for cur := filepath.Clean(dir); cur != ""; {
+		if info, err := os.Stat(cur); err == nil && info.IsDir() {
+			return cur
+		}
+		parent := filepath.Dir(cur)
+		if parent == cur {
+			break
+		}
+		cur = parent
+	}
+	return ""
 }
 
 func writeAtomic(path string, data []byte) error {

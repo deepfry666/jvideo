@@ -128,7 +128,23 @@ func openAudio(ctx context.Context, source string, opts StreamOptions, vod, loop
 // openAudioDecoder opens source's first audio stream as float32 48 kHz
 // stereo, reading its length, so that the player's first Read does not wait
 // for the network.
-func openAudioDecoder(source string) (*AudioDecoder, error) {
+func openAudioDecoder(source string) (decoder *AudioDecoder, err error) {
+	// Split audio also opens new readers on seeks. Count each reader
+	// through Close, including the interval before a player takes it.
+	finish := playback.beginJob()
+	if finish == nil {
+		return nil, context.Canceled
+	}
+	defer func() {
+		if decoder == nil {
+			finish()
+		}
+	}()
+	leave, err := enterMediaCOM()
+	if err != nil {
+		return nil, err
+	}
+	defer leave()
 	reader, err := createSourceReader(source, false)
 	if err != nil {
 		return nil, err
@@ -145,7 +161,7 @@ func openAudioDecoder(source string) (*AudioDecoder, error) {
 		mfRelease(&reader)
 		return nil, err
 	}
-	return &AudioDecoder{f: f, reader: reader}, nil
+	return &AudioDecoder{f: f, reader: reader, finish: finish}, nil
 }
 
 // levelledAudio levels the decoded PCM toward LoudnessTargetLUFS while 音量
