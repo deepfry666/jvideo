@@ -74,19 +74,6 @@ func (a *app) hubHistoryNow(ctx context.Context, providers []hub.Provider) []hub
 		local = a.hub.Recent(0)
 	}
 	server, _ := hub.RecentAll(ctx, providers)
-	// Hongguo already resolved stale uploads vs intentional rewinds. Keep
-	// the log's metadata, but don't let Merge's max position undo that choice.
-	checkpoints := make(map[string]*hub.Item)
-	for i := range local {
-		if local[i].Source == hub.Hongguo {
-			checkpoints[local[i].ID] = &local[i]
-		}
-	}
-	for _, it := range server {
-		if old := checkpoints[it.ID]; it.Source == hub.Hongguo && old != nil && it.WatchedAt.After(old.WatchedAt) {
-			old.Progress = it.Progress
-		}
-	}
 	visible := a.hub.Visible(hub.Merge(local, server))
 	out := make([]hub.Item, 0, len(visible))
 	for _, it := range visible {
@@ -189,6 +176,7 @@ func hgHubItem(e hg.WatchEntry) hub.Item {
 		Duration:  e.Duration,
 		Progress:  e.Position,
 		WatchedAt: e.UpdatedAt,
+		RewoundAt: e.RewoundAt,
 	}
 }
 
