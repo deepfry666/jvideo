@@ -137,10 +137,10 @@ func TestBoostRateDouyinHoldAndRelease(t *testing.T) {
 
 		// Updating boost rate while held syncs the player and badge immediately.
 		if normal == 2 {
-			a.setBoostRate(4)
+			a.setBoostRate(2.5) // offered on every platform (#1043)
 			tt.Frame()
-			if a.rate() != 4 || math.Float64frombits(a.speedBits.Load()) != 4 || !tt.HasText("4 倍速播放中 ▸▸") {
-				t.Fatalf("mid-hold switch to 4x: rate=%gx bits=%g texts=%q", a.rate(), math.Float64frombits(a.speedBits.Load()), tt.Texts())
+			if a.rate() != 2.5 || math.Float64frombits(a.speedBits.Load()) != 2.5 || !tt.HasText("2.5 倍速播放中 ▸▸") {
+				t.Fatalf("mid-hold switch to 2.5x: rate=%gx bits=%g texts=%q", a.rate(), math.Float64frombits(a.speedBits.Load()), tt.Texts())
 			}
 			a.setBoostRate(3)
 			tt.Frame()
@@ -279,6 +279,9 @@ func TestBoostRateEnglishBadgeAndSettings(t *testing.T) {
 		{3, "Playing at 3× ▸▸"},
 		{4, "Playing at 4× ▸▸"},
 	} {
+		if tc.rate > maxSpeed { // no 4x on Windows (#1043)
+			continue
+		}
 		a.setBoostRate(tc.rate)
 		stage.Frame()
 		if !stage.HasText(tc.want) {
