@@ -165,6 +165,7 @@ type Video struct {
 	Mentions []Mention // the @某人 in Desc that Douyin names, each with their sec_uid
 
 	CoCreators []CoCreator // the 共创 Douyin names beside the author, in its order; nil for most videos
+	AuthorRole string      // the author's own part in a 共创 (策划…), where co_creators names them too; "" otherwise
 
 	Chapters []Chapter     // the 章节 Douyin marks on the progress bar, by time; nil for most videos
 	Thumbs   *media.Frames // the frames shown over the progress bar where the pointer is, if Douyin gave them (big_thumbs)
@@ -1462,12 +1463,17 @@ type aweme struct {
 	commerceMarks // 挂车带货 and 商单 marks beyond is_ads (#909)
 }
 
-// coCreators are a's 共创 with an account to open, each once, the author
-// left out should Douyin name them too.
-func (a aweme) coCreators() []CoCreator {
-	var out []CoCreator
+// coCreators are a's 共创 with an account to open, each once, and the
+// author's own part in it. The author stays out of the list should Douyin
+// name them too, by sec_uid or by uid: they are the video's author, never a
+// 共创 beside themselves (#1055).
+func (a aweme) coCreators() (out []CoCreator, authorRole string) {
 	seen := map[string]bool{a.Author.SecUID: true}
 	for _, x := range a.Cooperation.CoCreators {
+		if x.SecUID != "" && x.SecUID == a.Author.SecUID || x.UID != "" && x.UID == a.Author.UID {
+			authorRole = cmp.Or(authorRole, strings.TrimSpace(x.Role))
+			continue
+		}
 		if x.SecUID == "" || seen[x.SecUID] {
 			continue
 		}
@@ -1477,7 +1483,7 @@ func (a aweme) coCreators() []CoCreator {
 			Role: strings.TrimSpace(x.Role),
 		})
 	}
-	return out
+	return out, authorRole
 }
 
 // chapters is a's chapter_list in order of time, the untitled left out.
@@ -1577,8 +1583,9 @@ func videos(list []aweme) []Video {
 			Cover: a.Video.Cover.first(), Poster: firstNonEmpty(a.Video.Origin.first(), a.Video.Cover.first()), WideCover: a.Video.Wide.first(),
 			Avatar: a.Author.Avatar.first(), Created: time.Unix(a.Created, 0),
 			Liked: a.Digged == 1, Saved: a.Saved == 1, Recommended: a.Recommended == 2, Pinned: a.Top == 1, CommentSearch: a.commentSearchPrompt(),
-			Mentions: a.mentions(), Chapters: a.chapters(), Thumbs: media.BigThumbFrames(a.Video.Thumbs), CoCreators: a.coCreators(),
+			Mentions: a.mentions(), Chapters: a.chapters(), Thumbs: media.BigThumbFrames(a.Video.Thumbs),
 			Commerce: a.commerce()}
+		v.CoCreators, v.AuthorRole = a.coCreators()
 		if album := a.album(); album != nil {
 			first := album.Photos[0]
 			v.Album, v.W, v.H = album, first.W, first.H
@@ -2670,6 +2677,10 @@ type Comment struct {
 	Liked                   bool         // the user logged in has liked it
 	Pics                    []CommentPic // pictures it carries, its images then its sticker; Text has its [表情] (Emojis)
 	Links                   []CommentLink
+	// Replies the list shows under a top-level comment: a reply insert_ids
+	// asks for comes under its thread's comment, the only place a liked
+	// reply's notice leads to its thread (#1160).
+	Shown []string
 }
 
 // comment is a comment as the lists give it.
@@ -2695,12 +2706,16 @@ type comment struct {
 		Origin addr `json:"origin_url"`
 	} `json:"image_list"`
 	Sticker *DMSticker
+	Shown   []struct{ CID flexID } `json:"reply_comment"`
 }
 
 func (x comment) comment() Comment {
 	cm := Comment{ID: string(x.CID), Author: x.User.Nickname, AuthorID: x.User.SecUID, Avatar: x.User.Avatar.first(), Text: x.Text, Place: x.Place,
 		ReplyTo: x.ReplyTo, ReplyToID: x.ReplyToSecUID,
 		Likes: x.Likes, Replies: x.Replies, Time: time.Unix(x.Time, 0), Liked: x.Digged != 0, Links: x.links()}
+	for _, r := range x.Shown {
+		cm.Shown = append(cm.Shown, string(r.CID))
+	}
 	for _, im := range x.Images {
 		thumb := firstNonEmpty(im.Medium.first(), im.Thumb.first(), im.Origin.first())
 		origin := firstNonEmpty(im.Origin.first(), thumb)
@@ -3039,10 +3054,36 @@ type noticeUser struct {
 type noticeComment struct {
 	CID       flexID `json:"cid"`
 	CommentID flexID `json:"comment_id"`
-	ReplyID   flexID `json:"reply_id"`
-	VideoID   flexID `json:"aweme_id"`
-	Text      string
-	User      noticeUser
+	// A reply's top-level comment, "0" for a top-level comment; a reply to
+	// a reply names the reply it answers in reply_to_reply_id, which is not
+	// its thread.
+	ReplyID  flexID `json:"reply_id"`
+	RootID   flexID `json:"root_comment_id"` // as comment lists name a reply's thread
+	ParentID flexID `json:"parent_id"`
+	VideoID  flexID `json:"aweme_id"`
+	Text     string
+	User     noticeUser
+}
+
+// noticeThread is the top-level comment whose thread holds comment id of
+// video, cm as the notice gives it; "" where it is a top-level comment.
+// Douyin's web notices name the thread in level1_comment, in the comment's
+// root_comment_id or reply_id, or only in parent_id (#867), which is the
+// video for a top-level comment; failing those, in the comment it replies
+// to. A liked reply's notice may name none of them: Douyin's own page
+// opens it by its cid alone, and so does the app (Comment.Shown, #1160).
+func noticeThread(video, id string, cm, root, reply noticeComment, parent flexID) string {
+	notVideo := func(p flexID) flexID {
+		if string(p) == video {
+			return ""
+		}
+		return p
+	}
+	thread := noticeID(root.CID, root.CommentID, cm.RootID, cm.ReplyID, notVideo(parent), notVideo(cm.ParentID), reply.ReplyID, reply.CID, reply.CommentID)
+	if thread == id {
+		return ""
+	}
+	return thread
 }
 
 func noticeID(ids ...flexID) string {
@@ -3082,7 +3123,11 @@ func (c *Client) notices(markRead bool) Pager[Notice] {
 					Type    int          `json:"digg_type"` // 1 a video, 3 a comment
 					From    []noticeUser `json:"from_user"`
 					Comment noticeComment
-					Aweme   struct {
+					// A liked reply's thread, as a comment notice names it (#1031).
+					Root     noticeComment `json:"level1_comment"`
+					Reply    noticeComment `json:"reply_comment"`
+					ParentID flexID        `json:"parent_id"`
+					Aweme    struct {
 						ID   flexID `json:"aweme_id"`
 						Desc string
 					}
@@ -3139,7 +3184,7 @@ func (c *Client) notices(markRead bool) Pager[Notice] {
 					n.Action, n.Text = "赞了你的评论", cm.Text
 					n.VideoID = noticeID(x.VideoID, cm.VideoID, x.Digg.Aweme.ID)
 					n.CommentID = noticeID(cm.CID, cm.CommentID, x.CommentID)
-					n.RootCommentID = noticeID(cm.ReplyID)
+					n.RootCommentID = noticeThread(n.VideoID, n.CommentID, cm, x.Digg.Root, x.Digg.Reply, x.Digg.ParentID)
 				}
 			case 31:
 				n.Kind = NoticeComment
@@ -3147,14 +3192,7 @@ func (c *Client) notices(markRead bool) Pager[Notice] {
 				n.User, n.Text = cm.User.user(), cm.Text
 				n.VideoID = noticeID(x.VideoID, cm.VideoID, x.Comment.Aweme.ID, root.VideoID, reply.VideoID)
 				n.CommentID = noticeID(cm.CID, cm.CommentID, x.Comment.CommentID, x.CommentID)
-				parent := x.Comment.ParentID
-				if string(parent) == n.VideoID {
-					parent = ""
-				}
-				n.RootCommentID = noticeID(root.CID, root.CommentID, cm.ReplyID, parent, reply.ReplyID, reply.CID, reply.CommentID)
-				if n.RootCommentID == n.CommentID {
-					n.RootCommentID = ""
-				}
+				n.RootCommentID = noticeThread(n.VideoID, n.CommentID, cm, root, reply, x.Comment.ParentID)
 				n.Action = "评论了你的作品"
 				if x.Comment.Type == 2 || n.RootCommentID != "" {
 					n.Action = "回复了你的评论"
