@@ -6,6 +6,7 @@ require (
 	github.com/andybalholm/brotli v1.3.0
 	github.com/beilunyang/openhongguo v0.4.1
 	github.com/coder/websocket v1.8.16
+	github.com/darui3018823/opus v1.9.1
 	github.com/ebitengine/purego v0.11.3
 	github.com/egoist/mygo v0.11.1
 	github.com/gen2brain/h265 v0.2.7
