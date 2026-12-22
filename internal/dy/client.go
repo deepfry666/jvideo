@@ -316,7 +316,9 @@ func loginFromCookies(cs []Cookie) login {
 		case "msToken":
 			l.msToken = ck.Value
 		case "s_v_web_id":
-			l.verifyFp = ck.Value
+			if ck.Value != "" {
+				l.verifyFp = ck.Value
+			}
 		}
 	}
 	l.cookie = strings.Join(parts, "; ")
@@ -2097,7 +2099,7 @@ func (c *Client) SearchLive(keyword string) Pager[Video] {
 			Raw string `json:"rawdata"`
 		}
 	}
-	return searchPager(c, liveSearchPath, func(offset int) string { return liveSearchQuery(keyword, offset) }, func(es []entry) []Video {
+	next := searchPager(c, liveSearchPath, func(offset int) string { return liveSearchQuery(keyword, offset) }, func(es []entry) []Video {
 		var out []Video
 		for _, e := range es {
 			if e.Type != 1 {
@@ -2109,6 +2111,55 @@ func (c *Client) SearchLive(keyword string) Pager[Video] {
 		}
 		return out
 	})
+	checked := false
+	return func() ([]Video, error) {
+		if !checked {
+			checked = true
+			if cur := c.cookies(); cur.verifyFp == "" {
+				c.refreshLiveSearchLogin(cur)
+			}
+		}
+		before := c.cookies()
+		vs, err := next()
+		if errors.Is(err, ErrVerify) && c.refreshLiveSearchLogin(before) {
+			return next()
+		}
+		return vs, err
+	}
+}
+
+// refreshLiveSearchLogin refreshes the client's active session from the live
+// web page or cookies.json when SearchLive lacks verifyFp or hits verify_check.
+// Keeping Cookie and verifyFp as one atomic snapshot avoids mixing tokens
+// across accounts or leaking disk cookies into explicit-login calls.
+func (c *Client) refreshLiveSearchLogin(prev login) bool {
+	if after := c.cookies(); after.cookie != "" && (after.verifyFp != prev.verifyFp || (after.signedIn && after.cookie != prev.cookie)) {
+		return true
+	}
+	if c.web != nil {
+		c.SyncCookies()
+		if after := c.cookies(); after.cookie != "" && (after.verifyFp != prev.verifyFp || after.cookie != prev.cookie) {
+			return true
+		}
+	}
+	if c.configDir == "" {
+		return false
+	}
+	cur := c.login.Load()
+	cookies, err := c.SavedCookies()
+	if err != nil || len(cookies) == 0 {
+		return false
+	}
+	l := loginFromCookies(cookies)
+	if l.verifyFp == prev.verifyFp && l.cookie == prev.cookie {
+		return false
+	}
+	if !c.login.CompareAndSwap(cur, &l) {
+		after := c.cookies()
+		return after.cookie != "" && (after.verifyFp != prev.verifyFp || after.cookie != prev.cookie)
+	}
+	c.needAnon.Store(false)
+	return true
 }
 
 const maxEmptySearchPages = 2
