@@ -37,6 +37,7 @@ func TestAuthorWorksOpenedBrowsesTheAuthor(t *testing.T) {
 						fn()
 					default:
 						tt.Advance(16 * time.Millisecond)
+						time.Sleep(time.Millisecond) // lets the fetch answer on a single core
 					}
 				}
 			}

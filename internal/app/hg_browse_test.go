@@ -396,7 +396,11 @@ func TestHGDiscoverChannelCacheAndDeduplication(t *testing.T) {
 	tt.Frame()
 	waitUntil(t, a, tt, "推荐 paginated and deduplicated", func() bool {
 		l := a.hg.discoverList("推荐")
-		return l.loaded && !l.loading && !l.hasMore
+		svc.mu.Lock()
+		defer svc.mu.Unlock()
+		// Entering the mode and selecting 发现 each ask for the first page;
+		// the one replaced may ask late, and must not count further down.
+		return l.loaded && !l.loading && !l.hasMore && len(svc.discoverCalls) == 3
 	})
 
 	recList := a.hg.discoverList("推荐")

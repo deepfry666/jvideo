@@ -3,6 +3,7 @@ package app
 import (
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"strings"
 	"sync"
 	"testing"
@@ -12,6 +13,26 @@ import (
 
 	"douyin/internal/bili"
 )
+
+// lateTempDir is t.TempDir for what the app may still save in the background
+// as the test ends: TempDir fails the test over a file that comes late.
+func lateTempDir(t *testing.T) string {
+	t.Helper()
+	dir, err := os.MkdirTemp("", "jvideo-test-")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		for gone := 0; gone < 5; gone++ { // till nothing brings it back
+			if _, err := os.Stat(dir); err == nil {
+				gone = 0
+				os.RemoveAll(dir)
+			}
+			time.Sleep(10 * time.Millisecond)
+		}
+	})
+	return dir
+}
 
 func newTestBiliMultiAccountServer(t *testing.T) (*httptest.Server, *bili.Client) {
 	t.Helper()
@@ -87,7 +108,7 @@ func newTestBiliMultiAccountServer(t *testing.T) (*httptest.Server, *bili.Client
 	t.Cleanup(srv.Close)
 
 	c := bili.New(bili.Config{
-		ProfileDir:  t.TempDir(),
+		ProfileDir:  lateTempDir(t), // an account may still be refreshing as the test ends
 		HTTPClient:  srv.Client(),
 		BaseURL:     srv.URL,
 		PassportURL: srv.URL,

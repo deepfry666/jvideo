@@ -77,13 +77,21 @@ func TestBiliAppRecommendDefaultTogglePersistenceAndWebFallback(t *testing.T) {
 	}
 
 	// Fresh app instance sharing settingsFile / profileDir restores 网页推荐.
-	prevApp := appCalls.Load()
+	// It counts its own calls: the first may still have a page on its way.
+	var app2Calls atomic.Int32
+	svc2 := &stubBiliService{
+		appRecommendFn: func(ctx context.Context, idx int, pull bool) ([]bili.Video, error) {
+			app2Calls.Add(1)
+			return svc.appRecommendFn(ctx, idx, pull)
+		},
+		recommendFn: svc.recommendFn,
+	}
 	a2 := withRoots(&app{
 		pages:          []*page{stub("推荐", 1)},
 		posted:         make(chan func(), 64),
 		settingsFile:   a.settingsFile,
 		volume:         1,
-		newBiliService: func(bili.Config) bili.Service { return svc },
+		newBiliService: func(bili.Config) bili.Service { return svc2 },
 	})
 	tt2 := newTester(a2)
 	t.Cleanup(a2.biliClose)
@@ -92,7 +100,7 @@ func TestBiliAppRecommendDefaultTogglePersistenceAndWebFallback(t *testing.T) {
 	waitUntil(t, a2, tt2, "restored web recommend on restart", func() bool {
 		return tt2.HasText("网页端回退推荐视频")
 	})
-	if appCalls.Load() != prevApp {
+	if app2Calls.Load() != 0 {
 		t.Fatalf("expected persisted web mode not to call AppRecommend on restart")
 	}
 
@@ -102,7 +110,7 @@ func TestBiliAppRecommendDefaultTogglePersistenceAndWebFallback(t *testing.T) {
 		t.Fatalf("click App 推荐: %v", err)
 	}
 	waitUntil(t, a2, tt2, "AppRecommend failure falls back to Web Recommend", func() bool {
-		return appCalls.Load() > prevApp && tt2.HasText("网页端回退推荐视频")
+		return app2Calls.Load() > 0 && tt2.HasText("网页端回退推荐视频")
 	})
 }
 
