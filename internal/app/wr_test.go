@@ -132,17 +132,18 @@ func newWRTestApp(t *testing.T) (*app, *ui.Tester, *wrSite) {
 	authed("POST /web/book/chapter/{part}", func(w http.ResponseWriter, r *http.Request) {
 		var p map[string]string
 		_ = json.NewDecoder(r.Body).Decode(&p)
-		if r.PathValue("part") != "e_0" {
-			fmt.Fprint(w, "{}")
-			return
-		}
 		// c is e(chapterUid): for one digit, its MD5's head, "32", tail, "01" and the digit.
 		n, _ := strconv.Atoi(p["c"][9:10])
 		text := wrChapterText(n)
 		if n == 3 {
 			text = "只能试读这几行文字，后面的内容需要购买之后才能接着往下看……"
 		}
-		fmt.Fprint(w, wrScramble(text))
+		// Each part leads with the MD5 of what follows.
+		body := wrScramble(text)[32:]
+		k := len(body) / 3
+		part := map[string]string{"e_0": body[:k], "e_1": body[k : 2*k], "e_3": body[2*k:]}[r.PathValue("part")]
+		sum := md5.Sum([]byte(part))
+		fmt.Fprint(w, strings.ToUpper(hex.EncodeToString(sum[:]))+part)
 	})
 	authed("GET /web/getConfig", func(w http.ResponseWriter, r *http.Request) { answer(w, map[string]any{"token": "tok"}) })
 	authed("POST /web/book/read", func(w http.ResponseWriter, r *http.Request) {

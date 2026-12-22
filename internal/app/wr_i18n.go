@@ -20,6 +20,7 @@ func init() {
 		"登录微信读书后就能看这本书":          "Sign in to WeRead to read this book",
 		"请先登录微信读书":               "Sign in to WeRead first",
 		"这一章需要在微信读书里购买或开通会员后才能读": "Buy this chapter or a membership in WeRead to read it",
+		"这本书已在微信读书下架，没买过的章节开通会员也不能读，只能看试读": "WeRead has taken this book off sale: chapters you have not bought show only a preview, members included",
 		"读到 %s":        "At %s",
 		"赞 %s":         "%s likes",
 		"推荐":           "Recommended",
