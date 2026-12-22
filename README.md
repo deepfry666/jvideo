@@ -172,4 +172,4 @@ go test ./internal/...
 
 特别感谢 [MyDouyin](https://github.com/margbug01/MyDouyin) 项目及原作者 [@margbug01](https://github.com/margbug01)。Jvideo 基于 MyDouyin 演进而来，其原生客户端架构、播放引擎与多平台适配工作为本项目奠定了重要基础，衷心感谢原作者的开源贡献与持续维护。
 
-Windows 上的 Opus 音频由 [darui3018823/opus](https://github.com/darui3018823/opus)（BSD-2-Clause，Copyright (c) 2026, darui3018823）解码。
+Windows 上番茄听书的 Opus 音频格式，由开源库 [darui3018823/opus](https://github.com/darui3018823/opus)（BSD-2-Clause，Copyright (c) 2026, darui3018823）解码。
