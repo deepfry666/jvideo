@@ -47,6 +47,7 @@ type Chapter struct {
 type Position struct {
 	ChapterUID int
 	Offset     int // into the chapter, in WeRead's units
+	Progress   int // percent of the book, 0 for a txt book
 	At         time.Time
 }
 
@@ -331,9 +332,10 @@ func fragment(raw string) (body string, code int, err error) {
 func (c *Client) LastPosition(ctx context.Context, bookID string) (*Position, error) {
 	var out struct {
 		Book *struct {
-			UID    int   `json:"chapterUid"`
-			Offset int   `json:"chapterOffset"`
-			At     int64 `json:"updateTime"`
+			UID      int     `json:"chapterUid"`
+			Offset   int     `json:"chapterOffset"`
+			Progress float64 `json:"progress"`
+			At       int64   `json:"updateTime"`
 		} `json:"book"`
 	}
 	if err := c.get(ctx, "/web/book/getProgress", url.Values{"bookId": {bookID}}, &out); err != nil {
@@ -342,7 +344,7 @@ func (c *Client) LastPosition(ctx context.Context, bookID string) (*Position, er
 	if out.Book == nil || out.Book.UID == 0 {
 		return nil, nil
 	}
-	p := &Position{ChapterUID: out.Book.UID, Offset: out.Book.Offset}
+	p := &Position{ChapterUID: out.Book.UID, Offset: out.Book.Offset, Progress: int(out.Book.Progress)}
 	if out.Book.At > 0 {
 		p.At = time.Unix(out.Book.At, 0)
 	}

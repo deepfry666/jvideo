@@ -7,6 +7,7 @@ import (
 	"math/rand/v2"
 	"net/url"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -292,6 +293,60 @@ func (c *Client) Shelf(ctx context.Context) ([]Book, error) {
 		rest = append(rest, b)
 	}
 	return append(reading, rest...), nil
+}
+
+// recentChecks is how many books at most Recent asks the progress of.
+const recentChecks = 10
+
+// Recent is the reading done off the shelf, on any device: the books the
+// site's own 继续阅读 says were read lately, and those in read, each with its
+// latest progress. A book without a title is one of read's.
+func (c *Client) Recent(ctx context.Context, shelf []Book, read []string) ([]Book, error) {
+	var out struct {
+		Items []struct {
+			Reason string   `json:"reason"`
+			Book   bookJSON `json:"book"`
+		} `json:"items"`
+	}
+	err := c.get(ctx, "/api/storyfeed/getRecentBooks", url.Values{"count": {"50"}}, &out)
+	if errors.Is(err, ErrSignedOut) {
+		return nil, err
+	}
+	seen := map[string]bool{"": true}
+	for _, b := range shelf {
+		seen[b.ID] = true
+	}
+	var books []Book
+	add := func(b Book) {
+		if !seen[b.ID] && len(books) < recentChecks {
+			seen[b.ID] = true
+			books = append(books, b)
+		}
+	}
+	for _, it := range out.Items {
+		if it.Reason == "最近阅读" { // the others are on the shelf or fill the row
+			add(it.Book.book())
+		}
+	}
+	for _, id := range read {
+		add(Book{ID: id})
+	}
+	var wg sync.WaitGroup
+	for i := range books {
+		wg.Go(func() {
+			b := &books[i]
+			pos, err := c.LastPosition(ctx, b.ID)
+			if err != nil || pos == nil {
+				return
+			}
+			b.Progress, b.ReadAt = pos.Progress, pos.At
+			if b.Progress > 0 {
+				b.Note = fmt.Sprintf("已读 %d%%", b.Progress)
+			}
+		})
+	}
+	wg.Wait()
+	return slices.DeleteFunc(books, func(b Book) bool { return b.ReadAt.IsZero() }), err
 }
 
 const searchPage = 20

@@ -7,6 +7,8 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log"
+	"maps"
 	"net/http"
 	"net/url"
 	"os"
@@ -173,6 +175,15 @@ type wrApp struct {
 	searchFieldEl ui.Element
 
 	source *wrBookSource
+	sync   wrReadSync
+}
+
+// wrReadSync is what the account last said of the reading done on any device,
+// for 继续阅读 and the open book.
+type wrReadSync struct {
+	books          []weread.Book // off the shelf, which home holds
+	at, bookAt     time.Time     // when they and the open book were last asked for
+	busy, bookBusy bool
 }
 
 func (x *wrApp) top() *wrPage {
@@ -294,7 +305,67 @@ func (a *app) wrLoadHome(x *wrApp) {
 			return
 		}
 		x.home = h
+		a.wrSyncReading(x, h.Shelf)
 	})
+}
+
+// wrSyncEvery is how often at most the account is asked again unasked.
+const wrSyncEvery = 30 * time.Second
+
+// wrSyncReading asks what was read on other devices. shelf is one just
+// loaded, or nil to load it again too.
+func (a *app) wrSyncReading(x *wrApp, shelf []weread.Book) {
+	if !x.authInfo.SignedIn || x.sync.busy {
+		return
+	}
+	x.sync.busy, x.sync.at = true, a.clockNow()
+	gen, fresh := x.homeGen, shelf == nil
+	read := slices.SortedFunc(maps.Keys(x.hist.books), func(a, b string) int { return x.hist.books[b].At.Compare(x.hist.books[a].At) })
+	var books []weread.Book
+	wrRun(a, x, func(ctx context.Context) (_ []weread.Book, err error) {
+		if fresh {
+			if shelf, err = x.client.Shelf(ctx); err != nil {
+				return nil, err
+			}
+		}
+		books, err = x.client.Recent(ctx, shelf, read)
+		return shelf, err
+	}, func(shelf []weread.Book, err error) {
+		x.sync.busy = false
+		if err != nil {
+			log.Printf("weread: reading on other devices: %v", err)
+		}
+		if gen != x.homeGen || !x.authInfo.SignedIn {
+			return
+		}
+		if len(books) > 0 || err == nil {
+			x.sync.books = books
+		}
+		if fresh && shelf != nil && x.home != nil {
+			x.home.Shelf = shelf
+		}
+	})
+}
+
+// wrCameBack catches up with the reading done elsewhere as 微信读书 shows
+// again: the open book moves on, or 继续阅读 does.
+func (a *app) wrCameBack() {
+	x := a.wr
+	if a.mode != modeWeread || x == nil || x.home == nil {
+		return
+	}
+	if a.fqHosted() {
+		a.wrSyncOpenBook(x)
+	} else if a.clockNow().Sub(x.sync.at) >= wrSyncEvery {
+		a.wrSyncReading(x, nil)
+	}
+}
+
+// wrRefresh is F5: the home and what was read elsewhere, anew.
+func (a *app) wrRefresh() {
+	if x := a.ensureWR(); x.top() == nil && !x.homeLoading {
+		a.wrLoadHome(x)
+	}
 }
 
 // wrCheckUser asks whose sign-in is kept, and drops one the site refuses.
@@ -320,6 +391,7 @@ func (a *app) wrForgetUser(x *wrApp) {
 	if x.home != nil {
 		x.home.Shelf = nil
 	}
+	x.sync.books = nil
 }
 
 func (a *app) wrLogout() {
@@ -496,6 +568,7 @@ func (a *app) wrPop() {
 	x.stack = x.stack[:len(x.stack)-1]
 	if p.reader() {
 		a.wrReleaseReader()
+		a.wrCameBack()
 	}
 }
 
@@ -557,7 +630,7 @@ func (a *app) wrLoadList(x *wrApp, l *wrList) {
 }
 
 // reading is 继续阅读, the latest first: the books read here, and those the
-// shelf says were read on any device. Of a book in both, the later counts.
+// account says were read on any device. Of a book in both, the later counts.
 func (x *wrApp) reading() []weread.Book {
 	byID := map[string]weread.Book{}
 	for id, r := range x.hist.books {
@@ -567,12 +640,26 @@ func (x *wrApp) reading() []weread.Book {
 		}
 		byID[id] = b
 	}
+	// This app's own report comes back a little later than the reading here.
+	elsewhere := func(b weread.Book) {
+		here, ok := byID[b.ID]
+		if ok && !b.ReadAt.After(here.ReadAt.Add(wrProgressSlack)) {
+			return
+		}
+		b.Title, b.Author, b.Cover = cmp.Or(b.Title, here.Title), cmp.Or(b.Author, here.Author), cmp.Or(b.Cover, here.Cover)
+		if b.Title != "" {
+			byID[b.ID] = b
+		}
+	}
 	if x.home != nil {
 		for _, b := range x.home.Shelf {
-			if b.Reading() && b.ReadAt.After(byID[b.ID].ReadAt) {
-				byID[b.ID] = b
+			if b.Reading() {
+				elsewhere(b)
 			}
 		}
+	}
+	for _, b := range x.sync.books {
+		elsewhere(b)
 	}
 	out := make([]weread.Book, 0, len(byID))
 	for _, b := range byID {
