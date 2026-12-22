@@ -188,6 +188,8 @@ type DMNotifications struct {
 	Quiet   bool   `json:"quiet"`
 	Start   string `json:"start"`
 	End     string `json:"end"`
+	// MarkRead tells Douyin of the chats read here, which their senders may see.
+	MarkRead bool `json:"markRead,omitempty"`
 }
 
 type DouyinFilter struct {

@@ -248,7 +248,8 @@ type page struct {
 	verifying  bool
 	verifyHold bool
 
-	query string // a Douyin search's keyword, which its 综合/视频 select searches anew (#358)
+	query        string          // a Douyin search's keyword, which its 综合/视频 select searches anew (#358)
+	savesFolders *dySavesFolders // 收藏's custom folders filter bar (#1097)
 }
 
 // stageHUD tracks auto-hide state for the video stage overlays (controls,
@@ -458,7 +459,11 @@ type app struct {
 	dms             *dms   // the direct messages open beside the page, or nil
 	hiddenDMs       hiddenDMs
 	fetchDMs        func() ([]dy.Chat, error)
+	markDMRead      func(dy.Chat) error
 	dmFetching      bool
+	dmReadBusy      int
+	dmReadGen       int
+	dmReadSent      map[string]dmReadTrack
 	dmPrefs         dmNotificationSettings
 	dmWatch         *dmWatch
 	dmHistory       map[string]dmSnapshot // by Douyin sec_uid
@@ -991,6 +996,7 @@ func (a *app) closeChat(d *dms) {
 func (a *app) openChat(d *dms, i int) {
 	d.jump = ""
 	a.readDMs(d.chats[i].ID)
+	a.syncChatRead(d.chats[i], true)
 	a.saveDMDraft(d)
 	d.emojiOpen, d.caret, d.tab = false, 0, 0
 	d.open = i
@@ -1208,7 +1214,7 @@ func (a *app) playShare(d *dms, s dy.Share) {
 }
 
 // openDMs shows the direct messages, in the place of the comments and the
-// notifications. Reading clears local badges only, never server read receipts.
+// notifications. Douyin is told of what is read here only with 同步私信已读.
 func (a *app) openDMs() {
 	a.openDMTarget("")
 }
@@ -4259,7 +4265,7 @@ func (a *app) searchPage(q string) *page {
 	p.restart = func() dy.Pager[dy.Video] {
 		if p.searchTab == "live" || p.liveOnly {
 			p.verifyPath = dy.SearchLiveVerifyPath(q)
-			return a.c.SearchLive(q)
+			return a.searchLivePager(q)
 		}
 		if a.searchVideos {
 			p.verifyPath = dy.SearchVerifyPath(q, p.searchFilter)
@@ -4361,6 +4367,12 @@ func (a *app) root(r *page) {
 // 精选 and 关注 shared nothing with the page before).
 func (a *app) refresh(p *page) {
 	a.empty(p)
+	if p.savesFolders != nil {
+		a.loadSavesFolders(p, true)
+	}
+	if p.query != "" && !p.isLiveOnly() {
+		a.loadSearchUsers(p)
+	}
 	a.sheet, a.paused = nil, false
 	if p.plays() && a.mode == modeDouyin {
 		a.resetModeSpeedToDefault(modeDouyin)
@@ -5757,16 +5769,12 @@ func (a *app) search(q string) {
 			a.hub.RecordSearch(q, a.shortVideoSource())
 		}
 		if len(a.pages) > 0 && a.cur().isLiveOnly() {
-			a.open(&page{title: "直播搜索：" + q, next: a.c.SearchLive(q), grid: true, liveOnly: true, covers: liveCovers, verifyPath: dy.SearchLiveVerifyPath(q)})
+			a.open(&page{title: "直播搜索：" + q, next: a.searchLivePager(q), grid: true, liveOnly: true, covers: liveCovers, verifyPath: dy.SearchLiveVerifyPath(q)})
 			return
 		}
 		p := a.searchPage(q)
 		a.open(p)
-		go func() {
-			if us, err := a.c.SearchUsers(q); err == nil {
-				a.post(func() { p.users = us })
-			}
-		}()
+		a.loadSearchUsers(p)
 	}
 }
 
