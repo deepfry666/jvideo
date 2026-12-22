@@ -1251,11 +1251,11 @@ func (l *Live) Close() error {
 	// teardown finishes so ShutdownPlayback drains every detached engine.
 	l.afterPins = append(l.afterPins, func() {
 		var releaseVP, releaseRestored func()
-		if d, ok := vp.(detachablePlayer); ok {
+		if d, ok := engineOf(vp); ok {
 			releaseVP = d.Detach()
 			vp = nil
 		}
-		if d, ok := restoreVP.(detachablePlayer); ok {
+		if d, ok := engineOf(restoreVP); ok {
 			releaseRestored = d.Detach()
 			restoreVP = nil
 		}
@@ -1449,6 +1449,17 @@ type detachablePlayer interface {
 	Detach() func()
 }
 
+// engineOf is vp as a player whose shutdown can leave the UI thread. A
+// SourcePlayer only embeds one to draw with: its reader closes by itself and
+// removes its files as it does.
+func engineOf(vp windowsPlayer) (detachablePlayer, bool) {
+	if _, ok := vp.(*SourcePlayer); ok {
+		return nil, false
+	}
+	d, ok := vp.(detachablePlayer)
+	return d, ok
+}
+
 // A canceled open or shutdown can release an engine on a Go worker
 // that never entered COM. Keep the UI thread's existing STA intact.
 func closeWindowsPlayer(vp windowsPlayer) {
@@ -1479,7 +1490,7 @@ func closeWindowsPlayerAsync(vp windowsPlayer) {
 	if vp == nil {
 		return
 	}
-	d, ok := vp.(detachablePlayer)
+	d, ok := engineOf(vp)
 	if !ok {
 		closeWindowsPlayer(vp)
 		return
