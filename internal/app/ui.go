@@ -1602,7 +1602,7 @@ func (a *app) card(c *ui.Context, p *page, i int, s *slot, viewport ui.Element) 
 		}
 		cover.Children(func() {
 			if bmp := a.img.getSized(a.cardCover(p, v), coverEdge); bmp != nil && !pictureReady {
-				ui.Image(c, bmp).Absolute().Top(0).Left(0).Right(0).Bottom(0).Fit(ui.Cover).Transition(coverFade)
+				ui.Image(c, bmp).Absolute().Top(0).Left(0).Right(0).Bottom(0).Fit(ui.Cover).Transition(coverFadeFor(bmp))
 			}
 			if previewing {
 				a.mainVideo.video(c, s.vp, true, viewport, 10).Absolute().Top(0).Left(0).Right(0).Bottom(0).Fit(ui.Cover)
@@ -6442,7 +6442,7 @@ func (a *app) chatMessage(c *ui.Context, d *dms, m dy.Message, bg, ink, when ui.
 func (a *app) shareCover(c *ui.Context, b ui.Element, url string, w, h, mark float32) {
 	ui.Box(c).Size(w, h).Radius(8).Clip().Background(ui.RGBA(0, 0, 0, 0.35)).Children(func() {
 		if bmp := a.img.getSized(url, coverEdge); bmp != nil {
-			ui.Image(c, bmp).Absolute().Top(0).Left(0).Right(0).Bottom(0).Fit(ui.Cover).Transition(coverFade)
+			ui.Image(c, bmp).Absolute().Top(0).Left(0).Right(0).Bottom(0).Fit(ui.Cover).Transition(coverFadeFor(bmp))
 		}
 		pose := ui.Pose{}
 		if b.Hovered() {

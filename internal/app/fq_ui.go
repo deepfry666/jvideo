@@ -623,7 +623,7 @@ func (a *app) fqVideoCoverImage(c *ui.Context, f *fqApp, h *hgApp, coverURL, tit
 		}
 		if h != nil && h.img != nil {
 			if bmp := h.img.getSized(coverURL, maxEdge); bmp != nil {
-				ui.Image(c, bmp).Absolute().Top(0).Left(0).Right(0).Bottom(0).Fit(ui.Cover).Transition(coverFade)
+				ui.Image(c, bmp).Absolute().Top(0).Left(0).Right(0).Bottom(0).Fit(ui.Cover).Transition(coverFadeFor(bmp))
 				return
 			}
 			fqCoverPlaceholder(c, title)
@@ -1551,7 +1551,7 @@ func (a *app) fqWideBookCard(c *ui.Context, f *fqApp, b fq.BookSummary, rankNum 
 func (a *app) fqCoverImage(c *ui.Context, f *fqApp, coverURL, title string, maxEdge int) {
 	if f != nil && f.img != nil && coverURL != "" {
 		if bmp := f.img.getSized(coverURL, maxEdge); bmp != nil {
-			ui.Image(c, bmp).Absolute().Top(0).Left(0).Right(0).Bottom(0).Fit(ui.Cover).Transition(coverFade)
+			ui.Image(c, bmp).Absolute().Top(0).Left(0).Right(0).Bottom(0).Fit(ui.Cover).Transition(coverFadeFor(bmp))
 			return
 		}
 	}
