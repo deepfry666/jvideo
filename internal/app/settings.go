@@ -3137,6 +3137,9 @@ func (a *app) dmNotificationRows(c *ui.Context, row func(title, note string, con
 			a.syncTray()
 		}
 	})
+	row("同步私信已读", "在这里看过的私信，手机上也标为已读，对方可能看到。关闭时，手机上看过的仍会在这里清除红点", func() {
+		ui.Switch(c.Key("dmMarkRead"), &p.MarkRead).Label(tl("同步私信已读开关"))
+	})
 	if !p.Enabled {
 		return
 	}

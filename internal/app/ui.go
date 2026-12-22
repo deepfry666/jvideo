@@ -831,7 +831,7 @@ func (a *app) pageBody(c *ui.Context, p *page, beside bool) {
 				a.creatorTabs(c, p)
 			}
 		case len(p.users) > 0:
-			a.usersRow(c.Key("users"), p.users, nil)
+			a.usersRow(c.Key("users"), p.users, liveUsers(p.users))
 		}
 	}
 	ui.Row(c).Grow(1).Padding(0, 16, 16, 0).Gap(16).AlignItems(ui.Stretch).Children(func() {
@@ -1058,15 +1058,21 @@ func (a *app) usersRow(c *ui.Context, us []dy.User, rooms []dy.Video) {
 	}
 	ui.ScrollHorizontal(c).Height(84+barGutter).Padding(0, 18, barGutter, 18).Gap(4).AlignItems(ui.Center).Children(func() {
 		live := make(map[string]bool, len(rooms))
+		liveUID := make(map[string]bool, len(rooms))
 		for _, v := range rooms {
-			live[v.AuthorID] = true
-			a.followLiveAvatar(c.Key(v.Live.WebRID), v)
+			if v.AuthorID != "" {
+				live[v.AuthorID] = true
+			}
+			if v.AuthorUID != "" {
+				liveUID[v.AuthorUID] = true
+			}
+			a.followLiveAvatar(c.Key(dyLiveKey(v)), v)
 		}
 		seen := make(map[string]bool, len(us))
 		for _, u := range us {
 			// An account Douyin lists twice (its follows paged as they
 			// changed) shows once: two would share the key "u:"+ID.
-			if u.ID != "" && (live[u.ID] || seen[u.ID]) {
+			if (u.ID != "" && (live[u.ID] || seen[u.ID])) || (u.UID != "" && liveUID[u.UID]) {
 				continue
 			}
 			seen[u.ID] = true
@@ -1156,6 +1162,11 @@ func (a *app) mineHeader(c *ui.Context) {
 			}
 		}
 	})
+	if a.mineTab == "收藏" {
+		if p := a.mine["收藏"]; p != nil {
+			a.savesFoldersBar(c, p)
+		}
+	}
 }
 
 // historyFindField finds in 观看历史 what is typed, on Enter (#61).
@@ -5283,6 +5294,7 @@ func (a *app) commentBody(c *ui.Context, sh *sheet, cm dy.Comment, size float32)
 			w, h = float32(bw)*s, float32(bh)*s
 		}
 		b := ui.ButtonBase(c.Key(fmt.Sprint("pic", i))).Size(w, h).Radius(8).Clip().Background(pal.hover).Margin(2, 0, 0, 0).FocusRing(false).Label(tl("查看评论图片"))
+		a.commentPicThumbMenu(b, cm, i)
 		b.Children(func() {
 			switch {
 			case player != nil:
@@ -5292,7 +5304,7 @@ func (a *app) commentBody(c *ui.Context, sh *sheet, cm dy.Comment, size float32)
 			}
 		})
 		if b.Clicked() {
-			a.openPicViewer(a.img, cm.Pics, i)
+			a.openCommentPicViewer(a.img, cm.Pics, i, commentPicSaveBase(cm.ID, i))
 		}
 	}
 }
@@ -6104,7 +6116,7 @@ func (a *app) notePanel(c *ui.Context, n *notes) {
 
 // dmPanel is the inbox beside the page: the chats, each its peer and last
 // message, and a chat's messages once one is clicked, the user's on the
-// right. Opening a conversation sends no read receipt.
+// right. Opening a conversation tells Douyin it is read only with 同步私信已读.
 func (a *app) dmPanel(c *ui.Context, d *dms) {
 	if d.account == "" && a.me.ID != "" {
 		d.account = a.me.ID // the profile arrived after the inbox opened
@@ -6114,9 +6126,10 @@ func (a *app) dmPanel(c *ui.Context, d *dms) {
 		a.dms = nil
 		return
 	}
-	if a.dmWatch != nil && a.dmWatch.total > 0 {
-		if id := a.readingDM(); id != "" {
-			a.readDMs(id)
+	if id := a.readingDM(); id != "" {
+		a.readDMs(id)
+		if d.open >= 0 && d.open < len(d.chats) && d.chats[d.open].ID == id {
+			a.syncChatRead(d.chats[d.open], false)
 		}
 	}
 	hidden := a.hiddenDMs[d.account]
@@ -6236,7 +6249,9 @@ func (a *app) dmPanel(c *ui.Context, d *dms) {
 					a.restoreDMs(d.account)
 				}
 			}
-			ui.Text(c, tl("查看私信不会标为已读")).FontSize(11).TextColor(pal.faint).Margin(6, 16, 12, 16)
+			if !a.dmPrefs.MarkRead {
+				ui.Text(c, tl("查看私信不会标为已读")).FontSize(11).TextColor(pal.faint).Margin(6, 16, 12, 16)
+			}
 		} else {
 			a.dmReplyInput(c, d, open)
 		}
