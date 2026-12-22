@@ -367,7 +367,7 @@ jobs:
     needs: [prepare, release]
     if: ${{ !cancelled() && needs.release.result == 'success' && needs.release.outputs.is_latest == 'true' }}
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 50
     permissions:
       contents: read
     steps:
@@ -480,7 +480,7 @@ jobs:
 
           for attempt in 1 2 3; do
             echo "同步国内镜像（第 ${attempt}/3 次尝试）..."
-            if timeout 300 ssh -i "$workdir/id_ed25519" \
+            if timeout 900 ssh -i "$workdir/id_ed25519" \
               -o BatchMode=yes \
               -o IdentitiesOnly=yes \
               -o StrictHostKeyChecking=yes \
