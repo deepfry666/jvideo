@@ -353,10 +353,14 @@ func preflightReach(ctx context.Context, at int64, read int, took time.Duration)
 // (#522), and reads the rest as the video opens.
 const preloadMoovTime = 2 * time.Second
 
-// rateReach is how many bytes come in within d at read bytes in took.
+// rateReach is how many bytes come in within d at read bytes in took. A took
+// of 0 is one too short for the clock, which ticks coarsely on Windows.
 func rateReach(read int, took, d time.Duration) uint64 {
-	if d <= 0 || took <= 0 {
+	if d <= 0 {
 		return 0
+	}
+	if took <= 0 {
+		return 1 << 40
 	}
 	return uint64(min(float64(read)*d.Seconds()/took.Seconds(), 1<<40))
 }
