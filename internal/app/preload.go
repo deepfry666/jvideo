@@ -204,8 +204,17 @@ func (a *app) preloadNextVideo(p *page) {
 
 // vodOptions is videoOptions with the loudness v was measured at and 音量均衡.
 func (a *app) vodOptions(v dy.Video) media.StreamOptions {
-	opts := a.videoOptions(v)
-	opts.SplitMP4Audio = a.mode == modeDouyin && v.Live == nil && !v.IsAlbum()
-	opts.Loudness, opts.LoudnessNorm = v.Loudness, loudnessNormNow.Load()
-	return opts
+	return a.vodOptionsFunc()(v)
+}
+
+// vodOptionsFunc is vodOptions for the mode playing now, to call later off
+// the UI thread, where a mode switch writes a.mode.
+func (a *app) vodOptionsFunc() func(dy.Video) media.StreamOptions {
+	split := a.mode == modeDouyin
+	return func(v dy.Video) media.StreamOptions {
+		opts := a.videoOptions(v)
+		opts.SplitMP4Audio = split && v.Live == nil && !v.IsAlbum()
+		opts.Loudness, opts.LoudnessNorm = v.Loudness, loudnessNormNow.Load()
+		return opts
+	}
 }
