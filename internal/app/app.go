@@ -624,6 +624,9 @@ type app struct {
 	uiFontBox                        ui.Handle       // focus handle for 自定义字体 input
 	uiFontListFn                     func() []string // optional installed-font provider for tests; nil uses cached ui.FontFamilies()
 	tray                             trayHandle
+	trayVisTimer                     *time.Timer
+	trayCheckWait                    time.Duration              // 0 for the usual wait to look at a new tray icon again
+	setDockVisFn                     func(visible bool)         // nil uses mygo.App.Dock when a.win != nil
 	newTray                          func() (trayHandle, error) // nil uses mygo.NewTray when a.win != nil (#503)
 	alwaysShowTray                   bool                       // 托盘图标常驻: the tray icon from launch (#503)
 	trayDropOnShow                   bool                       // turned off while in the tray: drop the icon as the window comes back

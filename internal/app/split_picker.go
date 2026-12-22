@@ -486,7 +486,7 @@ func (a *app) sidePickerTile(c *ui.Context, section string, it hub.Item, w float
 	b.Children(func() {
 		ui.Box(c.Key("thumb")).Width(w).Height(h).Radius(8).Clip().Background(pal.well).Children(func() {
 			if bmp := a.hubCover(it.Source, it.Cover, coverEdge); bmp != nil {
-				ui.Image(c, bmp).Absolute().Top(0).Left(0).Right(0).Bottom(0).Fit(ui.Cover).Transition(coverFade)
+				ui.Image(c, bmp).Absolute().Top(0).Left(0).Right(0).Bottom(0).Fit(ui.Cover).Transition(coverFadeFor(bmp))
 			}
 			if hot {
 				ui.Box(c).Absolute().Top(0).Left(0).Right(0).Bottom(0).Background(ui.RGBA(255, 255, 255, 0.1))
@@ -546,7 +546,7 @@ func (a *app) sidePickerCard(c *ui.Context, section string, it hub.Item) {
 	b.Children(func() {
 		ui.Box(c.Key("thumb")).Width(thumbW).Height(thumbH).Shrink(0).Radius(7).Clip().Background(pal.well).Children(func() {
 			if bmp := a.hubCover(it.Source, it.Cover, coverEdge); bmp != nil {
-				ui.Image(c, bmp).Absolute().Top(0).Left(0).Right(0).Bottom(0).Fit(onOff(hubPortrait(it.Source), ui.Contain, ui.Cover)).Transition(coverFade)
+				ui.Image(c, bmp).Absolute().Top(0).Left(0).Right(0).Bottom(0).Fit(onOff(hubPortrait(it.Source), ui.Contain, ui.Cover)).Transition(coverFadeFor(bmp))
 			}
 			if it.Progress > 0 && it.Duration > 0 {
 				frac := min(1, float32(it.Progress)/float32(it.Duration))

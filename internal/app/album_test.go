@@ -313,6 +313,11 @@ func TestAlbumPhotoCache(t *testing.T) {
 		tt.Key(0, ui.KeyRight)
 		run(a, tt, 200*time.Millisecond)
 	}
+	// The pictures load in the background, and one still loading is kept.
+	shown := func() bool { ph, _ := s.photoAt(); return a.photo(ph) != nil }
+	for deadline := time.Now().Add(waitLimit); (len(a.photos.m) > photoKeep || !shown()) && time.Now().Before(deadline); time.Sleep(time.Millisecond) {
+		run(a, tt, 20*time.Millisecond)
+	}
 	if n := len(a.photos.m); n > photoKeep {
 		t.Fatalf("%d pictures kept, want at most %d", n, photoKeep)
 	}
@@ -324,7 +329,7 @@ func TestAlbumPhotoCache(t *testing.T) {
 	if a.img.m[cover] == nil || a.img.m[cover].bmp == nil {
 		t.Fatal("the cover was let go")
 	}
-	if ph, _ := s.photoAt(); a.photo(ph) == nil {
+	if !shown() {
 		t.Fatal("the picture shown is not loaded")
 	}
 }
