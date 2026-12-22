@@ -2152,7 +2152,7 @@ func (a *app) danmakuSettingsButton(c *ui.Context, key string, open *bool, onOpe
 			onOpen()
 		}
 	}
-	barMenu(c, key+"-menu", b, open, 268, func() {
+	a.barMenu(c, key+"-menu", b, open, 268, func() {
 		st := a.danmakuStyle()
 		ui.Column(c).Padding(6, 8).Gap(9).Children(func() {
 			ui.Row(c).AlignItems(ui.Center).Children(func() {

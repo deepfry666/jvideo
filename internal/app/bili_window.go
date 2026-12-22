@@ -52,6 +52,7 @@ func (a *app) setBiliWindowMode(mode string) {
 // multiple videos can play side by side without interfering with one another
 // or with the main browse window.
 type biliWindow struct {
+	menus     barMenus // its bar menus (#1296)
 	id        uint64
 	lastFocus uint64
 	app       *app
@@ -1009,7 +1010,7 @@ func (bw *biliWindow) pictureInput(bp *biliPlayer) func(ui.InputEvent) bool {
 	a := bw.app
 	click := a.handleVideoInput(&bw.videoClick, &bw.blurClick, func() { a.biliTogglePlayFor(bp) }, bw.toggleFullScreen)
 	return func(ev ui.InputEvent) bool {
-		if click(ev) {
+		if bw.menus.pictureInput(ev) || click(ev) {
 			return true
 		}
 		if d, ok := bw.app.wheelVolume(ev); ok {
@@ -1021,6 +1022,9 @@ func (bw *biliWindow) pictureInput(bp *biliPlayer) func(ui.InputEvent) bool {
 }
 
 func (bw *biliWindow) escape() {
+	if bw.menus.dismiss() { // a bar's menu first (#1296)
+		return
+	}
 	if bw.picViewer.open {
 		bw.picViewer.open = false
 		return
@@ -1032,15 +1036,6 @@ func (bw *biliWindow) escape() {
 	if bp := bw.player; bp != nil {
 		if bp.favOpen {
 			bp.favOpen = false
-			return
-		}
-		if bp.chaptersOpen {
-			bp.chaptersOpen = false
-			return
-		}
-		if bp.audioOpen || bp.qualityOpen || bp.speedOpen || bp.volumeOpen || bp.dmSettingsOpen || bp.subtitleOpen || bp.coinOpen || bp.sponsor.menuOpen || bp.accel.menuOpen {
-			bp.audioOpen, bp.qualityOpen, bp.speedOpen, bp.volumeOpen, bp.dmSettingsOpen, bp.subtitleOpen, bp.coinOpen = false, false, false, false, false, false, false
-			bp.sponsor.menuOpen, bp.accel.menuOpen = false, false
 			return
 		}
 	}
@@ -1273,6 +1268,7 @@ func (bw *biliWindow) topBar(c *ui.Context) {
 
 func (bw *biliWindow) view(c *ui.Context) {
 	a := bw.app
+	a.beginMenus(&bw.menus)
 	b := a.bili
 	prevPal := pal
 	defer func() { pal = prevPal }()

@@ -389,6 +389,7 @@ var (
 )
 
 func (a *app) view(c *ui.Context) {
+	a.beginMenus(&a.menus)
 	a.advanceThemeTransition(c)
 	pal = paletteFor(a.isDark(), a.mode)
 	_ = c.WindowHidden() // have MyGo build once on SurfaceHidden so tray hibernation clears retained scenes and timers
@@ -549,12 +550,7 @@ func (a *app) view(c *ui.Context) {
 		// Before the page's Esc, which would go back too.
 		c.OnShortcut(0, ui.KeyEscape, a.autoScroll.stop)
 	}
-	c.OnShortcut(0, ui.KeyEscape, func() {
-		if a.biliCloseChaptersOnEscape() {
-			return
-		}
-		a.escape()
-	})
+	c.OnShortcut(0, ui.KeyEscape, a.escape)
 	a.playerKeys(c, modalOpen || textFocused, false)
 	// F5 reloads Bilibili's list showing (#351), after the player's keys so
 	// an action bound to F5 there keeps it.
@@ -1796,13 +1792,13 @@ type picturePress struct {
 }
 
 func (a *app) pictureInput(p *page, ev ui.InputEvent) bool {
+	if a.menus.pictureInput(ev) {
+		return true
+	}
 	if ev.Button != 0 {
 		return false
 	}
 	if ev.Kind == ui.InputPointerDown {
-		if a.barMoreOpen {
-			return true
-		}
 		a.blurClick.onPointerDown(a.clockNow(), ev.Clicks, a.blurResume != nil)
 		s := a.shownVideo()
 		a.picturePress = picturePress{
@@ -2813,12 +2809,7 @@ func (a *app) controls(c *ui.Context, s *slot, at time.Duration, w, alpha float3
 				}
 				place(picture, func() {
 					a.scaleMenu(c, w-fit.width(), live)
-					subWas := a.subtitleOpen
 					a.subtitleMenu(c, s)
-					if !subWas && a.subtitleOpen {
-						a.scaleOpen = false
-						a.chaptersOpen = false
-					}
 				})
 				if !live {
 					a.speedMenu(c)
@@ -2871,7 +2862,7 @@ func (a *app) barMore(c *ui.Context, extra []func()) {
 	if b.Clicked() {
 		a.barMoreOpen = !a.barMoreOpen
 	}
-	barMenu(c, "bar-more-menu", b, &a.barMoreOpen, 356, func() {
+	a.barMenu(c, "bar-more-menu", b, &a.barMoreOpen, 356, func() {
 		ui.Row(c).Wrap().Gap(6).Padding(4).AlignItems(ui.Center).Children(func() {
 			for _, draw := range extra {
 				draw()
@@ -2932,6 +2923,7 @@ func (a *app) inPip(c *ui.Context, cover *ui.Bitmap) {
 // leaves the main window minimized (#177), as a browser's
 // picture-in-picture does (#178). Escape is 回到主窗口.
 func (a *app) pipView(c *ui.Context) {
+	a.beginMenus(&a.pipMenus)
 	s := a.shownVideo()
 	shortVOD := s != nil && s.v.Live == nil && !s.v.IsAlbum()
 	var hp *hgPlayer
@@ -3346,7 +3338,7 @@ func (a *app) pipSpeedButton(c *ui.Context, bp *biliPlayer, open *bool) {
 	w, _ := c.Size()
 	const cellW = 54
 	cols := onOff(w >= 240, 4, 2)
-	barMenu(c, "pip-speed-menu", b, open, float32(cols*cellW+12), func() {
+	a.barMenu(c, "pip-speed-menu", b, open, float32(cols*cellW+12), func() {
 		ui.Row(c).Wrap().GapY(1).Children(func() {
 			for _, rate := range speeds {
 				item := choice(c, fmt.Sprintf("%gx", rate), rate == base).Size(cellW, 26).PaddingX(3)
@@ -3512,12 +3504,6 @@ func (a *app) volumeWheel(nudge func(float64)) func(ui.InputEvent) bool {
 	}
 }
 
-// volumeMenu is a speaker's slider panel, as barMenuRect opens it, over
-// which the wheel turns the sound as over the speaker (#1000).
-func (a *app) volumeMenu(c *ui.Context, key string, anchor ui.Element, open *bool, nudge func(float64), items func(), rect *ui.Rect) ui.Element {
-	return barMenuRect(c, key, anchor, open, 48, items, rect).HandleInput(a.volumePanelWheel(nudge))
-}
-
 // volumePanelWheel is the input of a volume panel: the wheel turns the
 // sound (#1000), and it takes every other scroll over it, a swipe's
 // momentum and a sideways one, so none reaches the picture under it to
@@ -3635,9 +3621,10 @@ func (a *app) handleVideoInput(vc *videoClick, blur *blurResumeClick, toggle, to
 // a double click; a double click goes full screen or back without pausing; the
 // wheel turns the sound up or down rather than going to another episode.
 func (a *app) videoInput(toggle func()) func(ui.InputEvent) bool {
+	menus := a.bar()
 	click := a.handleVideoInput(&a.videoClick, &a.blurClick, toggle, a.toggleFullScreen)
 	return func(ev ui.InputEvent) bool {
-		if click(ev) {
+		if menus.pictureInput(ev) || click(ev) {
 			return true
 		}
 		if d, ok := a.wheelVolume(ev); ok {
@@ -4161,27 +4148,6 @@ func toggleChip(c *ui.Context, label string, on bool) ui.Element {
 	})
 }
 
-// barMenu is a menu that rises from a chip of the bar.
-func barMenu(c *ui.Context, key string, anchor ui.Element, open *bool, width float32, items func()) ui.Element {
-	return barMenuRect(c, key, anchor, open, width, items, nil)
-}
-
-// barMenuRect is barMenu with an optional report of the panel's box, as laid
-// out last, so a menu that opens on hover can treat its anchor and itself as
-// one target.
-func barMenuRect(c *ui.Context, key string, anchor ui.Element, open *bool, width float32, items func(), rect *ui.Rect) ui.Element {
-	return ui.PopoverBase(c.Key(key), anchor, open, func(panel ui.Element) {
-		panel.AttachTo(anchor, ui.AnchorTop, ui.AnchorBottom).Margin(0, 0, 8, 0).Padding(5).Gap(1).Width(width).
-			Radius(10).Background(ui.Hex("#2b2b2e")).Border(0.5, ui.RGBA(255, 255, 255, 0.14)).Shadow(0, 8, 24, -4, ui.RGBA(0, 0, 0, 0.4)).
-			Role(ui.RoleMenu).FocusGroup(ui.Vertical).
-			Transition(ui.ElementTransition{Animation: &ui.Snappy, Enter: &ui.Motion{Scale: 0.96, Y: 4}, Exit: &ui.Motion{Scale: 0.98}})
-		if rect != nil && panel.Bounds().W > 0 {
-			*rect = panel.Bounds()
-		}
-		panel.Children(items)
-	})
-}
-
 // choice is an item of a bar's menu, marked while chosen.
 func choice(c *ui.Context, label string, on bool) ui.Element {
 	b := ui.ButtonBase(c.Key(label)).Role(ui.RoleMenuItemRadio).Checked(on).Label(tl(label)).Height(30).PaddingX(10).Radius(7).
@@ -4218,13 +4184,7 @@ func (a *app) qualityMenu(c *ui.Context, s *slot) {
 	}
 	b := chip(c.Key("quality"), shown, shown != "智能")
 	b.Label(tl("清晰度：" + shown))
-	if b.Clicked() {
-		a.qualityOpen = !a.qualityOpen
-		if a.qualityOpen {
-			a.chaptersOpen, a.scaleOpen = false, false
-		}
-	}
-	barMenu(c, "quality-menu", b, &a.qualityOpen, 96, func() {
+	a.pickerMenu(c, "quality-menu", b, &a.qualityOpen, 96, func() {
 		names := []string{"智能"}
 		for _, q := range s.v.Qualities {
 			names = append(names, q.Name)
@@ -4253,13 +4213,7 @@ func (a *app) speedMenu(c *ui.Context) {
 	}
 	b := chip(c.Key("speed"), label, a.playSpeed() != 1)
 	b.Label(tl("倍速：" + label))
-	if b.Clicked() {
-		a.speedOpen = !a.speedOpen
-		if a.speedOpen {
-			a.chaptersOpen, a.scaleOpen = false, false
-		}
-	}
-	barMenu(c, "speed-menu", b, &a.speedOpen, 84, func() {
+	a.pickerMenu(c, "speed-menu", b, &a.speedOpen, 84, func() {
 		for _, sp := range speeds {
 			name := strconv.FormatFloat(sp, 'f', -1, 64) + "x"
 			if choice(c, name, sp == a.playSpeed()).Clicked() {
@@ -4289,50 +4243,37 @@ func (a *app) speakerButton(c *ui.Context) ui.Element {
 	return b
 }
 
-// The speaker and slider hover as one so the gap between them stays open.
+// volumeButton is the speaker, whose slider opens as the pointer comes onto
+// it; a click mutes or unmutes.
 func (a *app) volumeButton(c *ui.Context) {
 	b := a.speakerButton(c)
-
-	// The speaker and its slider are one hover target: the pointer's place
-	// over the button, read from its own box, also counts when it is inside
-	// (or crossing the gap into) the slider laid out last frame. nearby's pad
-	// bridges the gap so moving from one to the other never closes it, and
-	// covers a little of the way a drag of the slider may stray.
-	hover := b.Hovered() || a.volumeHeld // a drag of the slider may stray far
-	if bb := b.Bounds(); bb.W > 0 {
-		if px, py, _ := b.PointerPosition(); a.volumeRect.W > 0 {
-			hover = hover || nearby(a.volumeRect, bb.X+px, bb.Y+py, 12)
-		}
-	}
-	if hover {
-		a.volumeOpen = true
-	} else {
-		a.volumeOpen = false
-		a.volumeRect, a.volumeHeld = ui.Rect{}, false
-	}
-
 	a.volumeMenu(c, "volume-menu", b, &a.volumeOpen, a.nudgeVolume, func() {
-		ui.Text(c, tl(fmt.Sprint(int(math.Round(a.loudness()*100))))).FontSize(12).TextColor(vid.text).AlignSelf(ui.Center).Margin(4, 0)
-		const knob, track = 14, 4
-		v := a.volume
-		if a.muted {
-			v = 0
-		}
-		sl := ui.SliderBase(c.Key("volume-slider"), &v, 0, 1).Vertical().Size(knob+12, 110).PaddingY(knob / 2).Step(0.01).
-			AlignSelf(ui.Center).FocusRing(false).Label(tl("音量大小"))
-		_, a.volumeHeld = sl.PressedButton() // wherever the pointer goes, unlike Pressed
-		if sl.Changed() {
+		if v, ok := a.volumeControl(c, "volume", "音量大小", a.loudness(), &a.bar().held); ok {
 			a.setVolume(v, false)
 		}
-		sl.Draw(func(p *ui.Painter, r ui.Rect) {
-			top, foot := r.Y+knob/2, r.Y+r.H-knob/2
-			x := r.X + (r.W-track)/2
-			y := foot - (foot-top)*float32(v)
-			p.Fill(ui.Rect{X: x, Y: top - track/2, W: track, H: foot - top + track}, ui.RGBA(255, 255, 255, 0.2), track/2)
-			p.Fill(ui.Rect{X: x, Y: y, W: track, H: foot - y + track/2}, vid.accent, track/2)
-			p.Fill(ui.Rect{X: r.X + (r.W-knob)/2, Y: y - knob/2, W: knob, H: knob}, white, knob/2)
-		})
-	}, &a.volumeRect)
+	})
+}
+
+// volumeControl is a volume menu's reading and its slider. loud is the sound
+// playing, 0 while muted. It returns the volume the user set, to set unmuted,
+// and whether they set one; held is whether the slider is being dragged.
+func (a *app) volumeControl(c *ui.Context, key, label string, loud float64, held *bool) (float64, bool) {
+	ui.Text(c, tl(fmt.Sprint(int(math.Round(loud*100))))).FontSize(12).TextColor(vid.text).AlignSelf(ui.Center).Margin(4, 0)
+	const knob, track = 14, 4
+	v := loud
+	sl := ui.SliderBase(c.Key(key+"-slider"), &v, 0, 1).Vertical().Size(knob+12, 110).PaddingY(knob / 2).Step(0.01).
+		AlignSelf(ui.Center).FocusRing(false).Label(tl(label))
+	accent := onOff(a.isShortVideo(), vid.accent, pal.accent)
+	_, *held = sl.PressedButton() // wherever the pointer goes, unlike Pressed
+	sl.Draw(func(p *ui.Painter, r ui.Rect) {
+		top, foot := r.Y+knob/2, r.Y+r.H-knob/2
+		x := r.X + (r.W-track)/2
+		y := foot - (foot-top)*float32(v)
+		p.Fill(ui.Rect{X: x, Y: top - track/2, W: track, H: foot - top + track}, ui.RGBA(255, 255, 255, 0.2), track/2)
+		p.Fill(ui.Rect{X: x, Y: y, W: track, H: foot - y + track/2}, accent, track/2)
+		p.Fill(ui.Rect{X: r.X + (r.W-knob)/2, Y: y - knob/2, W: knob, H: knob}, white, knob/2)
+	})
+	return v, sl.Changed()
 }
 
 // rail is the column down the right of the video, as Douyin's: the author,

@@ -17,6 +17,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/egoist/mygo/ui"
+
 	"douyin/internal/fq"
 )
 
@@ -398,6 +400,15 @@ func TestFQProgressSyncIncrementalUploadDedupCooldownAndClose(t *testing.T) {
 	}))
 	defer srv.Close()
 
+	// A chapter is open once its text is in and the look at the account's place
+	// in the book is done: until then nothing is uploaded over that.
+	waitOpen := func(a *app, tt *ui.Tester, itemID, desc string) {
+		t.Helper()
+		waitFQ(t, a, tt, func() bool {
+			return a.fq.reader.chapter != nil && a.fq.reader.itemID == itemID && !a.fq.progressSync.fetching && !a.fq.shelfSync.syncing
+		}, desc)
+	}
+
 	a, tt := newFQTestApp(t, srv)
 	tt.SetSize(960, 640)
 	f := a.ensureFQ()
@@ -432,7 +443,7 @@ func TestFQProgressSyncIncrementalUploadDedupCooldownAndClose(t *testing.T) {
 			if got != wantItem {
 				t.Fatalf("uploaded item = %q, want %q", got, wantItem)
 			}
-		case <-time.After(3 * time.Second):
+		case <-time.After(waitLimit):
 			t.Fatalf("timed out waiting for upload of %q", wantItem)
 		}
 		// Drain any posted callback (e.g. cooldown rollback).
@@ -449,7 +460,7 @@ func TestFQProgressSyncIncrementalUploadDedupCooldownAndClose(t *testing.T) {
 
 	a.switchMode(modeFanqie)
 	a.fqOpenChapter(fq.BuiltinSourceID, bookID, ch1ID, 1)
-	waitFQ(t, a, tt, func() bool { return a.fq.reader.chapter != nil && a.fq.reader.itemID == ch1ID }, "open ch1")
+	waitOpen(a, tt, ch1ID, "open ch1")
 	tt.Frame()
 
 	// 1. Leaving reader (fqPop) uploads ch1 progress; repeated checkpoint at same spot deduplicates.
@@ -463,9 +474,9 @@ func TestFQProgressSyncIncrementalUploadDedupCooldownAndClose(t *testing.T) {
 
 	// 2. Switching chapter from ch1 -> ch2 uploads ch2 immediately.
 	a.fqOpenChapter(fq.BuiltinSourceID, bookID, ch1ID, 1)
-	waitFQ(t, a, tt, func() bool { return a.fq.reader.chapter != nil && a.fq.reader.itemID == ch1ID }, "reopen ch1")
+	waitOpen(a, tt, ch1ID, "reopen ch1")
 	a.fqOpenChapter(fq.BuiltinSourceID, bookID, ch2ID, 2)
-	waitFQ(t, a, tt, func() bool { return a.fq.reader.chapter != nil && a.fq.reader.itemID == ch2ID }, "switch to ch2")
+	waitOpen(a, tt, ch2ID, "switch to ch2")
 	waitUpload(ch2ID)
 	if countUploads() != 2 || lastUploaded() != ch2ID {
 		t.Fatalf("count=%d lastUploaded=%q, want 2 and %q", countUploads(), lastUploaded(), ch2ID)
@@ -485,7 +496,7 @@ func TestFQProgressSyncIncrementalUploadDedupCooldownAndClose(t *testing.T) {
 	// 3. Code 100 triggers cooldown: next upload attempt inside cooldown does not hit server.
 	uploadMode.Store(1)
 	a.fqOpenChapter(fq.BuiltinSourceID, bookID, ch3ID, 3)
-	waitFQ(t, a, tt, func() bool { return a.fq.reader.chapter != nil && a.fq.reader.itemID == ch3ID }, "switch to ch3")
+	waitOpen(a, tt, ch3ID, "switch to ch3")
 	waitUpload(ch3ID)
 	// Let rollback callback finish posting before triggering fqPop.
 	time.Sleep(20 * time.Millisecond)
@@ -515,7 +526,7 @@ func TestFQProgressSyncIncrementalUploadDedupCooldownAndClose(t *testing.T) {
 	f2.shelfSync.lastAttemptAt = clock
 	a2.switchMode(modeFanqie)
 	a2.fqOpenChapter(fq.BuiltinSourceID, bookID, ch3ID, 3)
-	waitFQ(t, a2, tt2, func() bool { return a2.fq.reader.chapter != nil && a2.fq.reader.itemID == ch3ID }, "open ch3 in app2")
+	waitOpen(a2, tt2, ch3ID, "open ch3 in app2")
 	beforeClose := countUploads()
 	a2.fqClose()
 	if countUploads() != beforeClose+1 || lastUploaded() != ch3ID {
