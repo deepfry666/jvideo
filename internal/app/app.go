@@ -4389,6 +4389,7 @@ func (a *app) play(p *page, i int) {
 	// The stage takes over the same slot and playback position.
 	a.searchInline = nil
 	p.idx, p.playing, a.paused, a.sheet = i, true, false, nil
+	a.pickLiveRoom(p.list[i])
 	if a.mode == modeDouyin {
 		a.resetModeSpeedToDefault(modeDouyin)
 	}
