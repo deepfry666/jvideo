@@ -85,6 +85,21 @@ func tl(s string) string {
 	return english(s)
 }
 
+// mergeEnText joins tables of English strings, as the i18n_en_*.go files
+// ported from upstream do. A string given twice is a mistake.
+func mergeEnText(tables ...map[string]string) map[string]string {
+	out := map[string]string{}
+	for _, t := range tables {
+		for k, v := range t {
+			if prev, dup := out[k]; dup && prev != v {
+				panic("i18n: two translations of " + k)
+			}
+			out[k] = v
+		}
+	}
+	return out
+}
+
 // rawStr marks a dynamic content string (e.g. video title, chapter name,
 // formatted clock) that is intentionally shown verbatim without translation.
 func rawStr(s string) string { return s }
