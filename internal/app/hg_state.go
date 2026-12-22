@@ -179,6 +179,7 @@ type hgPage struct {
 	episodes       []hg.Episode
 	seasons        []hg.Season
 	recommends     []hg.Series
+	authorWorks    hgAuthorWorksState
 	isComic        bool
 	recFallback    bool
 	recGen         int
