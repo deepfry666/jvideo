@@ -5,6 +5,7 @@
 ## 打包与磁盘占用规则
 
 - 正式/跨平台打包一律走 `./scripts/build-release.sh`（macOS）或 `./scripts/build-windows.ps1`（Windows），不要手工在 `build.noindex/release-*` 里建 `src/` 快照。
+- 发布正式版用 `./scripts/release.sh vX.Y.Z`：macOS 安装包在本机构建，其余由 GitHub Actions 完成。不要注册自托管 runner，不要把签名密钥拿到本机。
 - 本仓库使用独立的应用内更新机制（`mygo.json` 不含 `updates` 字段）。
 - `build.noindex/release-*` 默认只保留最新 **1** 份（可通过 `KEEP_RELEASES` / `--keep` / `-KeepReleases` 调整），构建失败自动清理半成品目录。
 - 如需清理构建缓存释放磁盘空间，运行 `./scripts/build-release.sh --prune-only --keep 0`。
