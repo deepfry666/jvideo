@@ -113,13 +113,13 @@ h1 { font-size: clamp(2.75rem, 6.5vw, 6rem); font-weight: 900; letter-spacing: -
 .play { transform-box: fill-box; transform-origin: 50% 50%; }
 .pen { fill: none; stroke-width: 190; stroke-linejoin: round; }
 
-/* 五合一 */
+/* 多合一 */
 .merge .pin { position: relative; padding: 96px 32px; text-align: center; }
 .lines p { font-size: clamp(2rem, 5.6vw, 4.75rem); font-weight: 800; letter-spacing: -.03em; line-height: 1.35; }
 .fly { display: inline-block; width: 72px; margin: 24px 8px; }
 .one { width: 120px; margin: 16px auto 0; }
 
-/* 五个平台 */
+/* 各个平台 */
 .story { background: var(--night); color: var(--shell); padding: 96px 0; }
 .tabs { display: none; }
 /* 左边与正文对齐，窗口向右多占一些 */
@@ -333,7 +333,7 @@ footer p:first-child { max-width: 46em; }
   .cue { display: none; }
 }
 
-/* --- 五个平台：由访客自己切换 --- */
+/* --- 各个平台：由访客自己切换 --- */
 .js .story { padding: 0; }
 .js .story .pin { position: static; height: auto; overflow: clip; }
 .js .stage { min-height: 100svh; display: grid; grid-template-rows: auto minmax(0, 1fr); gap: 20px; padding: calc(var(--nav) + 18px) 0 36px; }

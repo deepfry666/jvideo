@@ -2,7 +2,7 @@
   <a href="https://jvideo.imfourj.cn/">
     <picture>
       <source media="(prefers-color-scheme: dark)" srcset="docs/banner-dark.webp">
-      <img src="docs/banner.webp" width="100%" alt="Jvideo：五个平台，一个窗口">
+      <img src="docs/banner.webp" width="100%" alt="Jvideo：多个平台，一个窗口">
     </picture>
   </a>
 </p>
@@ -36,10 +36,15 @@
     <td><img src="website/assets/netease.webp" alt="网易云双语歌词"><br><b>网易云音乐</b></td>
   </tr>
   <tr>
-    <td><img src="website/assets/fanqie.webp" alt="番茄小说书城页"><br><b>番茄小说 · 书城</b></td>
-    <td><img src="website/assets/fanqie-reader.webp" alt="番茄小说双页阅读与段评"><br><b>番茄小说 · 双页阅读</b></td>
+    <td><img src="website/assets/fanqie.webp" alt="番茄小说书城页"><br><b>番茄小说</b></td>
+    <td><img src="website/assets/weread.webp" alt="微信读书首页：猜你喜欢与榜单"><br><b>微信读书</b></td>
   </tr>
 </table>
+
+<p align="center">
+  <img src="website/assets/fanqie-reader.webp" alt="双页阅读与段评"><br>
+  <b>双页阅读，段评就在旁边</b>
+</p>
 
 <p align="center">
   <img src="website/assets/search.webp" alt="跨平台搜索：红果、B 站、网易云的结果分组显示"><br>
