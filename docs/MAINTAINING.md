@@ -87,7 +87,7 @@ fork 和原作者、margbug01 的仓库在同一个 GitHub fork 网络里，提�
 ## 红果播放热配置
 
 `internal/hg/playback_config.go` 每 6 小时从上游作者的服务器读取一份 Ed25519 签名的播放配置
-（`https://dl.imclawd.tech/mydouyin/hg-playback.json`，控制红果播放走哪些接口路由、版本号和设备标志），
+（`https://mydouyin.pages.dev/mydouyin/hg-playback.json`，控制红果播放走哪些接口路由、版本号和设备标志），
 验签失败或拿不到时用代码里的内置默认值。这是目前唯一还在运行时访问上游设施的地方。
 
 **决定（2026-12-04）：继续使用上游这份配置，不自托管。** 上游修红果播放路由时，Jvideo 用户无需发版就能自动受益；

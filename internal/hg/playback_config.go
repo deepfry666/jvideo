@@ -23,7 +23,7 @@ import (
 )
 
 const (
-	DefaultPlaybackConfigURL       = "https://dl.imclawd.tech/mydouyin/hg-playback.json"
+	DefaultPlaybackConfigURL       = "https://mydouyin.pages.dev/mydouyin/hg-playback.json"
 	DefaultPlaybackConfigPublicKey = "B7L0fiMl3NgA3GUVbRP8BQpLcQ2dQRgQYgwPjEd2164="
 
 	playbackConfigFile          = "hg-playback-config.json"
