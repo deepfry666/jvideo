@@ -1270,3 +1270,17 @@ func TestMP4SplitReadsOneBlockAhead(t *testing.T) {
 		seen[rg] = true
 	}
 }
+
+// A head that came in faster than the clock ticks is a fast link, not a dead
+// one.
+func TestRateReach(t *testing.T) {
+	if got := rateReach(100, time.Second, 2*time.Second); got != 200 {
+		t.Errorf("at 100 B/s, 2 s reach %d", got)
+	}
+	if got := rateReach(100, 0, time.Second); got < 1<<30 {
+		t.Errorf("too fast to time: %d", got)
+	}
+	if got := rateReach(100, 0, 0); got != 0 {
+		t.Errorf("no time left: %d", got)
+	}
+}
