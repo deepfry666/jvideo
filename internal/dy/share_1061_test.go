@@ -31,7 +31,9 @@ func TestShareSearchesALongList(t *testing.T) {
 		runner("runGroup", Sharee{Group: true, ID: "55", Name: "家人群"}) +
 		runner("runFancy", Sharee{Group: true, ID: "56", Name: "🏠家人群 (北京) | A"}) +
 		shareListCases
-	if out, err := exec.CommandContext(t.Context(), node, "-e", js).CombinedOutput(); err != nil {
+	cmd := exec.CommandContext(t.Context(), node, "-")
+	cmd.Stdin = strings.NewReader(js) // too long for a Windows command line
+	if out, err := cmd.CombinedOutput(); err != nil {
 		t.Fatalf("long list share: %v: %s", err, out)
 	}
 }
