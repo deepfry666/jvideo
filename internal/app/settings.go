@@ -2017,7 +2017,11 @@ func (a *app) settingsBody(c *ui.Context) {
 					a.refreshTrayMenu()
 				}
 			})
-			row("界面缩放", "文字与按钮整体缩放，也可按 "+zoomKeyName, func() {
+			zoomNote := "文字与按钮整体缩放"
+			if name := a.keysName(zoomKeyName, actZoomIn, actZoomOut, actZoomReset); name != "" {
+				zoomNote = "文字与按钮整体缩放，也可按 " + name
+			}
+			row("界面缩放", zoomNote, func() {
 				labels := make([]string, len(uiScales))
 				cur := ""
 				for i, s := range uiScales {
@@ -2136,9 +2140,12 @@ func (a *app) settingsBody(c *ui.Context) {
 					a.setPipShape(pipShapes[slices.Index(labels, v)].value)
 				})
 			})
-			seeThroughNote := "窗口置顶和小窗时生效，也可按 " + seeThroughKeyName + " 或右键置顶按钮"
-			if a.seeThroughUnpinned { // #485
-				seeThroughNote = "调节主窗口与小窗透明度，也可按 " + seeThroughKeyName + " 或右键置顶按钮"
+			seeThroughNote := onOff(a.seeThroughUnpinned, "调节主窗口与小窗透明度，也可右键置顶按钮", "窗口置顶和小窗时生效，也可右键置顶按钮") // #485
+			if name := a.keysName(seeThroughKeyName, actSeeThroughDown, actSeeThroughUp); name != "" {
+				seeThroughNote = "窗口置顶和小窗时生效，也可按 " + name + " 或右键置顶按钮"
+				if a.seeThroughUnpinned {
+					seeThroughNote = "调节主窗口与小窗透明度，也可按 " + name + " 或右键置顶按钮"
+				}
 			}
 			row("透明度", seeThroughNote, func() {
 				tenths := math.Round(a.seeThrough * 10) // whole steps: a step of 0.1 snaps 0.7 down to 0.6
@@ -2821,12 +2828,7 @@ func (a *app) settingsBody(c *ui.Context) {
 							desc = onOff(a.globalPlayErr != "", a.globalPlayErr, globalPlayKeyNote)
 						}
 						row(act.what, desc, func() {
-							b := ui.ButtonBase(c.Key("key-" + act.id)).FocusRing(false).Label(tl("修改" + act.what + "的快捷键"))
-							pill(b, a.bound(id).name, onOff(b.Hovered(), pal.accent, pal.hairline))
-							if b.Clicked() {
-								a.cancelBossKeyRec()
-								a.keyRec = &keyRecording{id: id, focus: true, other: actNone}
-							}
+							a.keyPills(c, id, pill)
 						})
 						continue
 					}
@@ -2850,8 +2852,8 @@ func (a *app) settingsBody(c *ui.Context) {
 							return
 						}
 						rec.Children(func() {
-							if ui.Button(c.Key("key-swap"), tl("交换")).Clicked() {
-								a.bindKey(id, r.combo)
+							if ui.Button(c.Key("key-swap"), tl(onOff(r.slot < 0, "继续", "交换"))).Clicked() {
+								a.bindKeyAt(id, r.slot, r.combo)
 								a.keyRec = nil
 							}
 							if ui.Button(c.Key("key-cancel"), tl("取消")).Clicked() {

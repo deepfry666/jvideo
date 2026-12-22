@@ -107,6 +107,18 @@ const (
 	actCycleMode
 	actStealth
 	actGlobalPlay
+	actWindowPin
+	actSeeThroughDown
+	actSeeThroughUp
+	actZoomIn
+	actZoomOut
+	actZoomReset
+	actModeDouyin
+	actModeHongguo
+	actModeBili
+	actModeNetease
+	actModeFanqie
+	actModeWeread
 	actFQPrevChapter
 	actFQNextChapter
 	actFQPrevPage
@@ -269,17 +281,30 @@ func initKeyActions() [actCount]keyAction {
 		actFocusSearch:    {"focusSearch", scopeSearch, "聚焦搜索栏", []keyCombo{{ui.Cmd, ui.KeyF}}, nil},
 		actStealth:        {"stealth", scopeGlobal, "隐身模式", nil, nil},         // #370
 		actGlobalPlay:     {"globalPlay", scopeGlobal, "全局播放 / 暂停", nil, nil}, // #531
-		actFQPrevChapter:  {"fq_prev_chapter", scopeFanqie, "上一章", key1(ui.KeyBracketLeft), nil},
-		actFQNextChapter:  {"fq_next_chapter", scopeFanqie, "下一章", key1(ui.KeyBracketRight), nil},
-		actFQPrevPage:     {"fq_prev_page", scopeFanqie, "上一页", key1(ui.KeyPageUp), nil},
-		actFQNextPage:     {"fq_next_page", scopeFanqie, "下一页", key1(ui.KeyPageDown), nil},
-		actFQTOC:          {"fq_toc", scopeFanqie, "打开/收起目录", key1(ui.KeyG), nil},
-		actFQBookmark:     {"fq_bookmark", scopeFanqie, "添加/移除快速书签", key1(ui.KeyB), nil},
-		actFQTTSToggle:    {"fq_tts_toggle", scopeFanqie, "听书播放/暂停", key1(ui.KeyR), nil},
-		actFQFind:         {"fq_find", scopeFanqie, "书内查找", []keyCombo{{ui.Cmd, ui.KeyF}}, nil},
-		actFQComments:     {"fq_comments", scopeFanqie, "打开/收起评论面板", key1(ui.KeyC), nil},
-		actFQParaBubbles:  {"fq_para_bubbles", scopeFanqie, "开启/关闭段评气泡", []keyCombo{{ui.Shift, ui.KeyC}}, nil},
-		actCommentFind:    {"commentFind", scopeDouyinOnly, "评论区查找", []keyCombo{{ui.Alt, ui.KeyD}}, nil},
+		actWindowPin:      {"windowPin", scopeWindow, "窗口置顶", []keyCombo{{ui.Cmd | ui.Shift, ui.KeyT}}, nil},
+		actSeeThroughDown: {"seeThroughDown", scopeWindow, "置顶窗口和小窗更透明（会先置顶）", []keyCombo{{ui.Cmd | ui.Shift, ui.KeyBracketLeft}}, nil},
+		actSeeThroughUp:   {"seeThroughUp", scopeWindow, "置顶窗口和小窗更不透明", []keyCombo{{ui.Cmd | ui.Shift, ui.KeyBracketRight}}, nil},
+		actZoomIn:         {"zoomIn", scopeWindow, "放大界面", []keyCombo{{ui.Cmd, ui.KeyEqual}, {ui.Cmd | ui.Shift, ui.KeyEqual}}, nil}, // ⌘+ where + takes Shift
+		actZoomOut:        {"zoomOut", scopeWindow, "缩小界面", []keyCombo{{ui.Cmd, ui.KeyMinus}}, nil},
+		actZoomReset:      {"zoomReset", scopeWindow, "还原界面缩放", []keyCombo{{ui.Cmd, ui.Key0}}, nil},
+		// None by default: 循环切换模式 is, and the digits are others'.
+		actModeDouyin:    {"modeDouyin", scopeWindow, "切换到抖音", nil, nil},
+		actModeHongguo:   {"modeHongguo", scopeWindow, "切换到红果短剧", nil, nil},
+		actModeBili:      {"modeBili", scopeWindow, "切换到哔哩哔哩", nil, nil},
+		actModeNetease:   {"modeNetease", scopeWindow, "切换到网易云音乐", nil, nil},
+		actModeFanqie:    {"modeFanqie", scopeWindow, "切换到番茄小说", nil, nil},
+		actModeWeread:    {"modeWeread", scopeWindow, "切换到微信读书", nil, nil},
+		actFQPrevChapter: {"fq_prev_chapter", scopeFanqie, "上一章", key1(ui.KeyBracketLeft), nil},
+		actFQNextChapter: {"fq_next_chapter", scopeFanqie, "下一章", key1(ui.KeyBracketRight), nil},
+		actFQPrevPage:    {"fq_prev_page", scopeFanqie, "上一页", key1(ui.KeyPageUp), nil},
+		actFQNextPage:    {"fq_next_page", scopeFanqie, "下一页", key1(ui.KeyPageDown), nil},
+		actFQTOC:         {"fq_toc", scopeFanqie, "打开/收起目录", key1(ui.KeyG), nil},
+		actFQBookmark:    {"fq_bookmark", scopeFanqie, "添加/移除快速书签", key1(ui.KeyB), nil},
+		actFQTTSToggle:   {"fq_tts_toggle", scopeFanqie, "听书播放/暂停", key1(ui.KeyR), nil},
+		actFQFind:        {"fq_find", scopeFanqie, "书内查找", []keyCombo{{ui.Cmd, ui.KeyF}}, nil},
+		actFQComments:    {"fq_comments", scopeFanqie, "打开/收起评论面板", key1(ui.KeyC), nil},
+		actFQParaBubbles: {"fq_para_bubbles", scopeFanqie, "开启/关闭段评气泡", []keyCombo{{ui.Shift, ui.KeyC}}, nil},
+		actCommentFind:   {"commentFind", scopeDouyinOnly, "评论区查找", []keyCombo{{ui.Alt, ui.KeyD}}, nil},
 	}
 }
 
@@ -287,11 +312,80 @@ func initKeyActions() [actCount]keyAction {
 // takes itself, or the window's.
 type fixedKey struct{ name, what string }
 
-// windowKeys are the keys view registers on the window, with ⌘ (Ctrl off
-// macOS): 置顶, 透明度 and 缩放.
-var windowKeys = []keyCombo{
-	{ui.Cmd | ui.Shift, ui.KeyT}, {ui.Cmd | ui.Shift, ui.KeyBracketLeft}, {ui.Cmd | ui.Shift, ui.KeyBracketRight},
-	{ui.Cmd, ui.KeyEqual}, {ui.Cmd | ui.Shift, ui.KeyEqual}, {ui.Cmd, ui.KeyMinus}, {ui.Cmd, ui.Key0},
+// modeKeys are the actions that switch to a mode.
+var modeKeys = map[keyActionID]appMode{
+	actModeDouyin: modeDouyin, actModeHongguo: modeHongguo, actModeBili: modeBili,
+	actModeNetease: modeNetease, actModeFanqie: modeFanqie, actModeWeread: modeWeread,
+}
+
+// windowActions registers the window's own actions in ids on c, run with the
+// one pressed. They work while text has the focus, or over a dialog (blocked),
+// but for keys without ⌘, Ctrl or Alt, which that may want.
+func (a *app) windowActions(c *ui.Context, blocked bool, run func(keyActionID), ids ...keyActionID) {
+	if a.keyRec != nil || a.bossKeyRec != nil {
+		return // 快捷键 is taking the keys
+	}
+	for _, id := range ids {
+		for _, k := range a.bound(id).combos {
+			if blocked && k.mods&(ui.Ctrl|ui.Alt|ui.Super) == 0 {
+				continue
+			}
+			c.OnWindowShortcut(k.mods, k.key, func() {
+				if _, mode := modeKeys[id]; (mode || id == actWindowPin) && c.ShortcutRepeated() {
+					return
+				}
+				run(id)
+			})
+		}
+	}
+}
+
+// mainWindowAction is windowActions' run for the main window.
+func (a *app) mainWindowAction(id keyActionID) {
+	switch id {
+	case actWindowPin:
+		a.toggleAlwaysOnTop()
+	case actSeeThroughDown:
+		a.pickSeeThrough(a.seeThrough - 0.1)
+	case actSeeThroughUp:
+		a.pickSeeThrough(a.seeThrough + 0.1)
+	case actZoomIn:
+		a.stepZoom(1)
+	case actZoomOut:
+		a.stepZoom(-1)
+	case actZoomReset:
+		a.stepZoom(0)
+	default:
+		if m, ok := modeKeys[id]; ok && m != a.mode && a.isModeEnabled(m) {
+			a.switchMode(m)
+		}
+	}
+}
+
+// keysName is what ids are bound to together: usual, their short name, while
+// they have their default keys, "" when none has any.
+func (a *app) keysName(usual string, ids ...keyActionID) string {
+	same := true
+	var names []string
+	for _, id := range ids {
+		b := a.bound(id)
+		same = same && slices.Equal(b.combos, keyActions[id].keys)
+		if len(b.combos) > 0 {
+			names = append(names, b.combos[0].label())
+		}
+	}
+	if same {
+		return usual
+	}
+	return strings.Join(names, " / ")
+}
+
+// pinTip is the pin button's tooltip, label its state.
+func (a *app) pinTip(label string) string {
+	if name := a.keysName(pinKeyName, actWindowPin); name != "" {
+		return label + " (" + name + ")，右键调透明度"
+	}
+	return label + "，右键调透明度"
 }
 
 // systemKeys are the keys the system and text editing keep: quit, close,
@@ -305,8 +399,6 @@ var systemKeys = []keyCombo{
 // reservedKey names what keeps k, which no action can be bound to.
 func reservedKey(k keyCombo) (string, bool) {
 	switch {
-	case slices.Contains(windowKeys, k):
-		return "窗口快捷键", true
 	case slices.Contains(systemKeys, k):
 		return "系统快捷键", true
 	case k.mods == ui.Shift && k.key == ui.KeySlash:
@@ -343,15 +435,15 @@ var keyGroups = []struct {
 		actBiliPrev, actBiliNext, actBiliBack,
 	}},
 	{"番茄小说阅读", nil, fqKeyActionIDs},
-	{"窗口", []fixedKey{
-		{pinKeyName, "窗口置顶"},
-		{seeThroughKeyName, "置顶窗口和小窗更不透明 / 更透明（会先置顶）"},
-		{zoomKeyName, "放大 / 缩小 / 还原界面"},
-	}, []keyActionID{actSplit, actCycleMode, actFocusSearch, actStealth, actGlobalPlay}},
+	{"窗口", nil, []keyActionID{
+		actSplit, actFocusSearch, actWindowPin, actSeeThroughDown, actSeeThroughUp, actZoomIn, actZoomOut, actZoomReset,
+		actCycleMode, actModeDouyin, actModeHongguo, actModeBili, actModeNetease, actModeFanqie, actModeWeread,
+		actStealth, actGlobalPlay,
+	}},
 }
 
 // globalKeyOK reports whether k can be taken system wide: with Ctrl, Alt
-// or Super/⌘, or an F1–F12 key, and representable as an accelerator.
+// or Super/⌘, or an F1–F24 key, and representable as an accelerator.
 func globalKeyOK(k keyCombo) bool {
 	if _, ok := k.accelerator(); !ok {
 		return false
@@ -387,7 +479,7 @@ var keyNames = func() []keyName {
 		s := string(rune('0' + k - ui.Key0))
 		ns = append(ns, keyName{k, s, s})
 	}
-	for k := ui.KeyF1; k <= ui.KeyF12; k++ {
+	for k := ui.KeyF1; k <= ui.KeyF24; k++ { // past F12, a macro keyboard's
 		s := fmt.Sprintf("F%d", k-ui.KeyF1+1)
 		ns = append(ns, keyName{k, s, s})
 	}
@@ -492,7 +584,7 @@ func bind(combos []keyCombo) boundKeys {
 }
 
 // validGlobalKey reports whether k is safe to register system-wide: it must
-// carry a modifier or F1–F12 key and not collide with reserved window keys.
+// carry a modifier or F1–F24 key and not collide with reserved window keys.
 func validGlobalKey(k keyCombo) bool {
 	if !globalKeyOK(k) {
 		return false
@@ -531,6 +623,7 @@ func resolveKeys(overrides map[string]string) (b keyBindings) {
 		actBiliCoin, actBiliFav, actBiliDanmaku, actBiliMute,
 		actBiliLater, actBiliFollow, actBiliPrev, actBiliNext, actBiliBack,
 		actHGNextDrama, actHGFavorite, actHGEpisodes, actHGSeason, actFocusSearch, actCommentFind, actCycleMode,
+		actWindowPin, actSeeThroughDown, actSeeThroughUp, actZoomIn, actZoomOut, actZoomReset,
 		actFQPrevChapter, actFQNextChapter, actFQPrevPage, actFQNextPage,
 		actFQTOC, actFQBookmark, actFQTTSToggle, actFQFind, actFQComments, actFQParaBubbles,
 	} {
@@ -613,12 +706,32 @@ func (a *app) snapshotBindings() (b keyBindings) {
 	return b
 }
 
-// bindKey binds action id to k alone. Every overlapping action k triggered
-// yields k and takes id's old keys that do not clash in its scope: 交换.
-func (a *app) bindKey(id keyActionID, k keyCombo) {
+// bindKey binds action id to k alone.
+func (a *app) bindKey(id keyActionID, k keyCombo) { a.bindKeyAt(id, 0, k) }
+
+// slotKeys splits an action's keys for keyRecording.slot: those kept, those
+// given up, and where the new one goes among the kept.
+func slotKeys(combos []keyCombo, slot int) (kept, given []keyCombo, at int) {
+	switch {
+	case slot < 0:
+		return combos, nil, len(combos)
+	case slot == 0 || slot > len(combos):
+		return nil, combos, 0
+	}
+	return slices.Concat(combos[:slot-1], combos[slot:]), combos[slot-1 : slot], slot - 1
+}
+
+// bindKeyAt binds action id to k in place of the keys slot names. Every
+// overlapping action k triggered yields k and takes those keys that do not
+// clash in its scope: 交换.
+func (a *app) bindKeyAt(id keyActionID, slot int, k keyCombo) {
 	b := a.snapshotBindings()
-	oldKeys := b[id].combos
-	b[id] = bind([]keyCombo{k})
+	kept, oldKeys, at := slotKeys(b[id].combos, slot)
+	if slices.Contains(kept, k) { // it has k already, elsewhere among its keys
+		b[id] = bind(kept)
+	} else {
+		b[id] = bind(slices.Insert(slices.Clone(kept), at, k))
+	}
 	for _, other := range keyOwners(&b, id, actNone, k) {
 		rest := slices.DeleteFunc(slices.Clone(b[other].combos), func(c keyCombo) bool { return c == k })
 		for _, old := range oldKeys {
@@ -632,13 +745,26 @@ func (a *app) bindKey(id keyActionID, k keyCombo) {
 		b[other] = bind(rest)
 	}
 	a.setKeyBindings(b)
+	if slot < 0 {
+		a.toast = "「" + keyActions[id].what + "」加上了 " + k.label()
+		return
+	}
 	a.toast = "「" + keyActions[id].what + "」改用 " + k.label()
+}
+
+// unbindKey takes the key in slot from action id, all of them for 0.
+func (a *app) unbindKey(id keyActionID, slot int) {
+	b := a.snapshotBindings()
+	kept, _, _ := slotKeys(b[id].combos, slot)
+	b[id] = bind(append([]keyCombo{}, kept...))
+	a.setKeyBindings(b)
 }
 
 // keyRecording is 快捷键 waiting for the key of action id, or, once a key
 // another action has came, for 交换 or 取消.
 type keyRecording struct {
 	id    keyActionID
+	slot  int  // which of its keys the new one replaces, from 1; 0 for all, -1 for none
 	focus bool // the recorder takes the keyboard focus as it shows
 	combo keyCombo
 	other keyActionID // first conflicting action, actNone before one came
@@ -659,17 +785,15 @@ func (a *app) recordKey(ev ui.InputEvent) {
 	}
 	// Keep Backspace available to existing back and file actions.
 	if (r.id == actPrev || r.id == actNext) && ev.Mods == 0 && ev.Key == ui.KeyBackspace {
-		b := a.snapshotBindings()
-		b[r.id] = bind([]keyCombo{})
-		a.setKeyBindings(b)
+		a.unbindKey(r.id, max(r.slot, 0))
 		a.keyRec = nil
 		return
 	}
 	if keyActions[r.id].scope == scopeGlobal {
 		if !globalKeyOK(k) {
-			r.note = "隐身模式在别的程序里也生效，要带 " + modNames[0].label + "、" + modNames[1].label + " 或 " + modNames[3].label + "，或者用 F1～F12"
+			r.note = "隐身模式在别的程序里也生效，要带 " + modNames[0].label + "、" + modNames[1].label + " 或 " + modNames[3].label + "，或者用 F1～F24"
 			if r.id == actGlobalPlay {
-				r.note = "全局播放 / 暂停在别的程序里也生效，要带 " + modNames[0].label + "、" + modNames[1].label + " 或 " + modNames[3].label + "，或者用 F1～F12"
+				r.note = "全局播放 / 暂停在别的程序里也生效，要带 " + modNames[0].label + "、" + modNames[1].label + " 或 " + modNames[3].label + "，或者用 F1～F24"
 			}
 			return
 		}
@@ -684,14 +808,18 @@ func (a *app) recordKey(ev ui.InputEvent) {
 	b := a.snapshotBindings()
 	if owners := keyOwners(&b, r.id, actNone, k); len(owners) > 0 {
 		r.combo, r.other = k, owners[0]
-		if len(owners) == 1 {
-			r.note = k.label() + " 已用于「" + keyActions[owners[0]].what + "」，交换后它改用 " + a.bound(r.id).name
+		_, given, _ := slotKeys(b[r.id].combos, r.slot)
+		gets := bind(given).name
+		if r.slot < 0 {
+			r.note = k.label() + " 已用于「" + keyActions[owners[0]].what + "」，继续后那边不再用这个键"
+		} else if len(owners) == 1 {
+			r.note = k.label() + " 已用于「" + keyActions[owners[0]].what + "」，交换后它改用 " + gets
 		} else {
-			r.note = fmt.Sprintf("%s 已用于「%s」等 %d 项，交换后它们改用 %s", k.label(), keyActions[owners[0]].what, len(owners), a.bound(r.id).name)
+			r.note = fmt.Sprintf("%s 已用于「%s」等 %d 项，交换后它们改用 %s", k.label(), keyActions[owners[0]].what, len(owners), gets)
 		}
 		return
 	}
-	a.bindKey(r.id, k)
+	a.bindKeyAt(r.id, r.slot, k)
 	a.keyRec = nil
 }
 
@@ -846,7 +974,7 @@ func bossKeyLabel(k keyCombo) string {
 }
 
 func isFunctionKey(k ui.Key) bool {
-	return k >= ui.KeyF1 && k <= ui.KeyF12
+	return k >= ui.KeyF1 && k <= ui.KeyF24
 }
 
 // validateBossKey checks whether k is safe to register as a system-wide boss key.
@@ -856,8 +984,8 @@ func validateBossKey(k keyCombo) (string, bool) {
 	}
 	if !isFunctionKey(k.key) && k.mods&(ui.Ctrl|ui.Alt|ui.Super) == 0 {
 		return onOff(runtime.GOOS == "darwin",
-			"全局老板键请搭配 Ctrl / Option / ⌘ 等修饰键，或使用 F1–F12",
-			"全局老板键请搭配 Ctrl / Alt 等修饰键，或使用 F1–F12"), false
+			"全局老板键请搭配 Ctrl / Option / ⌘ 等修饰键，或使用 F1–F24",
+			"全局老板键请搭配 Ctrl / Alt 等修饰键，或使用 F1–F24"), false
 	}
 	switch {
 	case k.mods == ui.Cmd|ui.Shift && k.key == ui.KeyT:

@@ -721,8 +721,8 @@ var enText = map[string]string{
 	"全%d集":   "%d episodes",
 	"全剧播放完毕": "Finished the whole series",
 	"全局快捷键，按下立即暂停并隐藏到托盘，再按恢复":                    "Global shortcut to pause and hide to tray immediately; press again to restore",
-	"全局老板键请搭配 Ctrl / Alt 等修饰键，或使用 F1–F12":        "Global boss key requires Ctrl / Alt or F1–F12",
-	"全局老板键请搭配 Ctrl / Option / ⌘ 等修饰键，或使用 F1–F12": "Global boss key requires Ctrl / Option / ⌘ or F1–F12",
+	"全局老板键请搭配 Ctrl / Alt 等修饰键，或使用 F1–F24":        "Global boss key requires Ctrl / Alt or F1–F24",
+	"全局老板键请搭配 Ctrl / Option / ⌘ 等修饰键，或使用 F1–F24": "Global boss key requires Ctrl / Option / ⌘ or F1–F24",
 	"全屏":  "Fullscreen",
 	"全球榜": "Global charts",
 	"全球正在进行的实时直播（原生 HLS 播放）": "Live streams happening around the world (native HLS playback)",
@@ -2999,7 +2999,7 @@ var enText = map[string]string{
 	"隐身模式已关闭": "Stealth mode is off",
 	"隐身模式已开启：鼠标移出窗口就隐藏并暂停，移回来就恢复":            "Stealth mode is on: the window vanishes and pauses as the pointer leaves it, and resumes as the pointer returns",
 	"开关隐身模式，在别的程序里也能按；隐身时鼠标移回窗口原来的位置也会出现":    "Turns stealth mode on or off, from other apps too. A hidden window also comes back as the pointer returns to where it was",
-	"隐身模式在别的程序里也生效，要带 %s、%s 或 %s，或者用 F1～F12": "Stealth mode's key works in other apps too, so it needs %s, %s or %s, or use F1–F12",
+	"隐身模式在别的程序里也生效，要带 %s、%s 或 %s，或者用 F1～F24": "Stealth mode's key works in other apps too, so it needs %s, %s or %s, or use F1–F24",
 	"窗口还没打开":          "The window isn't open yet",
 	"窗口透明度":           "Window opacity",
 	"立即收听":            "Listen now",
@@ -3242,7 +3242,7 @@ var enText = map[string]string{
 	"左中右":                 "L / C / R",
 	"翻页或双页模式下点击正文与左右滑动翻页（开启时停用正文划词）": "Tap body or swipe left/right to turn pages in paged or dual-page mode (disables text selection while enabled)",
 	"老板键": "Boss key",
-	"老板键在别的程序里也生效，要带 %s、%s 或 %s，或者用 F1～F12": "The boss key works in other apps too, so it needs %s, %s or %s, or use F1–F12",
+	"老板键在别的程序里也生效，要带 %s、%s 或 %s，或者用 F1～F24": "The boss key works in other apps too, so it needs %s, %s or %s, or use F1–F24",
 	"老板键已设为 %s":     "Boss key set to %s",
 	"老板键配置无效，请重新设置": "Invalid boss key; please set it again",
 	"聚会":    "Party",
@@ -3903,7 +3903,7 @@ var enText = map[string]string{
 	// 全局播放 / 暂停 (#531)
 	"全局播放 / 暂停": "Global play / pause",
 	"暂停或继续当前播放，不隐藏窗口；在别的程序里也能按":                   "Pauses or resumes current playback without hiding the window, from other apps too",
-	"全局播放 / 暂停在别的程序里也生效，要带 %s、%s 或 %s，或者用 F1～F12": "Global play / pause works in other apps too, so it needs %s, %s or %s, or use F1–F12",
+	"全局播放 / 暂停在别的程序里也生效，要带 %s、%s 或 %s，或者用 F1～F24": "Global play / pause works in other apps too, so it needs %s, %s or %s, or use F1–F24",
 
 	// B站关注直播 (2311b09)
 	"关注直播":              "Following live",

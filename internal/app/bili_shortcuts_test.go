@@ -330,6 +330,9 @@ func TestBiliBackShortcutAcrossPagesAndRebinding(t *testing.T) {
 	tt.Frame()
 	tt.Key(0, ui.KeyK)
 	tt.Frame()
+	for len(a.bound(actBiliBack).combos) > 1 { // its other keys, each on its own
+		a.unbindKey(actBiliBack, 2)
+	}
 	if a.bound(actBiliLike).name != "U" || a.bound(actBiliBack).name != "K" {
 		t.Fatalf("rebound names: like=%q back=%q, want U / K", a.bound(actBiliLike).name, a.bound(actBiliBack).name)
 	}

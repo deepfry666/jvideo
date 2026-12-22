@@ -1140,15 +1140,14 @@ func (bw *biliWindow) registerShortcuts(c *ui.Context, root ui.Element, blocked 
 			bw.close()
 		}
 	})
-	c.OnWindowShortcut(ui.Cmd|ui.Shift, ui.KeyT, func() {
-		if !c.ShortcutRepeated() {
+	a.windowActions(c, blocked, func(id keyActionID) {
+		if id == actWindowPin {
 			bw.togglePin()
+			return
 		}
-	})
-	c.OnWindowShortcut(ui.Cmd, ui.KeyEqual, func() { a.stepZoom(1); a.redraw() })
-	c.OnWindowShortcut(ui.Cmd|ui.Shift, ui.KeyEqual, func() { a.stepZoom(1); a.redraw() })
-	c.OnWindowShortcut(ui.Cmd, ui.KeyMinus, func() { a.stepZoom(-1); a.redraw() })
-	c.OnWindowShortcut(ui.Cmd, ui.Key0, func() { a.stepZoom(0); a.redraw() })
+		a.mainWindowAction(id) // the zoom, which every window shares
+		a.redraw()
+	}, actWindowPin, actZoomIn, actZoomOut, actZoomReset)
 
 	if blocked || bp == nil {
 		return
