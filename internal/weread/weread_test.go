@@ -414,6 +414,36 @@ func TestTxtTrial(t *testing.T) {
 	}
 }
 
+// Recent is the site's 最近阅读 and the books read here, off the shelf, each at
+// its latest progress; what only fills the site's row stays out.
+func TestRecent(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/api/storyfeed/getRecentBooks":
+			fmt.Fprint(w, `{"items":[{"reason":"最近阅读","book":{"bookId":"p1","title":"手机读的"}},{"reason":"书架","book":{"bookId":"s1"}},{"reason":"","book":{"bookId":"x1","title":"推荐"}}]}`)
+		case "/web/book/getProgress":
+			switch id := r.URL.Query().Get("bookId"); id {
+			case "p1", "h1":
+				fmt.Fprint(w, `{"book":{"chapterUid":3,"progress":12,"updateTime":2000}}`)
+			case "never":
+				fmt.Fprint(w, `{}`)
+			default:
+				t.Errorf("asked for the progress of %s", id)
+			}
+		}
+	}))
+	defer srv.Close()
+	got, err := New(Config{BaseURL: srv.URL}).Recent(t.Context(), []Book{{ID: "s1"}}, []string{"h1", "s1", "p1", "never"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	at := time.Unix(2000, 0)
+	want := []Book{{ID: "p1", Title: "手机读的", Note: "已读 12%", Progress: 12, ReadAt: at}, {ID: "h1", Note: "已读 12%", Progress: 12, ReadAt: at}}
+	if !slices.Equal(got, want) {
+		t.Errorf("got %+v, want %+v", got, want)
+	}
+}
+
 func TestExpiredForGood(t *testing.T) {
 	f, c := newFakeSite(t)
 	_ = c.signIn("777", "old")

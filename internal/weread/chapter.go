@@ -1,6 +1,7 @@
 package weread
 
 import (
+	"cmp"
 	"html"
 	"regexp"
 	"strconv"
@@ -31,13 +32,16 @@ type node struct {
 	tag, text string
 	attrs     map[string]string
 	kids      []*node
+	boxRatio  float64 // the svg's it is in
 }
 
 var (
-	blockTags = tagSet("p div h1 h2 h3 h4 h5 h6 li blockquote section article pre td th caption dt dd")
-	voidTags  = tagSet("br img hr link meta input area base col embed source track wbr param")
-	attrRe    = regexp.MustCompile(`([A-Za-z_:][-A-Za-z0-9_:.]*)\s*=\s*(?:"([^"]*)"|'([^']*)')`)
-	remoteRe  = regexp.MustCompile(`^https?://`)
+	blockTags  = tagSet("p div h1 h2 h3 h4 h5 h6 li blockquote section article pre td th caption dt dd figure figcaption")
+	glyphClass = regexp.MustCompile(`(?i)s-pic|inline|emot|emoji|icon`)
+	pxRe       = regexp.MustCompile(`(?i)^\d+(?:\.\d+)?(?:px)?$`)
+	voidTags   = tagSet("br img hr link meta input area base col embed source track wbr param")
+	attrRe     = regexp.MustCompile(`([A-Za-z_:][-A-Za-z0-9_:.]*)\s*=\s*(?:"([^"]*)"|'([^']*)')`)
+	remoteRe   = regexp.MustCompile(`(?i)^https?://`)
 )
 
 func tagSet(s string) map[string]bool {
@@ -140,7 +144,7 @@ func (n *node) gather(b *strings.Builder, imgs *[]*node) {
 		switch k.tag {
 		case "":
 			b.WriteString(strings.NewReplacer(InlineMark, "", lineCut, "").Replace(k.text))
-		case "img":
+		case "img", "image":
 			b.WriteString(InlineMark)
 			*imgs = append(*imgs, k)
 		case "br":
@@ -157,61 +161,124 @@ func (n *node) gather(b *strings.Builder, imgs *[]*node) {
 	}
 }
 
-func (n *node) num(name string) float64 {
-	v, _ := strconv.ParseFloat(strings.TrimSuffix(strings.TrimSpace(n.attrs[name]), "px"), 64)
-	return max(0, v)
+// px is a length in pixels, 0 for a percentage or none.
+func (n *node) px(names ...string) float64 {
+	for _, name := range names {
+		raw := strings.TrimSpace(n.attrs[name])
+		if !pxRe.MatchString(raw) {
+			continue
+		}
+		if v, _ := strconv.ParseFloat(strings.TrimSuffix(strings.ToLower(raw), "px"), 64); v > 0 {
+			return v
+		}
+	}
+	return 0
 }
 
+func (n *node) footnote() bool { return strings.Contains(strings.ToLower(n.attrs["class"]), "note") }
+
 // picture is an img's address, "" for one that is no part of the text: a
-// footnote's marker or a local path.
+// footnote's marker or a local path. A page that loads its pictures late
+// keeps the address aside; an svg's image has it in a link.
 func (n *node) picture() string {
-	src := strings.TrimSpace(n.attrs["src"])
-	if !remoteRe.MatchString(src) || strings.Contains(strings.ToLower(n.attrs["class"]), "note") {
+	if n.footnote() {
 		return ""
 	}
-	return src
+	for _, name := range []string{"src", "data-src", "data-original", "xlink:href", "href"} {
+		src := strings.TrimSpace(n.attrs[name])
+		if strings.HasPrefix(src, "//") {
+			src = "https:" + src
+		}
+		if remoteRe.MatchString(src) {
+			return src
+		}
+	}
+	return ""
+}
+
+// glyph reports whether a picture among text stands for a character or a
+// button, and so stays in its sentence, where a figure does not.
+func (n *node) glyph() bool {
+	if glyphClass.MatchString(n.attrs["class"]) {
+		return true
+	}
+	w, h := n.px("data-w", "width"), n.px("data-h", "height")
+	return w > 0 && w < 60 || h > 0 && h < 48
+}
+
+// ratio is a picture's height over its width, 0 when unknown.
+func (n *node) ratio() float64 {
+	if v, _ := strconv.ParseFloat(strings.TrimSpace(n.attrs["data-ratio"]), 64); v > 0 {
+		return v
+	}
+	if w, h := n.px("data-w", "data-w-new", "width"), n.px("data-h", "height"); w > 0 && h > 0 {
+		return h / w
+	}
+	return n.boxRatio
+}
+
+// viewRatio is an svg's height over its width.
+func (n *node) viewRatio() float64 {
+	if box := strings.FieldsFunc(n.attrs["viewbox"], func(r rune) bool { return r == ',' || unicode.IsSpace(r) }); len(box) == 4 {
+		w, _ := strconv.ParseFloat(box[2], 64)
+		h, _ := strconv.ParseFloat(box[3], 64)
+		if w > 0 && h > 0 {
+			return h / w
+		}
+	}
+	if w, h := n.px("width"), n.px("height"); w > 0 && h > 0 {
+		return h / w
+	}
+	return 0
 }
 
 // parseChapter flattens a chapter's XHTML into paragraphs, one for each block
 // element with text, and its pictures.
 func parseChapter(xhtml string) (paras []string, images []Image) {
-	addPictures := func(imgs []*node) {
-		for _, im := range imgs {
-			src, w := im.picture(), im.num("data-w")
-			if src == "" || w > 0 && w < 60 { // icons
-				continue
-			}
-			ratio := im.num("data-ratio")
-			if ratio == 0 {
-				h := im.num("data-h")
-				if h == 0 {
-					h = im.num("height")
-				}
-				if w == 0 {
-					w = im.num("width")
-				}
-				if w > 0 {
-					ratio = h / w
-				}
-			}
-			images = append(images, Image{Index: len(paras), URL: src, Ratio: ratio})
-			paras = append(paras, "")
+	addPicture := func(im *node) {
+		src, w := im.picture(), im.px("data-w", "data-w-new", "width")
+		if src == "" || w > 0 && w < 60 { // icons
+			return
 		}
+		images = append(images, Image{Index: len(paras), URL: src, Ratio: im.ratio()})
+		paras = append(paras, "")
 	}
-	addText := func(text string, imgs []*node) {
-		pieces := strings.Split(text, InlineMark)
-		out := pieces[0]
-		for i, piece := range pieces[1:] {
-			if src := imgs[i].picture(); src != "" {
-				images = append(images, Image{Index: len(paras), URL: src, Ratio: imgs[i].num("data-ratio"), Inline: true})
-				out += InlineMark
-			}
-			out += piece
+	addText := func(text string, glyphs []*node) {
+		text = trim(text)
+		if trim(strings.ReplaceAll(text, InlineMark, "")) == "" {
+			return
 		}
-		paras = append(paras, out)
+		for _, im := range glyphs {
+			images = append(images, Image{Index: len(paras), URL: im.picture(), Ratio: im.ratio(), Inline: true})
+		}
+		paras = append(paras, text)
 	}
-	// A basemap page's pictures are textures made for the web page's own
+	// add adds a block's text, a figure in the midst of it on its own between
+	// what comes before and after, as a tutorial's screenshots are (#203). A
+	// basemap page's pictures are textures made for the web page's own
 	// background, blank on paper: its text shows without them.
+	add := func(text string, imgs []*node, decor bool) {
+		pieces := strings.Split(text, InlineMark)
+		alone := trim(strings.Join(pieces, "")) == ""
+		run := pieces[0]
+		var glyphs []*node
+		for i, im := range imgs {
+			switch {
+			case im.picture() == "":
+			case !alone && im.glyph():
+				run += InlineMark
+				glyphs = append(glyphs, im)
+			default:
+				addText(run, glyphs)
+				run, glyphs = "", nil
+				if !decor {
+					addPicture(im)
+				}
+			}
+			run += pieces[i+1]
+		}
+		addText(run, glyphs)
+	}
 	var walk func(n *node, decor bool)
 	walk = func(n *node, decor bool) {
 		for _, k := range n.kids {
@@ -226,37 +293,46 @@ func parseChapter(xhtml string) (paras []string, images []Image) {
 				// of its own, as the web reader shows it (upstream #1218).
 				text, from, at := "", 0, 0 // imgs[from:at] are text's
 				flush := func() {
-					if t := trim(text); strings.ReplaceAll(t, InlineMark, "") != "" {
-						addText(t, imgs[from:at])
-					}
+					add(text, imgs[from:at], decor)
 					text, from = "", at
 				}
 				for line := range strings.SplitSeq(b.String(), lineCut) {
 					n := strings.Count(line, InlineMark)
 					if n > 0 && trim(strings.ReplaceAll(line, InlineMark, "")) == "" {
 						flush()
-						at += n
-						if !decor {
-							addPictures(imgs[from:at])
-						}
-						from = at
+						text, at = line, at+n
+						flush()
 						continue
 					}
 					text += line
 					at += n
 				}
 				flush()
-			case k.tag == "img":
+			case k.tag == "img" || k.tag == "image":
 				if !decor {
-					addPictures([]*node{k})
+					addPicture(k)
 				}
 			default:
 				walk(k, decor)
 			}
 		}
 	}
-	walk(parseMarkup(strings.ReplaceAll(strings.ReplaceAll(xhtml, "\r\n", "\n"), "\r", "\n")), false)
+	doc := parseMarkup(strings.ReplaceAll(strings.ReplaceAll(xhtml, "\r\n", "\n"), "\r", "\n"))
+	doc.fitImages(0)
+	walk(doc, false)
 	return paras, images
+}
+
+// fitImages gives each svg's images the ratio of the page it draws, for those
+// without one of their own.
+func (n *node) fitImages(ratio float64) {
+	if n.tag == "svg" {
+		ratio = cmp.Or(n.viewRatio(), ratio)
+	}
+	n.boxRatio = ratio
+	for _, k := range n.kids {
+		k.fitImages(ratio)
+	}
 }
 
 func splitLines(s string) []string {

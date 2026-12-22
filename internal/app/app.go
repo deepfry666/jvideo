@@ -5516,6 +5516,9 @@ func (a *app) followWhileMinimized(w *mygo.Window) {
 	w.OnFocus(func() {
 		a.awayMainOff = false
 		a.syncFollowAway()
+		if w == a.win {
+			a.wrCameBack()
+		}
 	})
 	w.OnClosed(func() {
 		a.awayMainMin, a.awayMainOff = false, false
