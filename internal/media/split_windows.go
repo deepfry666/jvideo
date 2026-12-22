@@ -624,7 +624,7 @@ func (l *Live) restoreNative(old *ui.VideoPlayer, oldErr error) bool {
 					split.close()
 				}
 				if oldVP != nil {
-					closeWindowsPlayer(oldVP)
+					closeWindowsPlayerAsync(oldVP)
 				}
 			})
 			loop, muted, paused, speed := l.loop, l.muted, l.paused, l.speed
