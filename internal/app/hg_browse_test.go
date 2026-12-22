@@ -288,7 +288,7 @@ func newHGTestApp(t *testing.T, svc hg.Service) (*app, *ui.Tester) {
 
 func waitUntil(t *testing.T, a *app, tt *ui.Tester, desc string, cond func() bool) {
 	t.Helper()
-	deadline := time.After(5 * time.Second)
+	deadline := time.After(waitLimit)
 	tick := time.NewTicker(10 * time.Millisecond)
 	defer tick.Stop()
 	for !cond() {
