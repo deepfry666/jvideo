@@ -34,7 +34,9 @@ func TestShareGroupRowMatching1264(t *testing.T) {
 		runner("runShort", Sharee{Group: true, ID: "57", Name: "测试"}) +
 		runner("runEmoji", Sharee{Group: true, ID: "58", Name: "开心[捂脸]群"}) +
 		shareGroup1264Cases
-	if out, err := exec.CommandContext(t.Context(), node, "-e", js).CombinedOutput(); err != nil {
+	cmd := exec.CommandContext(t.Context(), node, "-")
+	cmd.Stdin = strings.NewReader(js) // too long for a Windows command line
+	if out, err := cmd.CombinedOutput(); err != nil {
 		t.Fatalf("group share 1264: %v: %s", err, out)
 	}
 }
