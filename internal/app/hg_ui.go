@@ -1143,7 +1143,8 @@ func hgSoftTag(c *ui.Context, tag string) {
 // hgInfoDrawerBody is the player drawer's 简介 (#356), the 基本信息 of
 // Hongguo's detail page: score, 追剧 count and episodes, then the synopsis
 // in full, wrapping and scrolling, the tags and the cast.
-func hgInfoDrawerBody(c *ui.Context, s hg.Series) {
+func (a *app) hgInfoDrawerBody(c *ui.Context, h *hgApp, hp *hgPlayer) {
+	s := hp.series
 	ui.Scroll(c.Key("hg-drawer-info")).Grow(1).Padding(14, 14, 16, 14).Gap(14).Children(func() {
 		ui.Row(c).Gap(8).Children(func() {
 			stat := func(value, label string) {
@@ -1168,6 +1169,7 @@ func hgInfoDrawerBody(c *ui.Context, s hg.Series) {
 		if len(s.Actors) > 0 {
 			ui.Text(c, tl("主演："+strings.Join(s.Actors, "、"))).FontSize(12.5).TextColor(pal.muted)
 		}
+		a.hgInfoAuthorSection(c, h, hp)
 	})
 }
 
@@ -1259,6 +1261,9 @@ func (a *app) hgDetailView(c *ui.Context, h *hgApp, p *hgPage) {
 						hgSoftTag(c, tag)
 					}
 				})
+
+				// Clickable author pill -> expandable 同作者其他剧集 (#1268)
+				a.hgDetailAuthorPill(c, h, p)
 
 				// Clickable actor pills -> hgPagePerson
 				if len(s.Actors) > 0 {
@@ -1424,6 +1429,9 @@ func (a *app) hgDetailView(c *ui.Context, h *hgApp, p *hgPage) {
 				})
 			}
 		})
+
+		// The author's other dramas, asked for only when opened (#208).
+		a.hgDetailAuthorSection(c, h, p)
 
 		// Series reviews section
 		a.hgDetailReviewsSection(c, h, p)

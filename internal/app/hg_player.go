@@ -125,6 +125,7 @@ type hgPlayer struct {
 	series      hg.Series
 	episodes    []hg.Episode
 	seasons     []hg.Season
+	authorWorks hgAuthorWorksState
 	epIdx       int
 	epGroup     int
 	preview     *hgSeasonPreview
@@ -3308,7 +3309,7 @@ func (a *app) hgEpisodeDrawer(c *ui.Context, h *hgApp, hp *hgPlayer) {
 
 		switch hp.drawerTab {
 		case hgDrawerTabInfo:
-			hgInfoDrawerBody(c, hp.series)
+			a.hgInfoDrawerBody(c, h, hp)
 			return
 		case hgDrawerTabComments:
 			a.hgCommentsDrawerBody(c, h, hp)
