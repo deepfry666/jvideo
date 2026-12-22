@@ -2357,9 +2357,13 @@ func TestVideoFeedbackMenuAndSkip(t *testing.T) {
 
 // waitFor runs what a posts and frames, as the window would, until ok or a
 // second has passed.
+// waitLimit is how long the tests wait for what goes on in the background:
+// long, as a CI machine may give it no turn for seconds (#187).
+const waitLimit = 20 * time.Second
+
 func waitFor(t *testing.T, a *app, tt *ui.Tester, ok func() bool) {
 	t.Helper()
-	for range 100 {
+	for deadline := time.Now().Add(waitLimit); time.Now().Before(deadline); {
 		select {
 		case fn := <-a.posted:
 			fn()
