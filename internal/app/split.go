@@ -36,10 +36,8 @@ type splitState struct {
 	seeking       bool    // the side's progress bar is being dragged
 	seekAt        float32 // where along it, 0 to 1
 
-	menu       sideMenuKind // the side bar's open menu, one at a time (split_controls.go)
-	reveal     bool         // 选集 scrolls to the episode playing as it opens
-	volumeRect ui.Rect      // the side's volume slider as laid out last: one hover target with its button
-	volumeHeld bool         // the side's volume slider is being dragged
+	menu   sideMenuKind // the side bar's open menu, one at a time (split_controls.go)
+	reveal bool         // 选集 scrolls to the episode playing as it opens
 }
 
 // setSide puts m in the side pane. The side bar's menus and its seek drag

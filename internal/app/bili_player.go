@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"io"
 	"log"
-	"math"
 	"net/url"
 	"runtime"
 	"strconv"
@@ -3454,17 +3453,11 @@ func (a *app) biliQualityMenu(c *ui.Context, bp *biliPlayer) {
 	label := bp.qualityLabel()
 	btn := chip(c.Key("bili-quality"), label, bp.pb.Quality > 0)
 	btn.Label(tl("清晰度：" + label))
-	if btn.Clicked() {
-		bp.qualityOpen = !bp.qualityOpen
-		if bp.qualityOpen {
-			bp.speedOpen, bp.volumeOpen, bp.dmSettingsOpen, bp.subtitleOpen, bp.chaptersOpen, bp.coinOpen = false, false, false, false, false, false
-		}
-	}
 	menuW := float32(154)
 	if bp.pb.VIPProviderName != "" {
 		menuW = 248
 	}
-	barMenu(c, "bili-quality-menu", btn, &bp.qualityOpen, menuW, func() {
+	a.pickerMenu(c, "bili-quality-menu", btn, &bp.qualityOpen, menuW, func() {
 		if bp.pb.VIPProviderName != "" {
 			ui.Column(c.Key("bili-quality-vip-hint")).FillWidth().Padding(6, 10, 8, 10).Gap(6).Children(func() {
 				ui.Text(c, tl("正在使用大会员账号 "+bp.pb.VIPProviderName+" 的清晰度")).
@@ -3487,15 +3480,7 @@ func (a *app) biliAudioMenu(c *ui.Context, bp *biliPlayer) {
 	}
 	btn := chip(c.Key("bili-audio"), bp.pb.AudioQualityLabel, true)
 	btn.Label(tl("音质：" + bp.pb.AudioQualityLabel))
-	if btn.Clicked() {
-		bp.audioOpen = !bp.audioOpen
-		if bp.audioOpen {
-			bp.qualityOpen, bp.speedOpen, bp.volumeOpen, bp.dmSettingsOpen = false, false, false, false
-			bp.subtitleOpen, bp.chaptersOpen, bp.coinOpen, bp.favOpen = false, false, false, false
-			bp.sponsor.menuOpen, bp.accel.menuOpen = false, false
-		}
-	}
-	barMenu(c, "bili-audio-menu", btn, &bp.audioOpen, 154, func() {
+	a.pickerMenu(c, "bili-audio-menu", btn, &bp.audioOpen, 154, func() {
 		for _, opt := range bp.pb.AcceptAudioQualities {
 			if choice(c, opt.Label, opt.QN == bp.pb.AudioQuality).Clicked() {
 				bp.audioOpen = false
@@ -3518,13 +3503,7 @@ func (a *app) biliSpeedMenu(c *ui.Context, bp *biliPlayer) {
 	}
 	btn := chip(c.Key("bili-speed"), label, curSpeed != 1)
 	btn.Label(tl("倍速：" + label))
-	if btn.Clicked() {
-		bp.speedOpen = !bp.speedOpen
-		if bp.speedOpen {
-			bp.audioOpen, bp.qualityOpen, bp.volumeOpen, bp.dmSettingsOpen, bp.subtitleOpen, bp.chaptersOpen, bp.coinOpen = false, false, false, false, false, false, false
-		}
-	}
-	barMenu(c, "bili-speed-menu", btn, &bp.speedOpen, 84, func() {
+	a.pickerMenu(c, "bili-speed-menu", btn, &bp.speedOpen, 84, func() {
 		for _, sp := range speeds {
 			name := strconv.FormatFloat(sp, 'f', -1, 64) + "x"
 			if choice(c, name, sp == curSpeed).Clicked() {
@@ -3546,34 +3525,10 @@ func (a *app) biliVolumeButton(c *ui.Context, bp *biliPlayer) {
 		nudge = bp.owner.nudgeVolume
 	}
 	btn := iconButton(c.Key("bili-volume"), icon, 17, white, "音量").HandleInput(a.volumeWheel(nudge))
-	if btn.Clicked() {
-		bp.volumeOpen = !bp.volumeOpen
-		if bp.volumeOpen {
-			bp.audioOpen, bp.qualityOpen, bp.speedOpen, bp.dmSettingsOpen, bp.subtitleOpen, bp.chaptersOpen, bp.coinOpen = false, false, false, false, false, false, false
-		}
-	}
 	a.volumeMenu(c, "bili-volume-menu", btn, &bp.volumeOpen, nudge, func() {
-		loud := vol
-		if muted {
-			loud = 0
-		}
-		ui.Text(c, tl(fmt.Sprint(int(math.Round(loud*100))))).FontSize(12).TextColor(vid.text).AlignSelf(ui.Center).Margin(4, 0)
-		const knob, track = 14, 4
-		v := loud
-		sl := ui.SliderBase(c.Key("bili-volume-slider"), &v, 0, 1).Vertical().Size(knob+12, 110).PaddingY(knob / 2).Step(0.01).
-			AlignSelf(ui.Center).FocusRing(false).Label(tl("音量大小"))
-		if sl.Changed() {
+		if v, ok := a.volumeControl(c, "bili-volume", "音量大小", onOff(muted, 0, vol), &a.bar().held); ok {
 			a.biliSetVolumeFor(bp, v, false)
 		}
-		accent := pal.accent
-		sl.Draw(func(p *ui.Painter, r ui.Rect) {
-			top, foot := r.Y+knob/2, r.Y+r.H-knob/2
-			x := r.X + (r.W-track)/2
-			y := foot - (foot-top)*float32(v)
-			p.Fill(ui.Rect{X: x, Y: top - track/2, W: track, H: foot - top + track}, ui.RGBA(255, 255, 255, 0.2), track/2)
-			p.Fill(ui.Rect{X: x, Y: y, W: track, H: foot - y + track/2}, accent, track/2)
-			p.Fill(ui.Rect{X: r.X + (r.W-knob)/2, Y: y - knob/2, W: knob, H: knob}, white, knob/2)
-		})
 		m := iconButton(c.Key("bili-mute"), onOff(muted, iconMuted, iconVolume), 15, vid.text, onOff(muted, "取消静音", "静音")).AlignSelf(ui.Center)
 		if m.Clicked() {
 			nextVol := vol
@@ -3582,7 +3537,7 @@ func (a *app) biliVolumeButton(c *ui.Context, bp *biliPlayer) {
 			}
 			a.biliSetVolumeFor(bp, nextVol, !muted)
 		}
-	}, nil)
+	})
 }
 
 // --- Right Sidebar (Classic UP/Bangumi Card or Immersive Integrated Meta + Tabs) ---

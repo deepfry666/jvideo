@@ -2,7 +2,6 @@ package app
 
 import (
 	"fmt"
-	"math"
 	"strings"
 	"time"
 
@@ -1224,13 +1223,7 @@ func (a *app) neteasePlayerBar(c *ui.Context, n *neteaseApp) {
 			qBtn.Children(func() {
 				ui.Text(c, tl(p.quality.Label())).FontSize(11.5).FontWeight(600).TextColor(onOff(n.qualityOpen, pal.accent, pal.text)).SingleLine()
 			})
-			if qBtn.Clicked() {
-				n.qualityOpen = !n.qualityOpen
-				if n.qualityOpen {
-					n.volumeOpen = false
-				}
-			}
-			barMenu(c, "netease-quality-menu", qBtn, &n.qualityOpen, 148, func() {
+			a.pickerMenu(c, "netease-quality-menu", qBtn, &n.qualityOpen, 148, func() {
 				for _, q := range netease.AllQualities {
 					qual := q
 					active := p.quality == qual
@@ -1258,33 +1251,10 @@ func (a *app) neteasePlayerBar(c *ui.Context, n *neteaseApp) {
 				vIcon = iconMuted
 			}
 			vBtn := iconButton(c.Key("np-volume"), vIcon, 17, pal.text, "音量")
-			if vBtn.Clicked() {
-				n.volumeOpen = !n.volumeOpen
-				if n.volumeOpen {
-					n.qualityOpen = false
-				}
-			}
-			barMenu(c, "netease-volume-menu", vBtn, &n.volumeOpen, 48, func() {
-				ui.Text(c, tl(fmt.Sprint(int(math.Round(a.loudness()*100))))).FontSize(12).TextColor(vid.text).AlignSelf(ui.Center).Margin(4, 0)
-				const knob, track = 14, 4
-				v := a.volume
-				if a.muted {
-					v = 0
-				}
-				sl := ui.SliderBase(c.Key("np-volume-slider"), &v, 0, 1).Vertical().Size(knob+12, 110).PaddingY(knob / 2).Step(0.01).
-					AlignSelf(ui.Center).FocusRing(false).Label(tl("音量大小"))
-				if sl.Changed() {
+			a.volumeMenu(c, "netease-volume-menu", vBtn, &n.volumeOpen, a.nudgeVolume, func() {
+				if v, ok := a.volumeControl(c, "np-volume", "音量大小", a.loudness(), &a.bar().held); ok {
 					a.setVolume(v, false)
 				}
-				accent := pal.accent
-				sl.Draw(func(painter *ui.Painter, r ui.Rect) {
-					top, foot := r.Y+knob/2, r.Y+r.H-knob/2
-					x := r.X + (r.W-track)/2
-					y := foot - (foot-top)*float32(v)
-					painter.Fill(ui.Rect{X: x, Y: top - track/2, W: track, H: foot - top + track}, ui.RGBA(255, 255, 255, 0.2), track/2)
-					painter.Fill(ui.Rect{X: x, Y: y, W: track, H: foot - y + track/2}, accent, track/2)
-					painter.Fill(ui.Rect{X: r.X + (r.W-knob)/2, Y: y - knob/2, W: knob, H: knob}, white, knob/2)
-				})
 				m := iconButton(c.Key("np-mute"), onOff(a.muted, iconMuted, iconVolume), 15, vid.text, onOff(a.muted, "取消静音", "静音")).AlignSelf(ui.Center)
 				if m.Clicked() {
 					if a.volume == 0 {
