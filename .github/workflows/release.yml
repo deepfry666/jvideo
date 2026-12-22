@@ -1,14 +1,23 @@
 name: 发布 Jvideo 正式版
 
+run-name: 发布 ${{ inputs.tag }}
+
+# 用 scripts/release.sh 启动：macOS 安装包在本机构建后放进草稿 Release，这里核对
+# SHA-256 再签名发布。不接受标签推送触发，也不使用自托管 runner（公开仓库里不安全）。
 on:
-  push:
-    tags:
-      - 'v*'
   workflow_dispatch:
     inputs:
       tag:
-        description: '已有正式版标签（例如 v0.6.0），用于发版失败后重跑构建与发布'
+        description: '正式版标签（例如 v0.13.2），必须已推送且在 main 上'
         required: true
+        type: string
+      macos_arm64_sha256:
+        description: '本机构建的 arm64 DMG 的 SHA-256；两项都留空则改用 GitHub 的 macOS 机器构建'
+        required: false
+        type: string
+      macos_amd64_sha256:
+        description: '本机构建的 amd64 DMG 的 SHA-256'
+        required: false
         type: string
 
 concurrency:
@@ -30,14 +39,17 @@ jobs:
       - name: 检出代码
         uses: actions/checkout@v7
         with:
-          ref: ${{ github.event_name == 'workflow_dispatch' && format('refs/tags/{0}', inputs.tag) || github.ref }}
+          ref: ${{ format('refs/tags/{0}', inputs.tag) }}
+          fetch-depth: 0
           persist-credentials: false
 
       - name: 校验标签、mygo.json、CHANGELOG 与 README 版本一致性
         id: version
         shell: bash
         env:
-          TARGET_TAG: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}
+          TARGET_TAG: ${{ inputs.tag }}
+          MACOS_ARM64_SHA256: ${{ inputs.macos_arm64_sha256 }}
+          MACOS_AMD64_SHA256: ${{ inputs.macos_amd64_sha256 }}
         run: |
           set -euo pipefail
           tag="${TARGET_TAG}"
@@ -46,6 +58,23 @@ jobs:
             exit 1
           fi
           version="${tag#v}"
+
+          if [ "$GITHUB_REF" != "refs/heads/main" ]; then
+            echo "::error::只能用 main 上的发布流程，当前为: ${GITHUB_REF}"
+            exit 1
+          fi
+          if ! git merge-base --is-ancestor HEAD origin/main; then
+            echo "::error::标签 ${tag} 不在 main 上。"
+            exit 1
+          fi
+          if [ -n "${MACOS_ARM64_SHA256}${MACOS_AMD64_SHA256}" ]; then
+            for sum in "$MACOS_ARM64_SHA256" "$MACOS_AMD64_SHA256"; do
+              if [[ ! "$sum" =~ ^[0-9a-f]{64}$ ]]; then
+                echo "::error::本机构建需要同时提供两个 DMG 的 SHA-256（64 位小写十六进制）。"
+                exit 1
+              fi
+            done
+          fi
 
           mygo_version=$(jq -r '.version // empty' mygo.json)
           if [ "$mygo_version" != "$version" ]; then
@@ -100,6 +129,7 @@ jobs:
   build-macos:
     name: 构建 macOS (arm64 & amd64)
     needs: prepare
+    if: inputs.macos_arm64_sha256 == ''
     runs-on: macos-latest
     timeout-minutes: 30
     steps:
@@ -214,6 +244,10 @@ jobs:
   release:
     name: 发布 GitHub Release
     needs: [prepare, build-macos, build-windows]
+    # 本机构建时 build-macos 会跳过；其他情况必须成功
+    if: >-
+      !cancelled() && needs.prepare.result == 'success' && needs.build-windows.result == 'success' &&
+      (needs.build-macos.result == 'success' || (needs.build-macos.result == 'skipped' && inputs.macos_arm64_sha256 != ''))
     runs-on: ubuntu-latest
     timeout-minutes: 15
     outputs:
@@ -238,6 +272,21 @@ jobs:
         with:
           path: artifacts
           merge-multiple: true
+
+      - name: 取回本机构建的 macOS 安装包并核对 SHA-256
+        if: inputs.macos_arm64_sha256 != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          JVIDEO_VERSION: ${{ needs.prepare.outputs.version }}
+          MACOS_ARM64_SHA256: ${{ inputs.macos_arm64_sha256 }}
+          MACOS_AMD64_SHA256: ${{ inputs.macos_amd64_sha256 }}
+        run: |
+          set -euo pipefail
+          arm="jvideo-${JVIDEO_VERSION}-arm64.dmg"
+          amd="jvideo-${JVIDEO_VERSION}-amd64.dmg"
+          gh release download "macos-v${JVIDEO_VERSION}" --repo "$GITHUB_REPOSITORY" --dir artifacts --pattern "$arm" --pattern "$amd"
+          cd artifacts
+          printf '%s  %s\n%s  %s\n' "$MACOS_ARM64_SHA256" "$arm" "$MACOS_AMD64_SHA256" "$amd" | sha256sum -c --strict -
 
       - name: 生成 SHA256SUMS.txt 并进行 Ed25519 签名
         env:
@@ -305,10 +354,18 @@ jobs:
           fi
           echo "is_latest=${is_latest}" >> "$GITHUB_OUTPUT"
 
+      - name: 删除中转草稿
+        if: inputs.macos_arm64_sha256 != ''
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+          JVIDEO_VERSION: ${{ needs.prepare.outputs.version }}
+        run: gh release delete "macos-v${JVIDEO_VERSION}" --repo "$GITHUB_REPOSITORY" --yes
+
   sync-mirror:
     name: 同步正式版到国内镜像
     needs: [prepare, release]
-    if: needs.release.outputs.is_latest == 'true'
+    if: ${{ !cancelled() && needs.release.result == 'success' && needs.release.outputs.is_latest == 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
     permissions:
