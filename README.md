@@ -1,8 +1,8 @@
 <p align="center">
   <a href="https://jvideo.imfourj.cn/">
     <picture>
-      <source media="(prefers-color-scheme: dark)" srcset="docs/banner-dark.webp">
-      <img src="docs/banner.webp" width="100%" alt="Jvideo：多个平台，一个窗口">
+      <source media="(prefers-color-scheme: dark)" srcset="docs/banner-multi-dark.webp">
+      <img src="docs/banner-multi.webp" width="100%" alt="Jvideo：多个平台，一个窗口">
     </picture>
   </a>
 </p>
