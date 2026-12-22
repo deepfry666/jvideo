@@ -54,6 +54,7 @@ type Client struct {
 	http *http.Client
 	file string
 	now  func() time.Time
+	wait func(context.Context, time.Duration) error // between tries of a chapter
 
 	mu      sync.Mutex
 	cookies map[string]string
@@ -61,6 +62,7 @@ type Client struct {
 	token   string
 	guestID string
 	books   map[string]*bookState
+	skew    time.Duration // the server's clock less this computer's
 
 	renewMu sync.Mutex
 }
@@ -69,7 +71,7 @@ type Client struct {
 func New(cfg Config) *Client {
 	c := &Client{
 		base: strings.TrimRight(firstNonEmpty(cfg.BaseURL, site), "/"), http: cfg.HTTPClient, file: cfg.SessionFile,
-		now: time.Now, cookies: map[string]string{}, books: map[string]*bookState{},
+		now: time.Now, wait: sleep, cookies: map[string]string{}, books: map[string]*bookState{},
 	}
 	if c.http == nil {
 		c.http = &http.Client{}
@@ -83,6 +85,39 @@ func New(cfg Config) *Client {
 		}
 	}
 	return c
+}
+
+func sleep(ctx context.Context, d time.Duration) error {
+	t := time.NewTimer(d)
+	defer t.Stop()
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-t.C:
+		return nil
+	}
+}
+
+// noteServerDate learns the server's clock from an answer's Date header. That
+// is cut to the second and a trip old, so serverNow is only ever a little
+// behind, which WeRead allows.
+func (c *Client) noteServerDate(date string) {
+	at, err := http.ParseTime(date)
+	if err != nil {
+		return
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.skew = at.Sub(c.now())
+}
+
+// serverNow is the time to sign requests with. WeRead answers every chapter
+// empty, free ones too, when that is even 3 s ahead of its own clock
+// (upstream #1051).
+func (c *Client) serverNow() time.Time {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.now().Add(c.skew)
 }
 
 // SignedIn reports whether a sign-in is kept, which may have expired.
@@ -220,6 +255,7 @@ func (c *Client) do(ctx context.Context, method, target string, body any, refere
 		return "", err
 	}
 	defer resp.Body.Close()
+	c.noteServerDate(resp.Header.Get("Date"))
 	c.keepCookies(resp, epoch)
 	data, err := io.ReadAll(io.LimitReader(resp.Body, maxBody+1))
 	if err != nil {

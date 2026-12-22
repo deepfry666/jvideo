@@ -21,6 +21,7 @@ type Book struct {
 	Progress                 int       // percent read, on the shelf
 	ReadAt                   time.Time // last read on any device, on the shelf
 	Finished                 bool      // the book is complete
+	SoldOut                  bool      // taken off sale: members too read only what they bought
 }
 
 // Reading reports whether the book is begun and not done.
@@ -58,6 +59,7 @@ type bookJSON struct {
 	Category        string  `json:"category"`
 	Format          string  `json:"format"`
 	Finished        flag    `json:"finished"`
+	SoldOut         int     `json:"soldout"`
 	LPushName       string  `json:"lPushName"`
 	NewRating       float64 `json:"newRating"`
 	NewRatingDetail struct {
@@ -87,6 +89,7 @@ func (b bookJSON) book() Book {
 	return Book{
 		ID: b.BookID.String(), Title: strings.TrimSpace(b.Title), Author: strings.TrimSpace(b.Author),
 		Cover: coverURL(b.Cover), Intro: strings.TrimSpace(b.Intro), Finished: bool(b.Finished),
+		SoldOut: b.SoldOut == 1 || b.SoldOut == 2,
 	}
 }
 

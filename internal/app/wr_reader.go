@@ -166,7 +166,7 @@ func (s *wrBookSource) content(bookID string, ch *weread.Chapter) *fq.ChapterCon
 		Paragraphs: ch.Paragraphs, Locked: ch.Locked,
 	}
 	if ch.Locked {
-		out.LockReason = weread.LockedNotice
+		out.LockReason = ch.Notice
 	}
 	for _, im := range ch.Images {
 		pic := fq.ChapterImage{URL: im.URL, Ratio: im.Ratio}
