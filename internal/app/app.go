@@ -2464,7 +2464,13 @@ func (a *app) pinSeeThrough(v float64) {
 func (a *app) toggleAlwaysOnTop() {
 	a.alwaysOnTop = !a.alwaysOnTop
 	a.syncAlwaysOnTop()
-	a.toast = onOff(a.alwaysOnTop, "已置顶窗口，"+seeThroughKeyName+" 调透明度", "已取消置顶")
+	a.toast = "已取消置顶"
+	if a.alwaysOnTop {
+		a.toast = "已置顶窗口，右键置顶按钮调透明度"
+		if name := a.keysName(seeThroughKeyName, actSeeThroughDown, actSeeThroughUp); name != "" {
+			a.toast = "已置顶窗口，" + name + " 调透明度"
+		}
+	}
 }
 
 func (a *app) pipPinned() bool {

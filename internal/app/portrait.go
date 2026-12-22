@@ -483,7 +483,7 @@ func (a *app) portraitPinButton(c *ui.Context, key string, accent ui.Color) ui.E
 			}
 		}
 	})
-	return b.Children(func() { pressedIcon(c, b, icon, 15) }).Tooltip(tl(label + " (" + pinKeyName + ")，右键调透明度"))
+	return b.Children(func() { pressedIcon(c, b, icon, 15) }).Tooltip(tl(a.pinTip(label)))
 }
 
 // portraitTopOverlay draws a compact draggable hover bar along the top of the
