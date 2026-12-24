@@ -313,7 +313,7 @@ func (a *app) playToggle() func() {
 		return a.toggleDyMusic
 	case a.isShortVideo():
 		if !a.paused && a.shortPlays() {
-			return a.toggle
+			return a.flipPlayback
 		}
 	case a.hgPlaying():
 		if hp := a.hg.player; hp != nil && hp.pl.vp != nil && !hp.paused && !hp.finished {

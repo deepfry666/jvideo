@@ -224,6 +224,8 @@ type page struct {
 	authorID     string     // an author's works, where is_top is meaningful
 	replays      bool       // this creator's 直播回放 grid
 	worksFeed    *sheetFeed // TA的作品 feed backing this page, for bidirectional newer-works paging (#567)
+	cameFrom     string     // an author's page: the video it was opened from, marked among the works (#249)
+	worksGrid    worksGrid  // and where its grid keeps them, while worksFeed is set
 	worksDetour  bool       // stepped into from the page under it while TA的作品 showed: off that tab, a step goes back to it (#1003)
 	covers       coverShape // the shape of the covers Douyin serves this list, which its cards take
 
@@ -400,6 +402,7 @@ type app struct {
 	followMsg      string     // why they did not load
 	followLive     []dy.Video // the followed accounts currently broadcasting
 	followLiveSync syncGate
+	authorLive     authorLiveState // which authors of the videos played are live (#1385)
 
 	dySync    accountSync    // when Douyin's account and follows were last fetched (platform.go)
 	relations relationDialog // the 关注 / 粉丝 lists, opened from the counts (chrome.go)
@@ -1532,6 +1535,16 @@ func (a *app) douyinFollowingUser(secUID string) dy.User {
 		}
 	}
 	return dy.User{}
+}
+
+// remark is the user's remark for secUID, an account they follow, as Douyin's
+// web page writes it after the name: "（备注）", or "" (#1350). It comes with
+// 关注's accounts, so showing it asks Douyin for nothing more.
+func (a *app) remark(secUID string) string {
+	if r := a.douyinFollowingUser(secUID).Remark; r != "" {
+		return "（" + r + "）"
+	}
+	return ""
 }
 
 // followStatus also uses membership in 关注 when an entry carries no positive relation.
@@ -3201,7 +3214,7 @@ func (a *app) loadAuthorProfile(sh *sheet) {
 	f.profile = u
 	go func() {
 		if got, err := get(id); err == nil {
-			a.post(func() { *u = got })
+			a.post(func() { *u = got; a.noteAuthorLive(got) })
 		}
 	}()
 }
@@ -3533,6 +3546,12 @@ func (a *app) prependWorks(f *sheetFeed, batch []dy.Video) int {
 				v.Author = author
 			}
 			slots[i] = &slot{v: v}
+		}
+		if p.grid {
+			if f.recenterID != "" {
+				p.worksGrid.show = f.recenterID
+			}
+			p.worksGrid.added += len(fresh)
 		}
 		hadItems := len(p.list) > 0
 		p.list = append(slots, p.list...)
@@ -4614,6 +4633,8 @@ func (a *app) empty(p *page) {
 func (a *app) play(p *page, i int) {
 	// The stage takes over the same slot and playback position.
 	a.searchInline = nil
+	p.list[i].clock.letGo(a.clockNow())
+	p.list[i].rewindAlbum(a.clockNow())
 	p.idx, p.playing, a.paused, a.sheet = i, true, false, nil
 	a.pickLiveRoom(p.list[i])
 	if a.mode == modeDouyin {
@@ -5379,6 +5400,7 @@ func (a *app) release(s *slot) {
 	}
 	s.players = players{}
 	s.clock.stop(a.clockNow())
+	s.clock.letGo(a.clockNow())
 	s.rewindAlbum(a.clockNow())
 	if a.clip != nil && a.clip.s == s {
 		a.closeClip()
@@ -5892,6 +5914,10 @@ func (a *app) advanceAfterFrame(p *page, s *slot) {
 		if !a.autoNext || a.paused || !a.isShortVideo() || a.cur() != p || !p.plays() || p.idx >= len(p.list) || p.list[p.idx] != s {
 			return
 		}
+		if s.clock.held { // turned back to a picture just as the last one was over
+			s.clock.run(a.clockNow())
+			return
+		}
 		if p.isWatchHistory() && !a.hasAutoNext(p) {
 			return
 		}
@@ -5991,7 +6017,18 @@ func (a *app) watch(s *slot, at time.Duration) bool {
 	return looped && a.autoNext
 }
 
+// toggle pauses or plays as the user asks: played on, a 图文 post turned by
+// hand moves on by itself again.
 func (a *app) toggle() {
+	if s := a.shownVideo(); s != nil && a.paused {
+		a.playOnAlbum(s)
+	}
+	a.flipPlayback()
+}
+
+// flipPlayback pauses or plays, all else as it was: for a pause the app made
+// itself, and for undoing one.
+func (a *app) flipPlayback() {
 	a.blurClick.cancelArmed()
 	a.clearPendingPictureClick()
 	a.clearPendingSpaceTap()
@@ -6084,7 +6121,11 @@ func (a *app) suggest() {
 
 // openAuthor opens a user's videos, their profile above, unless p is that
 // page already.
-func (a *app) openAuthor(p *page, name, id string) {
+func (a *app) openAuthor(p *page, name, id string) { a.openAuthorAt(p, name, id, dy.Video{}) }
+
+// openAuthorAt is openAuthor from v, a video playing that id made: their
+// works show around it (#249).
+func (a *app) openAuthorAt(p *page, name, id string, v dy.Video) {
 	if id == "" || p.authorID == id {
 		return
 	}
@@ -6094,10 +6135,13 @@ func (a *app) openAuthor(p *page, name, id string) {
 	}
 	if a.c != nil {
 		q := &page{title: "@" + name, authorID: id, next: a.c.Posts(id), grid: true, covers: portraitCovers}
+		if v.ID != "" && v.Live == nil && !v.IsReplay() && !v.Created.IsZero() {
+			a.locateWork(q, v)
+		}
 		a.open(q)
 		go func() {
 			if u, err := a.c.Profile(id); err == nil {
-				a.post(func() { q.user = &u })
+				a.post(func() { q.user = &u; a.noteAuthorLive(u) })
 			}
 		}()
 	}

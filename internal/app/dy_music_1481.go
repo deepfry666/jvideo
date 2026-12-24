@@ -200,7 +200,7 @@ func (a *app) playDyMusic(m dy.Music, s *slot, p *page) {
 	a.stopDyMusic(false)
 	resume := s != nil && !a.paused
 	if resume {
-		a.toggle()
+		a.flipPlayback()
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	pl := &dyMusicPlayer{music: m, slot: s, page: p, resume: resume, cancel: cancel, done: make(chan struct{})}
@@ -299,7 +299,7 @@ func (a *app) stopDyMusic(resume bool) {
 		pl.audio.Close()
 	}
 	if resume && pl.resume && a.paused && a.shownVideo() == pl.slot {
-		a.toggle()
+		a.flipPlayback()
 	}
 }
 

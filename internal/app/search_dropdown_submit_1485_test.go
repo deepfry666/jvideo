@@ -27,7 +27,7 @@ func TestSearchEnterClosesDropdown1485(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			a := newHubApp(t)
-			a.c = guessClient(t, guessWeb{})
+			a.c = guessClient(t, &guessWeb{})
 			t.Cleanup(func() {
 				a.fqClose()
 				a.hgClose()
