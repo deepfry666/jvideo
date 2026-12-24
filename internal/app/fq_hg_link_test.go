@@ -20,7 +20,6 @@ import (
 )
 
 func TestFQHubEncodeDecodeID(t *testing.T) {
-	t.Parallel()
 	if got := fq.BookRef("", "7143038691944959011"); got != "7143038691944959011" {
 		t.Fatalf("builtin empty source = %q", got)
 	}

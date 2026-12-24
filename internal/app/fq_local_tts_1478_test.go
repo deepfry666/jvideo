@@ -13,7 +13,6 @@ import (
 // voices chosen, which know no such book, and goes on to the next chapter
 // behind another mode, where the badge pauses it.
 func TestLocalBookReadsAloudBehindOtherModes(t *testing.T) {
-	t.Parallel()
 	a, tt := newFQTestApp(t, nil)
 	a.newBiliService = func(bili.Config) bili.Service { return &stubBiliService{} }
 	a.volume = 0.8

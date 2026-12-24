@@ -106,13 +106,14 @@ type Profile[Enhance, TTS, Subtitle any] struct {
 	BiliDrawerWidth        float32             `json:"biliDrawerWidth,omitempty"` // Bilibili video side panel width; 0 for default (#349)
 	// 空降助手 (#278): off with no server until the user fills one in, and
 	// each category's policy where not its default.
-	BiliSponsor       bool              `json:"biliSponsor,omitempty"`
-	BiliSponsorServer string            `json:"biliSponsorServer,omitempty"`
-	BiliSponsorPolicy map[string]string `json:"biliSponsorPolicy,omitempty"`
-	NeteaseStartPage  string            `json:"neteaseStartPage,omitempty"` // NetEase: "" (发现), "playlists", "toplists", "mine"
-	NeteaseQuality    string            `json:"neteaseQuality,omitempty"`
-	NeteasePlayMode   string            `json:"neteasePlayMode,omitempty"`  // "" (列表循环), "single", "shuffle"
-	NeteaseShowTrans  *bool             `json:"neteaseShowTrans,omitempty"` // nil or true: show translated lyrics
+	BiliSponsor          bool              `json:"biliSponsor,omitempty"`
+	BiliSponsorServer    string            `json:"biliSponsorServer,omitempty"`
+	BiliSponsorPolicy    map[string]string `json:"biliSponsorPolicy,omitempty"`
+	NeteaseStartPage     string            `json:"neteaseStartPage,omitempty"` // NetEase: "" (发现), "playlists", "toplists", "mine"
+	NeteaseQuality       string            `json:"neteaseQuality,omitempty"`
+	NeteasePlayMode      string            `json:"neteasePlayMode,omitempty"`      // "" (列表循环), "single", "shuffle"
+	NeteaseDeskLyricSize float32           `json:"neteaseDeskLyricSize,omitempty"` // 桌面歌词's text (#292)
+	NeteaseShowTrans     *bool             `json:"neteaseShowTrans,omitempty"`     // nil or true: show translated lyrics
 
 	// 弹幕保存格式 (#473): "both", "ass" or "xml". A file kept before it reads
 	// as "xml", what was saved then; a first launch saves "both".

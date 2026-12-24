@@ -813,6 +813,7 @@ func (a *app) neteaseSuspend() {
 // neteaseClose releases all NetEase audio resources and cover bitmaps on window close.
 func (a *app) neteaseClose() {
 	if a.netease != nil {
+		a.closeDeskLyric()
 		a.neteaseCloseLogin()
 		a.neteaseReleaseAudio()
 		if a.netease.img != nil {

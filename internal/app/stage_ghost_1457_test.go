@@ -13,7 +13,6 @@ import (
 // pixel opaque: on Windows what is under the window adds to those that are
 // not.
 func TestStageKeepsNothingOfTheLastVideo(t *testing.T) {
-	t.Parallel()
 	im := newImages(func(string) ([]byte, error) { select {} }, func(func()) {})
 	im.m["red"], im.m["blue"] = solidCover(red), solidCover(blue)
 	p := &page{title: "推荐", done: true, list: []*slot{

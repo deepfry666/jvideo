@@ -309,6 +309,8 @@ func (a *app) shortPlays() bool {
 // playToggle is what pauses the player showing, nil while none plays.
 func (a *app) playToggle() func() {
 	switch {
+	case a.dyMusicSounds():
+		return a.toggleDyMusic
 	case a.isShortVideo():
 		if !a.paused && a.shortPlays() {
 			return a.toggle

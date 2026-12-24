@@ -66,7 +66,6 @@ func testDouyin(t *testing.T) *dy.Client {
 // An open comments panel keeps the page only while Douyin reads through it
 // (#645): the rest of the time it held a WebContent process for nothing.
 func TestCommentsKeepPageOnlyWhileReadsNeedIt(t *testing.T) {
-	t.Parallel()
 	a := &app{c: testDouyin(t), signedIn: true, sheet: &sheet{}}
 	if a.commentsOnPage() {
 		t.Fatal("comments the client reads itself hold the page")

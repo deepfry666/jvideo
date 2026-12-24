@@ -164,6 +164,7 @@ func (s settings) equal(other settings) bool {
 		s.NeteaseQuality == other.NeteaseQuality &&
 		s.NeteasePlayMode == other.NeteasePlayMode &&
 		eqBoolPtr(s.NeteaseShowTrans, other.NeteaseShowTrans, true) &&
+		s.NeteaseDeskLyricSize == other.NeteaseDeskLyricSize &&
 		fqSettingsEqual(s, other) &&
 		d1 == d2 &&
 		s.HGSignerURL == other.HGSignerURL &&
@@ -477,6 +478,7 @@ func (a *app) loadSettings(file string) {
 	a.neteaseStartPage = parseNeteaseStartPage(s.NeteaseStartPage)
 	a.neteaseQuality = netease.ParseQuality(s.NeteaseQuality)
 	a.neteasePlayMode = parseNeteasePlayMode(s.NeteasePlayMode)
+	a.neteaseDeskLyricSize = s.NeteaseDeskLyricSize
 	a.neteaseShowTransOff = s.NeteaseShowTrans != nil && !*s.NeteaseShowTrans
 	a.fqLoadSettings(s)
 	a.hgDirect = hgDirect
@@ -724,6 +726,7 @@ func (a *app) current() settings {
 		NeteaseQuality:         string(a.neteaseQuality),
 		NeteasePlayMode:        neteasePlayModeKey(a.neteasePlayMode),
 		NeteaseShowTrans:       boolFalse(a.neteaseShowTransOff),
+		NeteaseDeskLyricSize:   a.neteaseDeskLyricSize,
 		HGDirect:               &hgDirect,
 		HGSignerURL:            strings.TrimSpace(a.hgSignerURL),
 		HGSignerToken:          strings.TrimSpace(a.hgSignerToken),

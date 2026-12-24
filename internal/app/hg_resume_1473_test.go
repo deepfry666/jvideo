@@ -65,7 +65,6 @@ func hgEpisodes1473() []hg.Episode {
 // An episode played to its end before, and part way through again here: the
 // account's record of that end sent 继续观看 to its start, every time.
 func TestHGResumesAnEpisodePlayedAgain1473(t *testing.T) {
-	t.Parallel()
 	ep := hgEpisodes1473()[20]
 	for name, cloud := range map[string][]hg.CloudProgress{
 		"this device only": nil,
@@ -99,7 +98,6 @@ func (p *deafHGPlayer) Seek(at time.Duration) {
 }
 
 func TestHGResumeSeekDroppedIsMadeAgain1473(t *testing.T) {
-	t.Parallel()
 	a, resume, frame := hgResumeEnv(t, nil)
 	a.openHGStream = func(_ context.Context, url string, opts media.StreamOptions, _ bool) (players, error) {
 		return players{vp: &deafHGPlayer{&fakeHGVideoPlayer{url: url, opts: opts, dur: hgDur1473}, 2}}, nil

@@ -66,7 +66,6 @@ func hgTrackEntryOf(t *testing.T, a *app, id string) hgTrackEntry {
 }
 
 func TestHGLastEpisodeOfOvercountedSeasonIsDone1472(t *testing.T) {
-	t.Parallel()
 	var listed atomic.Int32
 	listed.Store(91)
 	a, tt, seasons := hgOvercountEnv(t, &listed)
@@ -135,7 +134,6 @@ func TestHGLastEpisodeOfOvercountedSeasonIsDone1472(t *testing.T) {
 // A record that already says 92, as 0.3.35 left it, comes right by the update
 // check; an episode really added makes the season unfinished again.
 func TestHGUpdateCheckSettlesOvercount1472(t *testing.T) {
-	t.Parallel()
 	var listed atomic.Int32
 	listed.Store(91)
 	a, tt, _ := hgOvercountEnv(t, &listed)
