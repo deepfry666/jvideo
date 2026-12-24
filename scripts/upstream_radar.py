@@ -20,6 +20,7 @@ import sys
 import time
 import urllib.error
 import urllib.request
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 API = "https://api.github.com"
@@ -264,8 +265,10 @@ def main() -> int:
             if len(cmp["commits"]) < 100:
                 break
             page += 1
-    for c in commits:
-        detail = gh.get(f"/repos/{UPSTREAM}/commits/{c['sha']}")
+    # 逐个提交取改动文件：并行请求，结果仍按提交顺序处理
+    with ThreadPoolExecutor(max_workers=8) as pool:
+        details = list(pool.map(lambda c: gh.get(f"/repos/{UPSTREAM}/commits/{c['sha']}"), commits))
+    for detail in details:
         files = [f["filename"] for f in detail.get("files", [])]
         res = classify_commit(detail, files)
         if res:
