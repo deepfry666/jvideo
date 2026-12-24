@@ -741,7 +741,12 @@ func TestLivePhotoPlaysClip(t *testing.T) {
 		t.Fatalf("cut off at %v: picture %d", albumDwell, s.clock.idx)
 	}
 	run(a, tt, 5*time.Second-albumDwell)
-	waitFor(t, a, tt, func() bool { _, open := o.clips(); return len(open) == 1 })
+	// The next clip in the first one's place and showing: its time counts
+	// from its first picture (#69).
+	waitFor(t, a, tt, func() bool {
+		all, open := o.clips()
+		return len(all) == 2 && len(open) == 1 && showsClip(tt, 400, 300)
+	})
 	all, open = o.clips()
 	if s.clock.idx != 2 || len(all) != 2 || !all[0].shut() || open[0] != all[1] {
 		t.Fatalf("after 5 s: picture %d, %d clips, first let go %v", s.clock.idx, len(all), all[0].shut())
@@ -995,6 +1000,11 @@ func TestLivePhotoClipFailsQuietly(t *testing.T) {
 	o.fail["https://x.test/fresh/0.mp4"] = true // fails again: read once, then the picture stays
 	tt.Key(0, ui.KeyRight)
 	tt.Key(0, ui.KeyLeft)
+	waitFor(t, a, tt, func() bool {
+		o.mu.Lock()
+		defer o.mu.Unlock()
+		return len(o.tries) >= 3 && a.clip != nil && a.clip.failed
+	})
 	run(a, tt, time.Second)
 	if o.mu.Lock(); len(o.tries) != 3 {
 		t.Fatalf("tried %q, want one more", o.tries)

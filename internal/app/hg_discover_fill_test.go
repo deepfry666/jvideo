@@ -153,6 +153,12 @@ func TestHGDiscoverRapidTabSwitchKeepsNewestPagePerTab(t *testing.T) {
 		}
 		showing = tab
 	}
+	waitUntil(t, a, tt, "the refreshes asked for", func() bool {
+		mu.Lock()
+		defer mu.Unlock()
+		return len(gates) >= 3
+	})
+	time.Sleep(20 * time.Millisecond) // for one too many to show
 	mu.Lock()
 	newest := map[string]int{}
 	var order []int

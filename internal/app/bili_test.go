@@ -845,7 +845,7 @@ func (o *biliOpenedPlayers) at(i int) *fakeHGVideoPlayer {
 
 func newBiliTestApp(t *testing.T, svc bili.Service) (*app, *ui.Tester, *biliOpenedPlayers) {
 	t.Helper()
-	dir := t.TempDir()
+	dir := lateTempDir(t) // the device and session files are saved in the background
 	opened := &biliOpenedPlayers{}
 	a := withRoots(&app{
 		pages:        []*page{stub("推荐", 1)},
@@ -1393,6 +1393,9 @@ func TestBiliSubtitlesChaptersAndInteractions(t *testing.T) {
 			Items: []bili.Comment{{RPID: 555, Author: "热评用户", Content: "前排支持", Likes: 8}},
 		}, nil
 	}
+	svc.spaceProfileFn = func(_ context.Context, mid int64) (bili.SpaceProfile, error) {
+		return bili.SpaceProfile{MID: mid, Fans: 7}, nil
+	}
 	svc.likeVideoFn = func(_ context.Context, _ string, like bool) error {
 		mu.Lock()
 		likedVideo = like
@@ -1432,7 +1435,8 @@ func TestBiliSubtitlesChaptersAndInteractions(t *testing.T) {
 	}
 	waitUntil(t, a, tt, "player + info + comments loaded", func() bool {
 		bp := a.bili.player
-		return bp != nil && bp.pl.vp != nil && bp.infoLoaded && bp.comments != nil && bp.comments.loaded
+		return bp != nil && bp.pl.vp != nil && bp.infoLoaded && bp.comments != nil && bp.comments.loaded &&
+			bp.ownerFans == 7 // the like and follow as they were, read before either is pressed
 	})
 
 	// Select subtitle track -> verify subtitle cue renders on stage!
@@ -1457,7 +1461,11 @@ func TestBiliSubtitlesChaptersAndInteractions(t *testing.T) {
 	a.biliPostComment(a.bili.player.commentPanel())
 	a.biliToggleCommentLike(a.bili.player.comments, 555)
 	waitUntil(t, a, tt, "comment posted", func() bool {
-		return len(a.bili.player.comments.items) == 2 && a.bili.player.comments.items[0].Content == "做得很棒"
+		return len(a.bili.player.comments.items) == 2 && a.bili.player.comments.items[0].Content == "做得很棒" && func() bool {
+			mu.Lock()
+			defer mu.Unlock()
+			return likedCommentID == 555
+		}()
 	})
 
 	// Send danmaku -> optimistically inserted into bp.danmaku!

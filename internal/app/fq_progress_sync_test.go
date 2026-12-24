@@ -458,6 +458,8 @@ func TestFQProgressSyncIncrementalUploadDedupCooldownAndClose(t *testing.T) {
 		}
 	}
 
+	// Leaving while the cloud's progress is still being read uploads nothing,
+	// so opening a book waits for that too.
 	a.switchMode(modeFanqie)
 	a.fqOpenChapter(fq.BuiltinSourceID, bookID, ch1ID, 1)
 	waitOpen(a, tt, ch1ID, "open ch1")
