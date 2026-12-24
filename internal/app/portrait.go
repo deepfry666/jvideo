@@ -366,7 +366,7 @@ func (a *app) exitPortrait() {
 		if a.portraitPrevBounds.Width > 0 && a.portraitPrevBounds.Height > 0 {
 			a.win.SetBounds(a.portraitPrevBounds)
 		} else if a.regularSize[0] > 0 && a.regularSize[1] > 0 {
-			a.win.SetSize(
+			a.win.SetContentSize(
 				int(math.Ceil(float64(float32(max(a.regularSize[0], minWinW))*z))),
 				int(math.Ceil(float64(float32(max(a.regularSize[1], minWinH))*z))),
 			)

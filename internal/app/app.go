@@ -458,6 +458,7 @@ type app struct {
 	sugFor          string
 	stopSuggest     func() // cancels the shared search box's timer and pending result
 	dms             *dms   // the direct messages open beside the page, or nil
+	sheetUnder      *sheet // the panel those two were opened over, which closing them shows again (closeInbox)
 	hiddenDMs       hiddenDMs
 	fetchDMs        func() ([]dy.Chat, error)
 	markDMRead      func(dy.Chat) error
@@ -564,6 +565,7 @@ type app struct {
 	wasSmall            bool           // the window was smaller than the regular layout needs, as last laid out
 	regularSize         [2]int         // the window's size as the regular layout last had it
 	minSize             [2]int         // the least size last given the window
+	winFrame            [2]int         // what a normal window's frame adds to its content, as last seen
 	barMoreOpen         bool           // the bar's menus
 	qualityOpen         bool
 	speedOpen           bool
@@ -1003,6 +1005,9 @@ func (a *app) openChat(d *dms, i int) {
 	a.saveDMDraft(d)
 	d.emojiOpen, d.caret, d.tab = false, 0, 0
 	d.open = i
+	if a.c != nil && a.signedIn {
+		go a.c.PrepareDM(d.chats[i])
+	}
 	d.scroll = ui.ScrollState{}
 	d.draft, d.sendError = d.drafts[d.chats[i].ID], ""
 	if d.works == nil {
@@ -1222,9 +1227,29 @@ func (a *app) openDMs() {
 	a.openDMTarget("")
 }
 
+// coverSheet puts the panel beside the video away for the notifications or
+// the inbox, which closeInbox brings back.
+func (a *app) coverSheet() {
+	if a.notes == nil && a.dms == nil {
+		a.sheetUnder = a.sheet
+	}
+	a.sheet = nil
+}
+
+// closeInbox closes the notifications or the inbox, and shows the panel they
+// were opened over as it was left, unless its video no longer shows (#1386).
+func (a *app) closeInbox() {
+	sh := a.sheetUnder
+	a.notes, a.dms, a.sheetUnder = nil, nil, nil
+	if s := a.shownVideo(); s != nil && sh != nil && s.comments == sh {
+		a.sheet = sh
+	}
+}
+
 // openNotes shows the notifications, in the place of the comments.
 func (a *app) openNotes() {
-	a.sheet, a.dms, a.unread = nil, nil, 0
+	a.coverSheet()
+	a.dms, a.unread = nil, 0
 	a.notesOpened = true
 	a.markNoticesSeen(a.currentAccountID(), a.rawUnread, nil)
 	if a.c == nil {
@@ -1956,10 +1981,17 @@ func (a *app) loadShareFriends() {
 		return
 	}
 	a.shareLoading = true
+	gen, fetch := a.acctGen, a.friendsToShare
 	go func() {
-		us, err := a.friendsToShare()
+		us, err := fetch()
 		a.post(func() {
 			a.shareLoading = false
+			if gen != a.acctGen {
+				if a.shareOpen {
+					a.loadShareFriends()
+				}
+				return
+			}
 			if err != nil {
 				a.shareMsg = "朋友列表没载入：" + err.Error()
 				return
@@ -1977,7 +2009,7 @@ func (a *app) openShare(v dy.Video) {
 		return
 	}
 	go func() {
-		if err := a.prepareShare(v); err != nil {
+		if err := a.prepareShare(v); err != nil && !errors.Is(err, context.Canceled) {
 			log.Printf("douyin: share page not loaded ahead: %v", err)
 		}
 	}()
@@ -3788,8 +3820,12 @@ func (a *app) escape() {
 		}
 		return
 	}
-	if a.sheet != nil || a.notes != nil || a.dms != nil {
-		a.sheet, a.notes, a.dms = nil, nil, nil
+	if a.notes != nil || a.dms != nil {
+		a.closeInbox()
+		return
+	}
+	if a.sheet != nil {
+		a.sheet = nil
 		return
 	}
 	a.back()
@@ -5000,15 +5036,15 @@ func (a *app) build(ctx context.Context, v dy.Video, vod func(dy.Video) media.St
 			if err = ctx.Err(); err != nil {
 				return players{}, err
 			}
-			attemptCtx := ctx
-			var attemptCancel context.CancelFunc
-			if i < len(candidates)-1 {
-				attemptCtx, attemptCancel = context.WithTimeout(ctx, 8*time.Second)
+			// Fail over promptly while an alternative exists. Give the last
+			// stream a full startup window before refreshing the room.
+			timeout := 3 * time.Second
+			if i == len(candidates)-1 {
+				timeout = 8 * time.Second
 			}
+			attemptCtx, attemptCancel := context.WithTimeout(ctx, timeout)
 			pl, err = open(attemptCtx, candidates[i], native)
-			if attemptCancel != nil {
-				attemptCancel()
-			}
+			attemptCancel()
 			if err == nil {
 				pl.stream, pl.more = i, i < len(candidates)-1
 				return pl, nil
@@ -5044,6 +5080,9 @@ func (a *app) build(ctx context.Context, v dy.Video, vod func(dy.Video) media.St
 		}
 	}
 	if stream == nil {
+		if err := ctx.Err(); err != nil {
+			return players{}, err
+		}
 		if stream, err = openVOD(ctx, url, opts, native); err != nil {
 			return players{}, err
 		}
