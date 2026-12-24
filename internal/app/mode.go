@@ -869,7 +869,12 @@ func (a *app) changeMainMode(next appMode, returning bool) {
 		a.muted, a.split.sideMuted = a.split.sideMuted, a.muted // each pane's sound goes with what it plays
 		a.volume, a.split.sideVolume, a.split.sideVolumeSet = a.sideVolume(), a.volume, true
 	}
-	if !a.split.on || out != a.split.side {
+	if next == modeWeread && a.fqTTSBehind() {
+		a.fqTTSStop() // it takes the reader
+	}
+	if out == modeFanqie && next != modeWeread {
+		a.fqSuspendKeepTTS(a.fqTTSGoing())
+	} else if !a.split.on || out != a.split.side {
 		a.suspendMode(out)
 	}
 	if a.split.on { // the players changed panes: each surface places its own afresh, hiding none
@@ -890,6 +895,9 @@ func (a *app) changeMainMode(next appMode, returning bool) {
 	if a.isShortVideo() && len(a.pages) > 0 {
 		a.paused = a.cur().paused
 		a.fill()
+	}
+	if a.fqTTSBehind() && a.fqTTSGoing() && a.bookYields() {
+		a.fqTTSPause()
 	}
 	a.applyRate() // the decoders' speed follows the mode showing (#217)
 	if a.split.on {
@@ -1081,6 +1089,7 @@ func (a *app) brandSwitcher(c *ui.Context) {
 	if b.Clicked() {
 		a.brandMenuOpen = !a.brandMenuOpen
 	}
+	a.backgroundBookBadge(c)
 }
 
 // brandMenu renders the floating glass mode-switcher popover and an outside

@@ -274,6 +274,16 @@ func (a *app) pausePlayback() func() {
 	if toggle != nil {
 		toggle()
 	}
+	if a.fqTTSBehind() && a.fqTTSPlaying() { // both played (bookOverlap), and pause together
+		video := toggle
+		a.fqTTSPause()
+		toggle = func() {
+			if video != nil {
+				video()
+			}
+			a.fqTTSResume()
+		}
+	}
 	var sideToggle func()
 	if sp, ok := a.sidePlayback(); ok && sp.vp != nil && !sp.paused && sp.toggle != nil {
 		sideToggle = sp.toggle

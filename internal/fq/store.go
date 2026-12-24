@@ -441,6 +441,9 @@ func (s *Store) AddToShelf(item ShelfItem) (ShelfItem, error) {
 		item = mergeShelfMetadata(existing, item)
 	}
 	item.InShelf = true
+	if !existing.InShelf {
+		item.HasUpdate = false
+	}
 	if item.AddedAt.IsZero() {
 		item.AddedAt = now
 	}
@@ -572,9 +575,7 @@ func (s *Store) MergeCloudShelf(cloud []ShelfItem) (added, removed, kept int, er
 		if incoming.Score != "" {
 			next.Score = incoming.Score
 		}
-		if incoming.ChapterTotal > 0 {
-			next.ChapterTotal = incoming.ChapterTotal
-		}
+		next.observeChapters(incoming.ChapterTotal)
 		hasLocalProgress := existing.LastItemID != "" ||
 			existing.LastTitle != "" ||
 			existing.LastOrder > 0 ||
@@ -672,6 +673,7 @@ func shelfItemEqual(a, b ShelfItem) bool {
 		a.Category == b.Category &&
 		a.Score == b.Score &&
 		a.ChapterTotal == b.ChapterTotal &&
+		a.HasUpdate == b.HasUpdate && a.Finished == b.Finished &&
 		a.LastItemID == b.LastItemID &&
 		a.LastTitle == b.LastTitle &&
 		a.LastOrder == b.LastOrder &&
@@ -858,6 +860,10 @@ func (s *Store) HydrateProgressFromDirectory(bookID string, dir *Directory) bool
 		return false
 	}
 	next := cloneShelfItem(existing)
+	next.observeChapters(len(dir.Chapters))
+	if dir.CreationStatus != "" {
+		next.Finished = BookFinished(dir.CreationStatus)
+	}
 	if next.LastItemID != "" && (next.LastOrder <= 0 || next.LastTitle == "") {
 		if ord, title, ok := lookupDirectoryChapter(dir, next.LastItemID); ok {
 			if next.LastOrder <= 0 && ord > 0 {
@@ -1047,9 +1053,10 @@ func mergeShelfMetadata(base, patch ShelfItem) ShelfItem {
 	if patch.Score != "" {
 		out.Score = patch.Score
 	}
-	if patch.ChapterTotal > 0 {
+	if patch.ChapterTotal > out.ChapterTotal {
 		out.ChapterTotal = patch.ChapterTotal
 	}
+	out.Finished = out.Finished || patch.Finished
 	if patch.LastItemID != "" {
 		out.LastItemID = patch.LastItemID
 	}

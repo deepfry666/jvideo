@@ -161,6 +161,7 @@ type Profile[Enhance, TTS, Subtitle any] struct {
 	CommentsWidth        float32   `json:"commentsWidth,omitempty"`       // 抖音右侧评论区宽度，拖动左边缘后记住；0 为跟随窗口默认 (#226)
 	CommentsBelow        bool      `json:"commentsBelow,omitempty"`       // 互动面板放在视频下方，适合竖屏与分栏阅读 (#207, #325)
 	CommentsHeight       float32   `json:"commentsHeight,omitempty"`      // 互动面板在视频下方时的高度，拖动分隔条后记住；0 为默认 (#207)
+	BookOverlap          bool      `json:"bookOverlap,omitempty"`         // 听书时允许其他平台同时出声 (#288)
 	BlurAction           string    `json:"blurAction,omitempty"`          // 切走窗口时: "", "pause" or "pip" (#220)
 	ClearScreen          bool      `json:"clearScreen,omitempty"`         // 清屏模式: video alone, no title/rail/danmaku or bar flash on switch (#247)
 	ClearDanmaku         bool      `json:"clearDanmaku,omitempty"`        // 清屏时保留弹幕 (#902)

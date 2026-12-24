@@ -163,6 +163,29 @@ func normalizeSourceID(sourceID string) string {
 	return s
 }
 
+const bookRefPrefix = "src:"
+
+// BookRef names a book of any source in one ID, as the watch history and the
+// phones have it: 番茄's own stay plain, others are src:<sourceID>:<bookID>.
+func BookRef(sourceID, bookID string) string {
+	bookID = strings.TrimSpace(bookID)
+	if bookID == "" || isBuiltinSource(sourceID) {
+		return bookID
+	}
+	return bookRefPrefix + normalizeSourceID(sourceID) + ":" + bookID
+}
+
+// ParseBookRef reverses BookRef.
+func ParseBookRef(ref string) (sourceID, bookID string) {
+	ref = strings.TrimSpace(ref)
+	if rest, ok := strings.CutPrefix(ref, bookRefPrefix); ok {
+		if src, id, ok := strings.Cut(rest, ":"); ok && src != "" && id != "" {
+			return src, id
+		}
+	}
+	return BuiltinSourceID, ref
+}
+
 func isBuiltinSource(sourceID string) bool {
 	return normalizeSourceID(sourceID) == BuiltinSourceID
 }
@@ -239,15 +262,16 @@ type ChapterMeta struct {
 
 // Directory holds the parsed table of contents for a book.
 type Directory struct {
-	BookID      string        `json:"book_id"`
-	SourceID    string        `json:"source_id,omitempty"`
-	AllItemIDs  []string      `json:"all_item_ids,omitempty"`
-	VolumeNames []string      `json:"volume_names,omitempty"`
-	Volumes     []Volume      `json:"volumes,omitempty"`
-	Chapters    []ChapterMeta `json:"chapters"`
-	FetchedAt   time.Time     `json:"fetched_at,omitempty"`
-	Cached      bool          `json:"cached,omitempty"`
-	SourceName  string        `json:"source_name,omitempty"`
+	BookID         string        `json:"book_id"`
+	SourceID       string        `json:"source_id,omitempty"`
+	CreationStatus string        `json:"creation_status,omitempty"`
+	AllItemIDs     []string      `json:"all_item_ids,omitempty"`
+	VolumeNames    []string      `json:"volume_names,omitempty"`
+	Volumes        []Volume      `json:"volumes,omitempty"`
+	Chapters       []ChapterMeta `json:"chapters"`
+	FetchedAt      time.Time     `json:"fetched_at,omitempty"`
+	Cached         bool          `json:"cached,omitempty"`
+	SourceName     string        `json:"source_name,omitempty"`
 }
 
 // ChapterContent holds sanitized plain-text paragraphs for a single chapter.
@@ -388,6 +412,8 @@ type ShelfItem struct {
 	Category       string         `json:"category,omitempty"`
 	Score          string         `json:"score,omitempty"`
 	ChapterTotal   int            `json:"chapter_total,omitempty"`
+	HasUpdate      bool           `json:"has_update,omitempty"`
+	Finished       bool           `json:"finished,omitempty"`
 	LastItemID     string         `json:"last_item_id,omitempty"`
 	LastTitle      string         `json:"last_title,omitempty"`
 	LastOrder      int            `json:"last_order,omitempty"`
