@@ -319,6 +319,9 @@ func (a *app) biliSubtitleMenu(c *ui.Context, bp *biliPlayer) {
 				a.biliSelectSubtitle(bp, i)
 			}
 		}
+		if !aiOn && bp.activeSubIdx >= 0 {
+			a.trackTranslateItem(c, "bili-sub", biliTrackKey(bp), bp.subCues, func() { bp.subtitleOpen = false })
+		}
 		if allowAI {
 			a.aiSubMenuItems(c, "bili-sub", func() { bp.subtitleOpen = false }, func() { a.biliSelectSubtitle(bp, -1) })
 		}
@@ -330,7 +333,7 @@ func (a *app) biliSubtitleOverlay(c *ui.Context, bp *biliPlayer, at time.Duratio
 	if bp == nil || a.biliClear(bp.owner) || bp.activeSubIdx < 0 || len(bp.subCues) == 0 {
 		return
 	}
-	text := bili.ActiveSubtitle(bp.subCues, at)
+	text := bili.ActiveSubtitle(a.shownCues(biliTrackKey(bp), bp.subCues), at)
 	if text == "" {
 		return
 	}

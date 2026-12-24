@@ -141,7 +141,7 @@ func (a *app) subtitleOverlay(c *ui.Context, s *slot, at time.Duration, bottomIn
 	if !a.nativeSubs(s) || a.subtitlesOff || a.clear || a.listen || len(s.subCues) == 0 {
 		return
 	}
-	text := bili.ActiveSubtitle(s.subCues, at)
+	text := bili.ActiveSubtitle(a.shownCues(dyTrackKey(s), s.subCues), at)
 	if strings.TrimSpace(text) == "" {
 		return
 	}
@@ -201,6 +201,9 @@ func (a *app) subtitleMenu(c *ui.Context, s *slot) {
 					s.subLoadedURL = ""
 				}
 			}
+		}
+		if hasSubs && !a.aiSub.on && !a.subtitlesOff {
+			a.trackTranslateItem(c, "dy-sub", dyTrackKey(s), s.subCues, func() { a.subtitleOpen = false })
 		}
 		a.aiSubMenuItems(c, "dy-sub", func() { a.subtitleOpen = false }, nil)
 		a.subtitleSizeRow(c, "subtitle-size")

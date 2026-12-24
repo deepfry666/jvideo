@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 	"unicode"
 
@@ -373,6 +374,113 @@ func decodeTranslationJSON(raw []byte, allowSingleString bool) ([]string, bool) 
 		}
 	}
 	return nil, false
+}
+
+// Batches keep each chat completion well inside common context and timeout
+// limits; a few run at once so a long subtitle file finishes quickly.
+const (
+	batchLines   = 40
+	batchChars   = 2400
+	batchWorkers = 3
+)
+
+// lineCache keeps translations across calls so reopening a video or
+// switching tracks doesn't bill the same lines again.
+var lineCache = struct {
+	sync.Mutex
+	m map[string]string
+}{m: map[string]string{}}
+
+var errNoTranslator = errors.New("未配置自定义 AI 翻译")
+
+// TranslateLines translates lines into targetLang with the custom AI
+// translator cfg selects, without speech recognition. Result i is empty where
+// line i is blank, already in targetLang, or its batch failed; err is the
+// first batch failure.
+func TranslateLines(ctx context.Context, cfg Config, targetLang string, lines []string) ([]string, error) {
+	if !cfg.TranslateReady() {
+		return nil, errNoTranslator
+	}
+	cfg = cfg.Normalized()
+	if targetLang != "" {
+		cfg.TargetLang = targetLang
+	}
+	out := make([]string, len(lines))
+	prefix := strings.Join([]string{string(cfg.TranslateMode), cfg.LLMBaseURL, cfg.LLMModel, cfg.TargetLang, ""}, "\x00")
+	var pending []string
+	at := map[string][]int{}
+	lineCache.Lock()
+	for i, line := range lines {
+		text := strings.TrimSpace(line)
+		if text == "" || alreadyInTarget(text, "", cfg.TargetLang) {
+			continue
+		}
+		if v, ok := lineCache.m[prefix+text]; ok {
+			out[i] = v
+			continue
+		}
+		if _, ok := at[text]; !ok {
+			pending = append(pending, text)
+		}
+		at[text] = append(at[text], i)
+	}
+	lineCache.Unlock()
+
+	var batches [][]string
+	for start := 0; start < len(pending); {
+		end, chars := start, 0
+		for end < len(pending) && end-start < batchLines && (end == start || chars+len(pending[end]) <= batchChars) {
+			chars += len(pending[end])
+			end++
+		}
+		batches = append(batches, pending[start:end])
+		start = end
+	}
+	if len(batches) == 0 {
+		return out, nil
+	}
+
+	client := configuredClient(nil)
+	results := make([][]string, len(batches))
+	errs := make([]error, len(batches))
+	var group sync.WaitGroup
+	for w := range min(batchWorkers, len(batches)) {
+		group.Go(func() {
+			for b := w; b < len(batches) && ctx.Err() == nil; b += batchWorkers {
+				var preceding []string
+				if b > 0 {
+					prev := batches[b-1]
+					preceding = prev[max(0, len(prev)-2):]
+				}
+				results[b], errs[b] = translateLLM(ctx, client, cfg, preceding, batches[b])
+			}
+		})
+	}
+	group.Wait()
+
+	lineCache.Lock()
+	if len(lineCache.m) > 4096 {
+		clear(lineCache.m)
+	}
+	for b, batch := range batches {
+		for k, value := range results[b] {
+			value = strings.TrimSpace(value)
+			if k >= len(batch) || value == "" {
+				continue
+			}
+			lineCache.m[prefix+batch[k]] = value
+			for _, i := range at[batch[k]] {
+				out[i] = value
+			}
+		}
+	}
+	lineCache.Unlock()
+	for _, err := range errs {
+		if err != nil {
+			return out, err
+		}
+	}
+	return out, ctx.Err()
 }
 
 func joinNonEmpty(parts []string) string {

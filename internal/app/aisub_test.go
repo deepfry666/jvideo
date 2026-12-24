@@ -2,15 +2,21 @@ package app
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
+	"net/http"
+	"net/http/httptest"
 	"path/filepath"
+	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/egoist/mygo/ui"
 
 	"douyin/internal/aisub"
+	"douyin/internal/bili"
 	"douyin/internal/dy"
 )
 
@@ -244,7 +250,6 @@ func TestAISubPlayerMenuRedirectAndBilingualOverlay(t *testing.T) {
 }
 
 func TestAISubWarningVisibleWithActiveCueAndVerticalOffset(t *testing.T) {
-	t.Parallel()
 	file := filepath.Join(t.TempDir(), "settings.json")
 	p := stub("推荐", 1)
 	s := p.list[0]
@@ -459,5 +464,129 @@ func TestAISubAutomaticYieldsToNativeTrack(t *testing.T) {
 	}, 960, 720).Frame()
 	if !a.aiSub.on || len(eng.starts) != 3 {
 		t.Fatal("automatic subtitles did not resume on the uncaptained clip")
+	}
+}
+
+// Picking 自定义 AI 翻译 offers a DeepSeek template, and 测试连接 reaches the
+// engine with only translation configured, no speech recognition.
+func TestAISubDeepSeekTemplateTestsWithoutSpeechRecognition(t *testing.T) {
+	file := filepath.Join(t.TempDir(), "settings.json")
+	eng := &fakeAISubEngine{testMsg: "AI 翻译接口连接成功"}
+	a := withRoots(&app{pages: []*page{stub("推荐", 1)}, posted: make(chan func(), 16)})
+	a.aiSub.engine = eng
+	a.loadSettings(file)
+
+	tt := newTester(a)
+	if err := tt.Click("设置"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if err := tt.Click("观影"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	tvClickScrolled(t, a, tt, "AI 实时字幕接口")
+	tt.Frame()
+	tvClickScrolled(t, a, tt, "字幕翻译方式")
+	tt.Frame()
+	if err := tt.Click("自定义 AI 翻译"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	tvClickScrolled(t, a, tt, "填入 DeepSeek 模板")
+	tt.Frame()
+	if a.aiSub.cfg.LLMBaseURL != "https://api.deepseek.com/v1" || a.aiSub.cfg.LLMModel != "deepseek-chat" || a.aiSub.cfg.LLMAPIKey != "" {
+		t.Fatalf("DeepSeek template not applied: %+v", a.aiSub.cfg)
+	}
+	if a.aiSub.cfg.BaseURL != "" || a.aiSub.cfg.Model != "" {
+		t.Fatalf("translation template touched speech recognition: %+v", a.aiSub.cfg)
+	}
+	a.aiSub.cfg.LLMAPIKey = "sk-deepseek"
+
+	tt.Scroll(550, 200, 0, -500)
+	tt.Advance(200 * time.Millisecond)
+	tt.Frame()
+	tvClickScrolled(t, a, tt, "测试连接")
+	waitUntil(t, a, tt, "translation-only test finished", func() bool {
+		return !a.aiSub.testBusy && tt.HasText("可用：AI 翻译接口连接成功")
+	})
+	eng.mu.Lock()
+	tested := eng.lastCfg
+	eng.mu.Unlock()
+	if tested.LLMBaseURL != "https://api.deepseek.com/v1" || tested.LLMAPIKey != "sk-deepseek" {
+		t.Fatalf("engine tested %+v", tested)
+	}
+	flushTestSettings(t, a)
+}
+
+// echoTranslator is an OpenAI-compatible chat completions endpoint that
+// translates each line as "译:<line>", or fails every request.
+func echoTranslator(t *testing.T, fail bool) (*httptest.Server, *atomic.Int32) {
+	var requests atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		requests.Add(1)
+		if fail || r.URL.Path != "/v1/chat/completions" {
+			w.WriteHeader(http.StatusInternalServerError)
+			return
+		}
+		var req struct{ Messages []struct{ Content string } }
+		var in struct{ Lines []string }
+		if json.NewDecoder(r.Body).Decode(&req) != nil || len(req.Messages) != 2 || json.Unmarshal([]byte(req.Messages[1].Content), &in) != nil {
+			t.Error("bad chat completions request")
+			return
+		}
+		out := make([]string, len(in.Lines))
+		for i, l := range in.Lines {
+			out[i] = "译:" + l
+		}
+		body, _ := json.Marshal(out)
+		fmt.Fprintf(w, `{"choices":[{"message":{"content":%q}}]}`, body)
+	}))
+	t.Cleanup(srv.Close)
+	return srv, &requests
+}
+
+func customTranslateApp(baseURL string) *app {
+	a := withRoots(&app{pages: []*page{stub("推荐", 1)}, posted: make(chan func(), 16)})
+	a.aiSub.cfg = aisub.Config{TranslateMode: aisub.TranslateLLM, LLMBaseURL: baseURL, LLMAPIKey: "sk-test", LLMModel: "deepseek-chat"}
+	return a
+}
+
+// With 自定义 AI 翻译 set up and no speech recognition, the subtitle menu
+// translates the track shown, and only that one.
+func TestCustomAITranslatesNativeTrackWithoutSpeechRecognition(t *testing.T) {
+	srv, requests := echoTranslator(t, false)
+	a := customTranslateApp(srv.URL + "/v1/chat/completions")
+	cues := []bili.SubtitleCue{{Text: "first"}, {Text: "已经是中文"}, {Text: "second"}}
+	a.translateTrack("k1", cues)
+	if got := a.shownCues("k1", cues); got[0].Text != "first" {
+		t.Fatalf("while translating: %+v", got)
+	}
+	drainPostedUntil(t, a, 5*time.Second, func() bool { return !a.trackTrans.busy })
+	got := a.shownCues("k1", cues)
+	if got[0].Text != "译:first" || got[1].Text != "已经是中文" || got[2].Text != "译:second" || cues[0].Text != "first" {
+		t.Fatalf("translated %+v, track %+v (toast %q)", got, cues, a.toast)
+	}
+	if other := a.shownCues("k2", cues); other[0].Text != "first" {
+		t.Fatalf("another track shows %+v", other)
+	}
+	if requests.Load() != 1 {
+		t.Fatalf("%d requests, want 1", requests.Load())
+	}
+	a.stopTrackTranslation()
+	if got := a.shownCues("k1", cues); got[0].Text != "first" {
+		t.Fatalf("turned off: %+v", got)
+	}
+}
+
+// A failing translator leaves the track as it was and says so.
+func TestCustomAITranslationFailureKeepsTrack(t *testing.T) {
+	srv, _ := echoTranslator(t, true)
+	a := customTranslateApp(srv.URL + "/v1")
+	cues := []bili.SubtitleCue{{Text: "never seen before"}}
+	a.translateTrack("k", cues)
+	drainPostedUntil(t, a, 10*time.Second, func() bool { return !a.trackTrans.busy })
+	if got := a.shownCues("k", cues); got[0].Text != cues[0].Text || !strings.HasPrefix(a.toast, "字幕翻译失败：") {
+		t.Fatalf("%+v, toast %q", got, a.toast)
 	}
 }

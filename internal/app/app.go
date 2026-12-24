@@ -979,7 +979,9 @@ type app struct {
 
 	diskWriters map[string]*atomicfile.Writer // by file, the writers of saveInBackground (disk_writers.go)
 
-	epPick episodePick // 选集下载 (#1430)
+	epPick              episodePick      // 选集下载 (#1430)
+	searchRetentionDays int              // 搜索历史保留时长（天）；0=默认 365 天，-1=长期保存 (#223)
+	trackTrans          trackTranslation // 翻译当前字幕 (#154)
 }
 
 // notes is the notifications, loaded a page at a time.
