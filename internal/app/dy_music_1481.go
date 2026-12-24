@@ -132,6 +132,7 @@ func (a *app) toggleMusicSaved(m dy.Music) {
 	if want {
 		if p := a.mine["收藏"]; p != nil && p.music != nil && !slices.ContainsFunc(p.music.items, func(o dy.Music) bool { return o.ID == m.ID }) {
 			p.music.items = slices.Insert(p.music.items, 0, m)
+			p.find.hits = nil
 		}
 	}
 	local := st.localIndex(m.ID) >= 0
@@ -200,7 +201,7 @@ func (a *app) playDyMusic(m dy.Music, s *slot, p *page) {
 	a.stopDyMusic(false)
 	resume := s != nil && !a.paused
 	if resume {
-		a.toggle()
+		a.flipPlayback()
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	pl := &dyMusicPlayer{music: m, slot: s, page: p, resume: resume, cancel: cancel, done: make(chan struct{})}
@@ -299,7 +300,7 @@ func (a *app) stopDyMusic(resume bool) {
 		pl.audio.Close()
 	}
 	if resume && pl.resume && a.paused && a.shownVideo() == pl.slot {
-		a.toggle()
+		a.flipPlayback()
 	}
 }
 
@@ -469,14 +470,14 @@ func (a *app) dyMusicPage(c *ui.Context, p *page) {
 		a.moreMusic(p)
 	}
 	ui.Column(c.Key("dy-music")).Grow(1).MinWidth(0).Children(func() {
-		n := len(l.items)
+		n := p.find.count(len(l.items))
 		a.registerBackToTopList(&l.list)
 		ui.List(c.Key("dy-music-list"), &l.list, n+1, func(i int) {
 			if i < n {
-				a.dyMusicRow(c, p, l.items[i])
+				a.dyMusicRow(c, p, l.items[p.find.index(i)])
 				return
 			}
-			if l.msg == "" {
+			if p.find.hits == nil && l.msg == "" {
 				a.moreMusic(p)
 			}
 			text := ""
@@ -485,6 +486,8 @@ func (a *app) dyMusicPage(c *ui.Context, p *page) {
 				text = l.msg
 			case l.fetching:
 				text = "载入中…"
+			case n == 0 && p.find.hits != nil:
+				text = "已加载的内容中没有匹配结果"
 			case n == 0 && l.done:
 				text = "还没有收藏的音乐，刷视频时点右下角音乐名旁的星标就能收藏"
 			case !a.signedIn:

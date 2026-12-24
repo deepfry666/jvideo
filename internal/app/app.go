@@ -212,6 +212,7 @@ type page struct {
 	watchHistory bool   // newest first, with any local live history at the front
 	sheetAway    *sheet // the panel the live room at idx put away: the next video opens it again (#29)
 	gridList     ui.ListState
+	find         mineFind
 	idx          int
 	fetching     bool
 	emptyBatches int  // consecutive upstream batches emptied by what the page skips
@@ -220,12 +221,16 @@ type page struct {
 	done         bool // next returned its last page
 	msg          string
 	order        worksSort
-	paused       bool       // playback state while another page is open
-	authorID     string     // an author's works, where is_top is meaningful
-	replays      bool       // this creator's 直播回放 grid
-	worksFeed    *sheetFeed // TA的作品 feed backing this page, for bidirectional newer-works paging (#567)
-	worksDetour  bool       // stepped into from the page under it while TA的作品 showed: off that tab, a step goes back to it (#1003)
-	covers       coverShape // the shape of the covers Douyin serves this list, which its cards take
+	paused       bool         // playback state while another page is open
+	authorID     string       // an author's works, where is_top is meaningful
+	replays      bool         // this creator's 直播回放 grid
+	worksFeed    *sheetFeed   // TA的作品 feed backing this page, for bidirectional newer-works paging (#567)
+	cameFrom     string       // an author's page: the video it was opened from, marked among the works (#249)
+	worksGrid    worksGrid    // and where its grid keeps them, while worksFeed is set
+	dramas       *dyDramaList // creator or saved 短剧 and 合集 (#221)
+	dramaMeta    *dy.Drama    // the header of a 短剧's episodes
+	worksDetour  bool         // stepped into from the page under it while TA的作品 showed: off that tab, a step goes back to it (#1003)
+	covers       coverShape   // the shape of the covers Douyin serves this list, which its cards take
 
 	restart func() dy.Pager[dy.Video] // a root's list from the top, as refresh takes it; nil goes on with next
 
@@ -400,6 +405,7 @@ type app struct {
 	followMsg      string     // why they did not load
 	followLive     []dy.Video // the followed accounts currently broadcasting
 	followLiveSync syncGate
+	authorLive     authorLiveState // which authors of the videos played are live (#1385)
 
 	dySync    accountSync    // when Douyin's account and follows were last fetched (platform.go)
 	relations relationDialog // the 关注 / 粉丝 lists, opened from the counts (chrome.go)
@@ -464,6 +470,7 @@ type app struct {
 	sheetUnder      *sheet // the panel those two were opened over, which closing them shows again (closeInbox)
 	hiddenDMs       hiddenDMs
 	fetchDMs        func() ([]dy.Chat, error)
+	fetchEarlierDMs func(dy.Chat, uint64) ([]dy.Message, uint64, error)
 	markDMRead      func(dy.Chat) error
 	dmFetching      bool
 	dmReadBusy      int
@@ -513,7 +520,8 @@ type app struct {
 	blurKeepLive                 bool                // 切走窗口时's 自动暂停 leaves live streams on (#259)
 	startupVolPct                int                 // the volume every launch starts at, in percent; 0 for the last one
 	liveOwnVolume                bool                // live streams keep a volume of their own: liveVolume, or a.volume
-	liveVolume, vodVolume        float64             // while liveVolumeOn, when vodVolume keeps the videos'
+	liveVolume                   float64             // while liveVolumeOn, when vodVolume keeps the videos'
+	vodVolume                    float64             // while liveVolumeOn, when vodVolume keeps the videos'
 	liveVolumeOn                 bool
 	biliPauseOnSwitch            bool          // a B 站 window pauses as another window of the app takes over (#260)
 	stageWheel                   stageWheel    // what the wheel does over 抖音's picture (#151)
@@ -522,56 +530,64 @@ type app struct {
 	// 按住 Ctrl/⌘ 滚动缩放界面 (#155): its step and range in percent, each 0 for
 	// its default; wheelZoomAcc gathers a trackpad's small moves into steps.
 	// zoomBadgeNew is a zoom changed since the last frame, which the corner shows.
-	wheelZoom                                 bool
-	wheelZoomStep, wheelZoomMin, wheelZoomMax int
-	wheelZoomAcc                              float32
-	zoomBadgeNew                              bool
-	zoomBadgeAt                               time.Time
+	wheelZoom     bool
+	wheelZoomStep int
+	wheelZoomMin  int
+	wheelZoomMax  int
+	wheelZoomAcc  float32
+	zoomBadgeNew  bool
+	zoomBadgeAt   time.Time
 	// 快捷键提示 (#157): off, ? only opens 设置 → 快捷键.
-	keyHintsOff                                                                            bool
-	keyHintTrigger                                                                         keyHintTrigger
-	keyHint                                                                                keyHint
-	stageClock                                                                             stageClock // 播放画面时间显示 (#225)
-	stageClockLeft, stageClockFixed, stageClockSeconds, stageClockDate, stageClockHideYear bool
-	stageClockTZ                                                                           string
-	volumeBoost                                                                            bool               // 超 100% 音量增益 (#153): the volume goes up to volumeMaxPct
-	volumeMaxPct                                                                           int                // that ceiling, one of volumeMaxSteps
-	bookOverlap                                                                            bool               // 听书时允许其他平台同时出声 (#288)
-	blurAction                                                                             string             // 切走窗口时, one of blurActions (#220)
-	biliRight                                                                              [2]biliRightAction // a right click and a right double click on Bilibili's picture (#361)
-	biliRightGen                                                                           int                // a right click waiting to see whether a second follows
-	blurAutoPause                                                                          bool               // streams opening while away must also start paused
-	blurResume                                                                             func()             // plays on what leaving the app paused, as it comes back
-	blurClick                                                                              blurResumeClick    // absorbs the window-activating click after cameBack auto-resumes (#510)
-	blurPip                                                                                bool               // 小窗 opened as the app was left, closed as it comes back
-	skipLive                                                                               bool               // 跳过直播: skip live rooms in mixed feeds (not 直播 tab)
-	appFeed                                                                                *page              // App 推荐: the Douyin App's own recommendations (dy_app_feed.go)
-	appFeedOn                                                                              bool               // App 推荐 has its entry in the dock
-	appFeedLogin                                                                           bool               // 使用当前账号: it asks as the login in use, not as a guest
-	skipAds                                                                                bool               // 跳过广告带货: skip Douyin's ads in 推荐 (#183)
-	dyf                                                                                    dyFilterState      // how far 跳过广告带货 goes, and 推荐流过滤与屏蔽 (#908, #909; dy_filter.go)
-	hideDouyinHot                                                                          bool               // 隐藏抖音热搜: no 热搜 under the search box (#753)
-	quietLikes                                                                             bool               // 点赞不计入通知红点: the bell counts no likes (#766)
-	autoHideHUD                                                                            bool               // 自动隐藏界面: auto-hide Douyin stage controls/caption/rail when pointer is idle
-	revealOnSwitch                                                                         bool               // 切换视频时显示文案: in 自动隐藏界面 a switch shows the caption and bar until they idle out again (#765)
-	turnToastsOff                                                                          bool
-	feedRatio                                                                              string
-	worksStepOff                                                                           bool
-	keepIdleCaption                                                                        bool            // 空闲时保留标题: in 自动隐藏界面 keep a single unshaded author + title line after controls hide (#795)
-	loudnessNorm                                                                           bool            // 音量均衡: level every stream's loudness
-	dmOff                                                                                  bool            // bullet comments hidden in a mode whose 弹 was never toggled: the one 弹 of before #771
-	dmOffBy                                                                                map[string]bool // each mode's own 弹, by appMode.String (#771)
-	dmStyle                                                                                danmakuStyle    // bullet-comment speed, font size, stroke, opacity
-	dmMergeOff                                                                             bool            // repeats each shown, rather than folded into one as 来了×12
-	dmMergeText                                                                            bool            // a folded one's count as 来了(12) in its own white, not a pill (#349)
-	dmOverBars                                                                             bool            // comments fly from the stage's top, over the black bar above a wide picture (#349)
-	dmHoverHold                                                                            bool            // hovering a bullet comment holds it still with a highlight pill
-	dmBlock                                                                                []string        // words whose bullet comments are not shown, kept on this computer
-	dmBlockText                                                                            string          // the blocked word being written in the settings
-	dmBlockBox                                                                             ui.Handle
-	dmBadges                                                                               map[dmBadgeKey]*dmBadge // merged comments' count pills, by count and size
-	dmSprites                                                                              dmSpriteCache           // cached GPU canvases for flying bullet comments
-	dmSettingsOpen                                                                         bool                    // the bar's danmaku style popover
+	keyHintsOff        bool
+	keyHintTrigger     keyHintTrigger
+	keyHint            keyHint
+	stageClock         stageClock // 播放画面时间显示 (#225)
+	stageClockLeft     bool
+	stageClockFixed    bool
+	stageClockSeconds  bool
+	stageClockDate     bool
+	stageClockHideYear bool
+	stageClockTZ       string
+	volumeBoost        bool // 超 100% 音量增益 (#153): the volume goes up to volumeMaxPct
+	volumeMaxPct       int  // that ceiling, one of volumeMaxSteps
+	hideGuess          bool // 隐藏抖音猜你想搜: no 猜你想搜 under the search box, and none asked for (#224)
+	guess              dyGuess
+	bookOverlap        bool               // 听书时允许其他平台同时出声 (#288)
+	blurAction         string             // 切走窗口时, one of blurActions (#220)
+	biliRight          [2]biliRightAction // a right click and a right double click on Bilibili's picture (#361)
+	biliRightGen       int                // a right click waiting to see whether a second follows
+	blurAutoPause      bool               // streams opening while away must also start paused
+	blurResume         func()             // plays on what leaving the app paused, as it comes back
+	blurClick          blurResumeClick    // absorbs the window-activating click after cameBack auto-resumes (#510)
+	blurPip            bool               // 小窗 opened as the app was left, closed as it comes back
+	skipLive           bool               // 跳过直播: skip live rooms in mixed feeds (not 直播 tab)
+	appFeed            *page              // App 推荐: the Douyin App's own recommendations (dy_app_feed.go)
+	appFeedOn          bool               // App 推荐 has its entry in the dock
+	appFeedLogin       bool               // 使用当前账号: it asks as the login in use, not as a guest
+	skipAds            bool               // 跳过广告带货: skip Douyin's ads in 推荐 (#183)
+	dyf                dyFilterState      // how far 跳过广告带货 goes, and 推荐流过滤与屏蔽 (#908, #909; dy_filter.go)
+	hideDouyinHot      bool               // 隐藏抖音热搜: no 热搜 under the search box (#753)
+	quietLikes         bool               // 点赞不计入通知红点: the bell counts no likes (#766)
+	autoHideHUD        bool               // 自动隐藏界面: auto-hide Douyin stage controls/caption/rail when pointer is idle
+	revealOnSwitch     bool               // 切换视频时显示文案: in 自动隐藏界面 a switch shows the caption and bar until they idle out again (#765)
+	turnToastsOff      bool
+	feedRatio          string
+	worksStepOff       bool
+	keepIdleCaption    bool            // 空闲时保留标题: in 自动隐藏界面 keep a single unshaded author + title line after controls hide (#795)
+	loudnessNorm       bool            // 音量均衡: level every stream's loudness
+	dmOff              bool            // bullet comments hidden in a mode whose 弹 was never toggled: the one 弹 of before #771
+	dmOffBy            map[string]bool // each mode's own 弹, by appMode.String (#771)
+	dmStyle            danmakuStyle    // bullet-comment speed, font size, stroke, opacity
+	dmMergeOff         bool            // repeats each shown, rather than folded into one as 来了×12
+	dmMergeText        bool            // a folded one's count as 来了(12) in its own white, not a pill (#349)
+	dmOverBars         bool            // comments fly from the stage's top, over the black bar above a wide picture (#349)
+	dmHoverHold        bool            // hovering a bullet comment holds it still with a highlight pill
+	dmBlock            []string        // words whose bullet comments are not shown, kept on this computer
+	dmBlockText        string          // the blocked word being written in the settings
+	dmBlockBox         ui.Handle
+	dmBadges           map[dmBadgeKey]*dmBadge // merged comments' count pills, by count and size
+	dmSprites          dmSpriteCache           // cached GPU canvases for flying bullet comments
+	dmSettingsOpen     bool                    // the bar's danmaku style popover
 
 	quality             string  // the definition chosen, "" or "智能" for Douyin's pick
 	liveQuality         string  // the live room definition chosen, "" or "智能" for live default
@@ -959,6 +975,7 @@ type app struct {
 	feedSeen   map[string][]string        // per account session, the IDs 推荐 showed (feed_seen.go); nil until read
 	noticeSeen map[string]noticeSeenEntry // per account sec_uid, last viewed notice watermark (notice_seen.go); nil until read
 	dyMusic    dyMusicState               // 音乐收藏 (dy_music_1481.go); by dyMusicState()
+	dyMixes    dyMixStore                 // 合集 progress (dy_mix_1189.go); by dyMixStore()
 
 	diskWriters map[string]*atomicfile.Writer // by file, the writers of saveInBackground (disk_writers.go)
 }
@@ -985,6 +1002,7 @@ type dms struct {
 	account   string
 	jump      string // notification target, resolved by ID when the inbox arrives
 	open      int
+	find      *dmFind
 	scroll    ui.ScrollState
 	loading   bool
 	msg       string
@@ -1046,6 +1064,7 @@ func (a *app) saveDMDraft(d *dms) {
 func (a *app) closeChat(d *dms) {
 	a.saveDMDraft(d)
 	clear(d.pictures)
+	d.find = nil
 	d.open, d.draft, d.sendError = -1, "", ""
 	d.emojiOpen, d.caret, d.tab = false, 0, 0
 }
@@ -1058,6 +1077,7 @@ func (a *app) openChat(d *dms, i int) {
 	a.syncChatRead(d.chats[i], true)
 	a.saveDMDraft(d)
 	d.emojiOpen, d.caret, d.tab = false, 0, 0
+	d.find = nil
 	d.open = i
 	if a.c != nil && a.signedIn {
 		go a.c.PrepareDM(d.chats[i])
@@ -1090,7 +1110,12 @@ func (a *app) openChat(d *dms, i int) {
 	go func() {
 		for _, id := range ids {
 			if v, err := fetch(id); err == nil {
-				a.post(func() { d.works[id] = v })
+				a.post(func() {
+					d.works[id] = v
+					if d.find != nil {
+						d.find.scanned = -1
+					}
+				})
 			}
 		}
 	}()
@@ -1523,6 +1548,16 @@ func (a *app) douyinFollowingUser(secUID string) dy.User {
 		}
 	}
 	return dy.User{}
+}
+
+// remark is the user's remark for secUID, an account they follow, as Douyin's
+// web page writes it after the name: "（备注）", or "" (#1350). It comes with
+// 关注's accounts, so showing it asks Douyin for nothing more.
+func (a *app) remark(secUID string) string {
+	if r := a.douyinFollowingUser(secUID).Remark; r != "" {
+		return "（" + r + "）"
+	}
+	return ""
 }
 
 // followStatus also uses membership in 关注 when an entry carries no positive relation.
@@ -3192,7 +3227,7 @@ func (a *app) loadAuthorProfile(sh *sheet) {
 	f.profile = u
 	go func() {
 		if got, err := get(id); err == nil {
-			a.post(func() { *u = got })
+			a.post(func() { *u = got; a.noteAuthorLive(got) })
 		}
 	}()
 }
@@ -3354,6 +3389,9 @@ func (a *app) feedPager(sh *sheet, t sheetTab, start int64) dy.Pager[dy.Video] {
 	by := sh.worksOf().AuthorID
 	switch t {
 	case sheetTabMix:
+		if sh.v.Mix.IsSeries {
+			return a.c.SeriesVideosFrom(sh.v.Mix.ID, start)
+		}
 		return a.c.MixVideosFrom(sh.v.Mix.ID, start)
 	case sheetTabAuthor:
 		if by == a.me.ID {
@@ -3524,6 +3562,12 @@ func (a *app) prependWorks(f *sheetFeed, batch []dy.Video) int {
 				v.Author = author
 			}
 			slots[i] = &slot{v: v}
+		}
+		if p.grid {
+			if f.recenterID != "" {
+				p.worksGrid.show = f.recenterID
+			}
+			p.worksGrid.added += len(fresh)
 		}
 		hadItems := len(p.list) > 0
 		p.list = append(slots, p.list...)
@@ -3965,7 +4009,9 @@ const mixTitle = "合集："
 // ordered reports whether p lists videos in an order of their own, an
 // author's works by date or a 合集's episodes, which 倒序连播 plays up
 // (#229); a feed has none to turn around.
-func (p *page) ordered() bool { return p.authorID != "" || strings.HasPrefix(p.title, mixTitle) }
+func (p *page) ordered() bool {
+	return p.authorID != "" || strings.HasPrefix(p.title, mixTitle) || strings.HasPrefix(p.title, dramaTitle)
+}
 
 func (p *page) isWatchHistory() bool { return p.watchHistory }
 
@@ -4047,6 +4093,45 @@ func (a *app) loadDouyinHot() {
 				}
 			})
 		}
+	}()
+}
+
+// dyGuess is 猜你想搜: the words Douyin last picked for the account, and
+// whether they were asked for. gen drops the reply of a request made before
+// the switch was turned or the account changed.
+type dyGuess struct {
+	words       []string
+	busy, tried bool
+	gen         int
+}
+
+// setHideDouyinGuess hides or brings back 猜你想搜 under the search box,
+// whatever 隐藏抖音热搜 is (#1188).
+func (a *app) setHideDouyinGuess(on bool) {
+	a.hideGuess = on
+	a.guess = dyGuess{gen: a.guess.gen + 1}
+}
+
+// loadDouyinGuess asks for 猜你想搜 the first time a signed-in 抖音's empty
+// search box drops its list, and again at 换一换. A failed or empty reply
+// keeps what was shown, none at first.
+func (a *app) loadDouyinGuess(again bool) {
+	if a.hideGuess || !a.signedIn || a.c == nil || a.guess.busy || (a.guess.tried && !again) {
+		return
+	}
+	a.guess.busy, a.guess.tried = true, true
+	gen, c := a.guess.gen, a.c
+	go func() {
+		words, err := c.GuessSearch()
+		a.post(func() {
+			if a.guess.gen != gen {
+				return
+			}
+			a.guess.busy = false
+			if err == nil && len(words) > 0 {
+				a.guess.words = words
+			}
+		})
 	}()
 }
 
@@ -4559,13 +4644,16 @@ func (a *app) empty(p *page) {
 	}
 	p.list, p.idx, p.playing, p.done, p.msg, p.paused = nil, 0, false, false, "", false
 	p.gridList = ui.ListState{}
-	p.music = nil
+	p.find = mineFind{}
+	p.dramas, p.music = nil, nil
 }
 
 // play plays p's video i, from its covers.
 func (a *app) play(p *page, i int) {
 	// The stage takes over the same slot and playback position.
 	a.searchInline = nil
+	p.list[i].clock.letGo(a.clockNow())
+	p.list[i].rewindAlbum(a.clockNow())
 	p.idx, p.playing, a.paused, a.sheet = i, true, false, nil
 	a.pickLiveRoom(p.list[i])
 	if a.mode == modeDouyin {
@@ -5331,6 +5419,7 @@ func (a *app) release(s *slot) {
 	}
 	s.players = players{}
 	s.clock.stop(a.clockNow())
+	s.clock.letGo(a.clockNow())
 	s.rewindAlbum(a.clockNow())
 	if a.clip != nil && a.clip.s == s {
 		a.closeClip()
@@ -5844,6 +5933,10 @@ func (a *app) advanceAfterFrame(p *page, s *slot) {
 		if !a.autoNext || a.paused || !a.isShortVideo() || a.cur() != p || !p.plays() || p.idx >= len(p.list) || p.list[p.idx] != s {
 			return
 		}
+		if s.clock.held { // turned back to a picture just as the last one was over
+			s.clock.run(a.clockNow())
+			return
+		}
 		if p.isWatchHistory() && !a.hasAutoNext(p) {
 			return
 		}
@@ -5943,7 +6036,18 @@ func (a *app) watch(s *slot, at time.Duration) bool {
 	return looped && a.autoNext
 }
 
+// toggle pauses or plays as the user asks: played on, a 图文 post turned by
+// hand moves on by itself again.
 func (a *app) toggle() {
+	if s := a.shownVideo(); s != nil && a.paused {
+		a.playOnAlbum(s)
+	}
+	a.flipPlayback()
+}
+
+// flipPlayback pauses or plays, all else as it was: for a pause the app made
+// itself, and for undoing one.
+func (a *app) flipPlayback() {
 	a.blurClick.cancelArmed()
 	a.clearPendingPictureClick()
 	a.clearPendingSpaceTap()
@@ -6036,7 +6140,11 @@ func (a *app) suggest() {
 
 // openAuthor opens a user's videos, their profile above, unless p is that
 // page already.
-func (a *app) openAuthor(p *page, name, id string) {
+func (a *app) openAuthor(p *page, name, id string) { a.openAuthorAt(p, name, id, dy.Video{}) }
+
+// openAuthorAt is openAuthor from v, a video playing that id made: their
+// works show around it (#249).
+func (a *app) openAuthorAt(p *page, name, id string, v dy.Video) {
 	if id == "" || p.authorID == id {
 		return
 	}
@@ -6046,10 +6154,13 @@ func (a *app) openAuthor(p *page, name, id string) {
 	}
 	if a.c != nil {
 		q := &page{title: "@" + name, authorID: id, next: a.c.Posts(id), grid: true, covers: portraitCovers}
+		if v.ID != "" && v.Live == nil && !v.IsReplay() && !v.Created.IsZero() {
+			a.locateWork(q, v)
+		}
 		a.open(q)
 		go func() {
 			if u, err := a.c.Profile(id); err == nil {
-				a.post(func() { q.user = &u })
+				a.post(func() { q.user = &u; a.noteAuthorLive(u) })
 			}
 		}()
 	}

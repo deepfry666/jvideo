@@ -29,6 +29,7 @@ type images struct {
 	soft          chan struct{}
 	decoding      chan struct{} // full-size source images being decoded at once
 	cacheDir      string        // optional bounded disk cache of scaled cover bytes
+	cacheKeep     int           // files kept there; 0 for coverCacheMaxFiles
 	frame         int
 	touchSeq      uint64 // monotonic access order for stable LRU tie-breaking within one frame
 	gen           int    // bumped by clear to discard in-flight downloads
@@ -342,7 +343,7 @@ func (im *images) load(key, url string, p *picture, maxEdge, gen int, motion, ac
 		}
 	})
 	if err == nil {
-		queueCoverWrite(cacheDir, key, maxEdge, encoded)
+		queueCoverWrite(cacheDir, key, maxEdge, encoded, cmp.Or(im.cacheKeep, coverCacheMaxFiles))
 	}
 }
 

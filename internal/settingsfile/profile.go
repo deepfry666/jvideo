@@ -190,6 +190,7 @@ type Profile[Enhance, TTS, Subtitle any] struct {
 	ThreeColLeftWidth    float32   `json:"threeColLeftWidth,omitempty"`   // 三栏布局左栏宽度
 	VolumeBoost          bool      `json:"volumeBoost,omitempty"`         // 超 100% 音量增益 (#153)
 	VolumeMax            int       `json:"volumeMax,omitempty"`           // 音量上限百分比
+	HideDouyinGuess      bool      `json:"hideDouyinGuess,omitempty"`     // 隐藏抖音猜你想搜 (#224)
 	BlurAction           string    `json:"blurAction,omitempty"`          // 切走窗口时: "", "pause" or "pip" (#220)
 	ClearScreen          bool      `json:"clearScreen,omitempty"`         // 清屏模式: video alone, no title/rail/danmaku or bar flash on switch (#247)
 	ClearDanmaku         bool      `json:"clearDanmaku,omitempty"`        // 清屏时保留弹幕 (#902)
