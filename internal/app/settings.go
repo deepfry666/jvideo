@@ -190,6 +190,7 @@ func (s settings) equal(other settings) bool {
 		s.CommentsBelow == other.CommentsBelow &&
 		s.CommentsHeight == other.CommentsHeight &&
 		s.BlurAction == other.BlurAction &&
+		s.HideDouyinGuess == other.HideDouyinGuess &&
 		normalizeVolumeMax(s.VolumeMax) == normalizeVolumeMax(other.VolumeMax) &&
 		s.VolumeBoost == other.VolumeBoost &&
 		s.StageClockTZ == other.StageClockTZ &&
@@ -604,6 +605,7 @@ func (a *app) loadSettings(file string) {
 	a.commentsBelow = s.CommentsBelow
 	a.commentsH = max(0, s.CommentsHeight)
 	a.bookOverlap = s.BookOverlap
+	a.hideGuess = s.HideDouyinGuess
 	a.stageClockTZ = parseStageClockTZ(s.StageClockTZ)
 	a.stageClockHideYear = s.StageClockHideYear
 	a.stageClockDate = s.StageClockDate
@@ -828,6 +830,7 @@ func (a *app) current() settings {
 		StageClockTZ:           onOff(a.stageClockTZ == stageClockTZDefault, "", a.stageClockTZ),
 		VolumeBoost:            a.volumeBoost,
 		VolumeMax:              a.volumeMaxPct,
+		HideDouyinGuess:        a.hideGuess,
 		BlurAction:             a.blurAction,
 		BookOverlap:            a.bookOverlap,
 		ClearScreen:            a.clear,
@@ -2641,6 +2644,12 @@ func (a *app) settingsBody(c *ui.Context) {
 						on := a.hideDouyinHot
 						if ui.Switch(c.Key("hideDouyinHot"), &on).Label(tl("隐藏抖音热搜开关")).Changed() {
 							a.setHideDouyinHot(on)
+						}
+					})
+					row("隐藏抖音猜你想搜", "搜索框下不再显示抖音推荐的搜索词，也不再请求；与「隐藏抖音热搜」互不影响", func() {
+						on := a.hideGuess
+						if ui.Switch(c.Key("hideDouyinGuess"), &on).Label(tl("隐藏抖音猜你想搜开关")).Changed() {
+							a.setHideDouyinGuess(on)
 						}
 					})
 					a.appFeedRows(sui)

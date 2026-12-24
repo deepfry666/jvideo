@@ -979,9 +979,14 @@ func (a *app) searchList(c *ui.Context) {
 		words = a.sugs
 	}
 	words = words[:min(10, len(words))]
+	var guesses []string
+	if q == "" && !a.hideGuess {
+		a.loadDouyinGuess(false)
+		guesses = a.guess.words
+	}
 	history := a.searchHistory(a.shortVideoSource())
 	hasRecent := len(history.Searches(1)) > 0
-	if len(words) == 0 && !hasRecent {
+	if len(words) == 0 && len(guesses) == 0 && !hasRecent {
 		return
 	}
 	left, width := a.searchField(c)
@@ -992,6 +997,7 @@ func (a *app) searchList(c *ui.Context) {
 				a.query = w
 				a.search(w)
 			})
+			a.guessRows(c, guesses)
 		}
 		if q == "" && len(words) > 0 {
 			ui.Text(c, tl("抖音热搜")).FontSize(12).FontWeight(600).TextColor(pal.faint).Margin(2, 10, 6, 10)
@@ -1030,6 +1036,38 @@ func (a *app) searchList(c *ui.Context) {
 			})
 		}
 		a.hubEverywhereRow(c, q)
+	})
+}
+
+// guessRows are 猜你想搜 in searchList, between 搜索历史 and 抖音热搜:
+// chips searched for at a press, and 换一换 for ten others (#1188).
+func (a *app) guessRows(c *ui.Context, words []string) {
+	if len(words) == 0 {
+		return
+	}
+	ui.Row(c.Key("dy-guess-head")).Margin(2, 10, 2, 10).AlignItems(ui.Center).Children(func() {
+		ui.Text(c, tl("猜你想搜")).FontSize(12).FontWeight(600).TextColor(pal.faint).Grow(1)
+		hubPressText(c, "dy-guess-more", "换一换", "换一换猜你想搜", func() { a.loadDouyinGuess(true) })
+	})
+	ui.Row(c.Key("dy-guess")).Wrap().Gap(6).Padding(4, 10, 8, 10).Children(func() {
+		for _, w := range words {
+			chip := ui.Row(c.Key("dy-guess:"+w)).Height(28).PaddingX(10).Radius(14).AlignItems(ui.Center).
+				Background(pal.pillBg).Border(1, pal.pillBorder).Cursor(ui.CursorPointer).Label(tl(w))
+			if chip.Hovered() {
+				chip.Background(pal.pillHoverBg)
+			}
+			chip.HandleInput(func(ev ui.InputEvent) bool {
+				if ev.Kind == ui.InputPointerDown && ev.Button == 0 {
+					a.query = w
+					a.search(w)
+					return true
+				}
+				return false
+			})
+			chip.Children(func() {
+				ui.Text(c, tl(w)).FontSize(12.5).TextColor(pal.text).SingleLine().MaxWidth(200)
+			})
+		}
 	})
 }
 
