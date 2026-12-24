@@ -463,6 +463,8 @@ func (a *app) view(c *ui.Context) {
 	}
 	a.syncClip() // as the slideshow moved on, or the mode changed
 	a.yieldFQTTS()
+	a.syncLiveVolume()
+	a.syncVideoMute()
 	a.syncAwake()
 	a.syncNowPlaying()
 	t.Accent, t.AccentText = pal.accent, white
@@ -554,6 +556,7 @@ func (a *app) view(c *ui.Context) {
 	}
 	c.OnShortcut(0, ui.KeyEscape, a.escape)
 	a.playerKeys(c, modalOpen || textFocused, false)
+	a.appMuteKeys(c)
 	// F5 reloads Bilibili's list showing (#351), after the player's keys so
 	// an action bound to F5 there keeps it.
 	if a.mode == modeBili && !modalOpen && !textFocused {
@@ -2995,6 +2998,7 @@ func (a *app) pipView(c *ui.Context) {
 		}
 	})
 	a.playerKeys(c, false, true)
+	a.appMuteKeys(c)
 	c.OnShortcut(ui.Cmd|ui.Shift, ui.KeyBracketLeft, func() { a.pickSeeThrough(a.seeThrough - 0.1); a.redraw() })
 	c.OnShortcut(ui.Cmd|ui.Shift, ui.KeyBracketRight, func() { a.pickSeeThrough(a.seeThrough + 0.1); a.redraw() })
 	t := *ui.DarkTheme()
@@ -4275,11 +4279,15 @@ func (a *app) speedMenu(c *ui.Context) {
 func (a *app) speakerButton(c *ui.Context) ui.Element {
 	// Silent is muted, or a slider dragged to zero: either way the speaker
 	// offers sound, and a click brings it back.
-	silent := a.muted || a.volume == 0
+	silent := a.muted || a.volume == 0 || a.globalMute || a.shownVideoMuted()
 	b := iconButton(c.Key("volume"), onOff(silent, iconMuted, iconVolume), 17, white, onOff(silent, "取消静音", "静音")).
 		HandleInput(a.volumeWheel(a.nudgeVolume))
 	if b.Clicked() {
 		if silent {
+			if a.globalMute {
+				a.setGlobalMute(false)
+			}
+			a.unmuteShownVideo()
 			if a.volume == 0 {
 				a.volume = 0.5
 			}
@@ -4297,6 +4305,7 @@ func (a *app) volumeButton(c *ui.Context) {
 	b := a.speakerButton(c)
 	a.volumeMenu(c, "volume-menu", b, &a.volumeOpen, a.nudgeVolume, func() {
 		if v, ok := a.volumeControl(c, "volume", "音量大小", a.loudness(), &a.bar().held); ok {
+			a.unmuteShownVideo()
 			a.setVolume(v, false)
 		}
 	})

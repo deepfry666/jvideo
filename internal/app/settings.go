@@ -190,6 +190,12 @@ func (s settings) equal(other settings) bool {
 		s.CommentsBelow == other.CommentsBelow &&
 		s.CommentsHeight == other.CommentsHeight &&
 		s.BlurAction == other.BlurAction &&
+		s.BiliPauseOnSwitch == other.BiliPauseOnSwitch &&
+		s.LiveVolume == other.LiveVolume &&
+		s.LiveOwnVolume == other.LiveOwnVolume &&
+		s.StartupVolumePct == other.StartupVolumePct &&
+		s.BlurKeepLive == other.BlurKeepLive &&
+		slices.Equal(s.MutedVideos, other.MutedVideos) &&
 		s.BookOverlap == other.BookOverlap &&
 		s.ClearScreen == other.ClearScreen &&
 		s.ClearDanmaku == other.ClearDanmaku &&
@@ -505,6 +511,11 @@ func (a *app) loadSettings(file string) {
 	a.loudnessNorm = s.LoudnessNorm
 	loudnessNormNow.Store(a.loudnessNorm)
 	a.startMuteOff = s.StartMute != nil && !*s.StartMute
+	if a.startupVolPct = max(0, min(100, s.StartupVolumePct)); a.startupVolPct > 0 && a.settingsFile == "" { // a launch, not a backup read back
+		s.Volume = float64(a.startupVolPct) / 100
+		s.LiveVolume = s.Volume
+	}
+	a.liveVolumeOn = false
 	a.applyVolume(s.Volume, s.Muted)
 	for i := range modeCount {
 		m := appMode(i)
@@ -573,6 +584,11 @@ func (a *app) loadSettings(file string) {
 	a.commentsBelow = s.CommentsBelow
 	a.commentsH = max(0, s.CommentsHeight)
 	a.bookOverlap = s.BookOverlap
+	a.biliPauseOnSwitch = s.BiliPauseOnSwitch
+	a.liveVolume = s.LiveVolume
+	a.liveOwnVolume = s.LiveOwnVolume
+	a.blurKeepLive = s.BlurKeepLive
+	a.videoMutes.load(s.MutedVideos)
 	if slices.ContainsFunc(blurActions, func(b struct{ value, label string }) bool { return b.value == s.BlurAction }) {
 		a.blurAction = s.BlurAction
 	}
@@ -659,7 +675,7 @@ func (a *app) current() settings {
 		DanmakuBlock:           a.dmBlock,
 		Quality:                a.quality,
 		LiveQuality:            a.liveQuality,
-		Volume:                 a.volume,
+		Volume:                 onOff(a.liveVolumeOn, a.vodVolume, a.volume),
 		PlaybackSpeed:          playbackSpeed,
 		DouyinDoubleClick:      int(a.douyinDoubleClick),
 		DouyinDefaultSpeed:     a.defaultSpeedOf(modeDouyin),
@@ -750,6 +766,12 @@ func (a *app) current() settings {
 		CommentsWidth:          a.commentsW,
 		CommentsBelow:          a.commentsBelow,
 		CommentsHeight:         a.commentsH,
+		MutedVideos:            slices.Clone(a.videoMutes.ids),
+		BlurKeepLive:           a.blurKeepLive,
+		StartupVolumePct:       a.startupVolPct,
+		LiveOwnVolume:          a.liveOwnVolume,
+		LiveVolume:             onOff(a.liveVolumeOn, a.volume, a.liveVolume),
+		BiliPauseOnSwitch:      a.biliPauseOnSwitch,
 		BlurAction:             a.blurAction,
 		BookOverlap:            a.bookOverlap,
 		ClearScreen:            a.clear,
@@ -1823,6 +1845,24 @@ func (a *app) settingsBody(c *ui.Context) {
 			row("关注按最新排序", "「关注」页按发布时间从新到旧排序", func() {
 				ui.Switch(c.Key("followLatest"), &a.followLatest).Label(tl("关注按最新排序开关"))
 			})
+			row("启动音量", "默认记住上次的音量。选固定音量后，下次启动从这个音量开始", func() {
+				cur := onOff(a.startupVolPct > 0, "固定音量", "记住上次")
+				ui.Row(c).Gap(10).AlignItems(ui.Center).Children(func() {
+					if a.startupVolPct > 0 {
+						pct := float64(a.startupVolPct)
+						if ui.Slider(c.Key("startupVolumePct"), &pct, 1, 100).Step(1).Width(120).Label(tl("启动音量百分比")).Changed() {
+							a.startupVolPct = int(pct)
+						}
+						ui.Text(c, rawStr(fmt.Sprintf("%d%%", a.startupVolPct))).FontSize(13).TextColor(pal.muted).Width(36)
+					}
+					seg("startupVolume", "启动音量选择", cur, []string{"记住上次", "固定音量"}, func(v string) {
+						a.startupVolPct = onOff(v == "固定音量", 50, 0)
+					})
+				})
+			})
+			row("直播单独记住音量", "抖音和 B 站直播使用自己的音量，和视频互不影响", func() {
+				ui.Switch(c.Key("liveOwnVolume"), &a.liveOwnVolume).Label(tl("直播单独记住音量开关"))
+			})
 			row("启动时静音", "打开应用进入抖音时先不出声，手动开启声音后恢复原音量", func() {
 				on := !a.startMuteOff
 				if ui.Switch(c.Key("startMute"), &on).Label(tl("启动时静音开关")).Changed() {
@@ -2121,6 +2161,11 @@ func (a *app) settingsBody(c *ui.Context) {
 					a.blurAction, a.blurResume, a.blurPip = blurActions[slices.Index(labels, v)].value, nil, false
 				})
 			})
+			if a.blurAction == blurPause {
+				row("直播时不自动暂停", "切到其他程序或最小化窗口时，直播继续播放，视频仍会暂停", func() {
+					ui.Switch(c.Key("blurKeepLive"), &a.blurKeepLive).Label(tl("直播时不自动暂停开关"))
+				})
+			}
 			row("关闭主窗口时", "保留到后台会释放播放器、网页内核与缓存，保持极低占用；点托盘图标恢复，右键退出", func() {
 				cur := a.closeAction.label()
 				seg("closeAction", "关闭主窗口时行为", cur, closeActionLabels, func(v string) {
@@ -2599,6 +2644,9 @@ func (a *app) settingsBody(c *ui.Context) {
 								a.settingsSave.biliFocusMainOnReturn = v == "关"
 							})
 						})
+						row("切换窗口时暂停", "切到 Jvideo 的其他窗口时暂停播放，切回来后手动继续", func() {
+							ui.Switch(c.Key("biliPauseOnSwitch"), &a.biliPauseOnSwitch).Label(tl("切换窗口时暂停开关"))
+						})
 					}
 					autoPip := !a.biliAutoPipOff
 					row("离开播放页自动小窗", "视频、番剧或直播播放时，返回或切换页面自动弹出小窗继续播放", func() {
@@ -2806,13 +2854,7 @@ func (a *app) settingsBody(c *ui.Context) {
 			var acts []keyActionID
 			for _, id := range g.acts {
 				act := keyActions[id]
-				desc := ""
-				if id == actStealth {
-					desc = onOff(a.stealth.keyErr != "", a.stealth.keyErr, stealthKeyNote)
-				}
-				if id == actGlobalPlay {
-					desc = onOff(a.globalPlayErr != "", a.globalPlayErr, globalPlayKeyNote)
-				}
+				desc := a.keyNote(id)
 				if matches(g.title, act.what, desc, a.bound(id).name) {
 					acts = append(acts, id)
 				}
@@ -2832,13 +2874,7 @@ func (a *app) settingsBody(c *ui.Context) {
 					act := keyActions[id]
 					r := a.keyRec
 					if r == nil || r.id != id {
-						desc := ""
-						if id == actStealth {
-							desc = onOff(a.stealth.keyErr != "", a.stealth.keyErr, stealthKeyNote)
-						}
-						if id == actGlobalPlay {
-							desc = onOff(a.globalPlayErr != "", a.globalPlayErr, globalPlayKeyNote)
-						}
+						desc := a.keyNote(id)
 						row(act.what, desc, func() {
 							a.keyPills(c, id, pill)
 						})

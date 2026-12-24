@@ -438,8 +438,13 @@ func (a *app) applyGlobalActionKeys() {
 		a.unregisterGlobal(a.globalPlayAcc)
 		a.globalPlayAcc = ""
 	}
+	if a.globalMuteAcc != "" && a.globalMuteAcc != a.boundGlobalAccelerator(actGlobalMute) {
+		a.unregisterGlobal(a.globalMuteAcc)
+		a.globalMuteAcc = ""
+	}
 	a.applyStealthKey()
 	a.applyGlobalPlayKey()
+	a.applyGlobalMuteKey()
 }
 
 func (a *app) applyGlobalPlayKey() {
@@ -614,7 +619,7 @@ func (a *app) leaveAs(action string) {
 	switch action {
 	case blurPause:
 		a.blurAutoPause = true
-		if a.blurResume == nil {
+		if a.blurResume == nil && !(a.blurKeepLive && a.liveShowing()) {
 			a.blurResume = a.pausePlayback()
 		}
 	case blurPip:
@@ -678,7 +683,11 @@ func (a *app) pauseOnScreenLock() {
 
 // pauseOnOpen captures whether playback should start paused when a stream
 // finishes opening, even if the screen has unlocked by then.
-func (a *app) pauseOnOpen() func() bool {
+func (a *app) pauseOnOpen() func() bool { return a.pauseOnStreamOpen(false) }
+
+// pauseOnStreamOpen is pauseOnOpen for a live stream too, which 直播时不自动暂停
+// leaves playing (#259).
+func (a *app) pauseOnStreamOpen(live bool) func() bool {
 	if a.reopeningPaused {
 		return func() bool { return true }
 	}
@@ -687,7 +696,7 @@ func (a *app) pauseOnOpen() func() bool {
 		if locked || locks != a.screenLocks || a.bossHidden {
 			return true
 		}
-		if a.blurAutoPause {
+		if a.blurAutoPause && !(live && a.blurKeepLive) {
 			if a.blurResume == nil {
 				a.blurResume = a.playToggle()
 			}
@@ -1169,7 +1178,7 @@ func (a *app) trayMenuItems() []*mygo.MenuItem {
 	}
 	items = append(items,
 		&mygo.MenuItem{
-			Label: tl(onOff(a.muted || a.volume == 0, "取消静音", "静音")),
+			Label: tl(onOff(a.muted || a.volume == 0 || a.globalMute, "取消静音", "静音")),
 			Click: func(*mygo.MenuItem, *mygo.Window) {
 				a.toggleMute()
 				a.redraw()

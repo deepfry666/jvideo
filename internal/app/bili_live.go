@@ -425,7 +425,7 @@ func (a *app) biliOpenLiveLine(lp *biliLivePlayer, first int, audioOnly bool) {
 	lp.loading = true
 	lp.errMsg = ""
 	gen, roomID, qn, svc := lp.loadGen, lp.room.RoomID, lp.wantQN, b.svc
-	pauseOnOpen := a.pauseOnOpen()
+	pauseOnOpen := a.pauseOnStreamOpen(true)
 	native := a.win != nil && media.NativeAvailable
 	openFn := a.openBiliStream
 	if audioOnly {

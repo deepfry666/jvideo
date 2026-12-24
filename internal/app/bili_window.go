@@ -75,9 +75,10 @@ type biliWindow struct {
 	blurClick   blurResumeClick
 	videoClick  videoClick
 
-	volume float64
-	muted  bool
-	speed  float64
+	volume        float64
+	muted         bool
+	speed         float64
+	previousSpeed float64
 
 	awayMin bool
 	awayOff bool
@@ -764,7 +765,7 @@ func (bw *biliWindow) setClear(on bool) {
 }
 
 func (bw *biliWindow) sound() (float64, bool) {
-	if bw.muted || bw.volume <= 0 {
+	if bw.muted || bw.volume <= 0 || bw.app.globalMute {
 		return 0, true
 	}
 	return bw.volume, false
@@ -823,7 +824,11 @@ func (bw *biliWindow) applyRate() {
 }
 
 func (bw *biliWindow) setSpeed(sp float64) {
-	bw.speed = clampSpeed(sp)
+	sp = clampSpeed(sp)
+	if sp == 1 && bw.speed > 0 && bw.speed != 1 {
+		bw.previousSpeed = bw.speed
+	}
+	bw.speed = sp
 	bw.applyRate()
 	bw.invalidate()
 }
@@ -836,8 +841,8 @@ func (bw *biliWindow) nudgeSpeed(dir int) {
 }
 
 func (bw *biliWindow) resetSpeed() {
-	bw.setSpeed(1)
-	bw.indicate("倍速", "1x")
+	bw.setSpeed(toggledSpeed(bw.speed, bw.previousSpeed))
+	bw.indicate("倍速", strconv.FormatFloat(bw.speed, 'f', -1, 64)+"x")
 }
 
 func (bw *biliWindow) indicate(label, value string) {
@@ -978,6 +983,15 @@ func (bw *biliWindow) ensureOSWindow() {
 		bw.clearHeldKey()
 		bw.awayOff = true
 		a.syncFollowAway()
+		if a.biliPauseOnSwitch && a.biliMultiWindow() {
+			time.AfterFunc(blurSettle, func() {
+				a.post(func() {
+					if mygo.App.IsActive() { // to another window of the app, not out of it
+						a.pauseLeftBiliWindows()
+					}
+				})
+			})
+		}
 	})
 	w.OnFocus(func() {
 		bw.recordFocus()
@@ -1004,6 +1018,21 @@ func (bw *biliWindow) ensureOSWindow() {
 			bw.close()
 		}
 	})
+}
+
+// pauseLeftBiliWindows pauses the videos of the windows left for another of
+// the app's (#260). They wait for the user to play them on, unlike those
+// 切走窗口时 pauses.
+func (a *app) pauseLeftBiliWindows() {
+	if a.bili == nil {
+		return
+	}
+	for _, bw := range a.bili.windows {
+		bp := bw.player
+		if bw.awayOff && !bw.awayMin && !bw.closed && bp != nil && !bp.paused && !bp.finished && bp.pl.vp != nil {
+			a.biliTogglePlayFor(bp)
+		}
+	}
 }
 
 func (bw *biliWindow) pictureInput(bp *biliPlayer) func(ui.InputEvent) bool {
@@ -1183,6 +1212,7 @@ func (bw *biliWindow) registerShortcuts(c *ui.Context, root ui.Element, blocked 
 	})
 
 	a.volumeKeys(c, true, bw.nudgeVolume)
+	a.appMuteKeys(c)
 
 	bind(actSpeedUp, func() { bw.nudgeSpeed(1) })
 	bind(actSpeedDown, func() { bw.nudgeSpeed(-1) })

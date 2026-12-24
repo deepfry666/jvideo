@@ -130,6 +130,9 @@ const (
 	actFQComments
 	actFQParaBubbles
 	actFocusSearch
+	actAppMute
+	actGlobalMute
+	actVideoMute
 	actCount
 	actNone keyActionID = -1
 )
@@ -179,7 +182,7 @@ func initKeyActions() [actCount]keyAction {
 		actVolumeDown: {"volumeDown", scopePlayer, "减小音量", []keyCombo{{ui.Shift, ui.KeyMinus}}, func(a *app, _ *slot) { a.nudgeVolume(-a.volumeKeyDelta()) }},
 		actSpeedUp:    {"speedUp", scopePlayer, "加速", key1(ui.KeyBracketRight), func(a *app, _ *slot) { a.nudgeSpeed(1) }},
 		actSpeedDown:  {"speedDown", scopePlayer, "减速", key1(ui.KeyBracketLeft), func(a *app, _ *slot) { a.nudgeSpeed(-1) }},
-		actSpeedReset: {"speedReset", scopePlayer, "恢复 1 倍速", key1(ui.KeyBackslash), func(a *app, _ *slot) { a.resetSpeed() }},
+		actSpeedReset: {"speedReset", scopePlayer, "切换 1 倍速与上次倍速", key1(ui.KeyBackslash), func(a *app, _ *slot) { a.resetSpeed() }},
 
 		actLike: {"like", scopeDouyin, "点赞", key1(ui.KeyZ), func(a *app, s *slot) {
 			if s.v.Live == nil {
@@ -279,8 +282,13 @@ func initKeyActions() [actCount]keyAction {
 		actSplit:          {"split", scopeWindow, "分屏：打开；主栏在播长视频时固定到分屏，否则退出分屏", key1(ui.KeyT), nil},
 		actCycleMode:      {"cycleMode", scopeWindow, "循环切换模式", key1(ui.KeyM), nil},
 		actFocusSearch:    {"focusSearch", scopeSearch, "聚焦搜索栏", []keyCombo{{ui.Cmd, ui.KeyF}}, nil},
-		actStealth:        {"stealth", scopeGlobal, "隐身模式", nil, nil},         // #370
-		actGlobalPlay:     {"globalPlay", scopeGlobal, "全局播放 / 暂停", nil, nil}, // #531
+		actStealth:        {"stealth", scopeGlobal, "隐身模式", nil, nil},           // #370
+		actGlobalPlay:     {"globalPlay", scopeGlobal, "全局播放 / 暂停", nil, nil},   // #531
+		actGlobalMute:     {"globalMute", scopeGlobal, "全局静音 / 取消静音", nil, nil}, // #150
+		// The window's; none by default, so that it takes no key from anyone.
+		actAppMute: {"appMute", scopeWindow, "应用静音 / 取消静音", nil, nil},
+		// Shift+M as B 站's 静音, whose scope this one's leaves.
+		actVideoMute:      {"videoMute", scopeDouyin, "单视频静音 / 取消静音", []keyCombo{{ui.Shift, ui.KeyM}}, func(a *app, s *slot) { a.toggleVideoMute(s) }},
 		actWindowPin:      {"windowPin", scopeWindow, "窗口置顶", []keyCombo{{ui.Cmd | ui.Shift, ui.KeyT}}, nil},
 		actSeeThroughDown: {"seeThroughDown", scopeWindow, "置顶窗口和小窗更透明（会先置顶）", []keyCombo{{ui.Cmd | ui.Shift, ui.KeyBracketLeft}}, nil},
 		actSeeThroughUp:   {"seeThroughUp", scopeWindow, "置顶窗口和小窗更不透明", []keyCombo{{ui.Cmd | ui.Shift, ui.KeyBracketRight}}, nil},
@@ -425,7 +433,7 @@ var keyGroups = []struct {
 		{"?", "快捷键列表"},
 		{onOff(runtime.GOOS == "darwin", "⌘ + 滚轮", "Ctrl + 滚轮"), "缩放画面（抖音与直播），放大后左键拖动画面"},
 	}, []keyActionID{actPrev, actNext, actPlayPause, actSeekBack, actSeekForward, actSeekStart, actClear, actFullscreen, actTheater, actPortrait, actVolumeUp, actVolumeDown, actSpeedUp, actSpeedDown, actSpeedReset, actRotateVideo, actResetRotation, actMirrorH, actMirrorV}},
-	{"抖音", nil, []keyActionID{actLike, actComments, actCommentFind, actCollect, actAuthor, actFollow, actLater, actDownload, actAutoNext, actDanmaku, actNotInterested, actRecommend}},
+	{"抖音", nil, []keyActionID{actLike, actComments, actCommentFind, actCollect, actAuthor, actFollow, actLater, actDownload, actAutoNext, actDanmaku, actVideoMute, actNotInterested, actRecommend}},
 	{"本地视频", nil, []keyActionID{actLocalCategory, actLocalTrash}},
 	{"红果短剧", []fixedKey{{"F5", "重新加载正在播放的这一集"}}, []keyActionID{actHGComments, actHGDownload, actHGNextDrama, actHGFavorite, actHGEpisodes, actHGSeason}},
 	{"哔哩哔哩", []fixedKey{{"F5", "刷新首页、动态等当前列表或搜索结果"}}, []keyActionID{
@@ -438,7 +446,7 @@ var keyGroups = []struct {
 	{"窗口", nil, []keyActionID{
 		actSplit, actFocusSearch, actWindowPin, actSeeThroughDown, actSeeThroughUp, actZoomIn, actZoomOut, actZoomReset,
 		actCycleMode, actModeDouyin, actModeHongguo, actModeBili, actModeNetease, actModeFanqie, actModeWeread,
-		actStealth, actGlobalPlay,
+		actAppMute, actStealth, actGlobalPlay, actGlobalMute,
 	}},
 }
 
@@ -625,7 +633,7 @@ func resolveKeys(overrides map[string]string) (b keyBindings) {
 		actHGNextDrama, actHGFavorite, actHGEpisodes, actHGSeason, actFocusSearch, actCommentFind, actCycleMode,
 		actWindowPin, actSeeThroughDown, actSeeThroughUp, actZoomIn, actZoomOut, actZoomReset,
 		actFQPrevChapter, actFQNextChapter, actFQPrevPage, actFQNextPage,
-		actFQTOC, actFQBookmark, actFQTTSToggle, actFQFind, actFQComments, actFQParaBubbles,
+		actFQTOC, actFQBookmark, actFQTTSToggle, actFQFind, actFQComments, actFQParaBubbles, actVideoMute,
 	} {
 		act := keyActions[id]
 		if _, configured := overrides[act.id]; !configured {
@@ -792,6 +800,9 @@ func (a *app) recordKey(ev ui.InputEvent) {
 	if keyActions[r.id].scope == scopeGlobal {
 		if !globalKeyOK(k) {
 			r.note = "隐身模式在别的程序里也生效，要带 " + modNames[0].label + "、" + modNames[1].label + " 或 " + modNames[3].label + "，或者用 F1～F24"
+			if r.id == actGlobalMute {
+				r.note = "全局静音在别的程序里也生效，要带 " + modNames[0].label + "、" + modNames[1].label + " 或 " + modNames[3].label + "，或者用 F1～F24"
+			}
 			if r.id == actGlobalPlay {
 				r.note = "全局播放 / 暂停在别的程序里也生效，要带 " + modNames[0].label + "、" + modNames[1].label + " 或 " + modNames[3].label + "，或者用 F1～F24"
 			}
@@ -1334,7 +1345,7 @@ func (a *app) seekStart(c *ui.Context, pip bool) {
 // full screen in the main window, minimized behind it.
 var pipActs = map[keyActionID]bool{
 	actVolumeUp: true, actVolumeDown: true, actSpeedUp: true, actSpeedDown: true, actSpeedReset: true,
-	actClear: true, actDanmaku: true, actAutoNext: true, actHGNextDrama: true,
+	actClear: true, actDanmaku: true, actAutoNext: true, actHGNextDrama: true, actVideoMute: true,
 }
 
 // neteasePlayerActs are the scopePlayer actions with run callbacks valid in
@@ -1598,13 +1609,19 @@ func (a *app) nudgeSpeed(sign int) {
 	a.indicate("倍速", fmt.Sprintf("%gx", a.playSpeed()))
 }
 
-// resetSpeed plays at 1x again.
+func toggledSpeed(current, previous float64) float64 {
+	if current == 1 && previous > 0 {
+		return previous
+	}
+	return 1
+}
+
 func (a *app) resetSpeed() {
 	if a.noSpeed() {
 		return
 	}
-	a.keySpeed(1)
-	a.indicate("倍速", "1x")
+	a.keySpeed(toggledSpeed(a.playSpeed(), a.previousSpeeds[a.mode]))
+	a.indicate("倍速", fmt.Sprintf("%gx", a.playSpeed()))
 }
 
 const maxVolumeStep = 25
@@ -1654,8 +1671,14 @@ func nudgedVolume(base, delta float64) float64 {
 
 // nudgeVolume turns the sound up or down by d, unmuted.
 func (a *app) nudgeVolume(d float64) {
-	a.setVolume(nudgedVolume(a.loudness(), d), false)
-	a.indicate("音量", fmt.Sprintf("%d%%", int(math.Round(a.loudness()*100))))
+	a.unmuteShownVideo() // the video muted for itself has its sound back (#150)
+	base := a.volume
+	if a.muted {
+		base = 0
+	}
+	a.setVolume(nudgedVolume(base, d), false)
+	// Under 全局静音 the volume changes for after it, and the sound stays off.
+	a.indicate(onOff(a.globalMute, "音量（已全局静音）", "音量"), fmt.Sprintf("%d%%", int(math.Round(a.volume*100))))
 }
 
 // indicatorFade is how long the stage's indicator takes to fade out.

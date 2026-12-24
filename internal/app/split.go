@@ -117,7 +117,7 @@ func (a *app) sound(m appMode) (float64, bool) {
 	if a.split.on && m == a.split.side {
 		volume, muted = a.sideVolume(), a.split.sideMuted
 	}
-	if muted {
+	if muted || a.globalMute || m == a.mode && a.shownVideoMuted() {
 		return 0, true
 	}
 	return volume, false

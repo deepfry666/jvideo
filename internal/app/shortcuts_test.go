@@ -189,6 +189,11 @@ func TestSpeedKeys(t *testing.T) {
 	if a.playSpeed() != 1 || !says("1x") {
 		t.Fatalf("\\: %gx, texts %q", a.playSpeed(), tt.Texts())
 	}
+	tt.Key(0, ui.KeyBackslash)
+	tt.Frame()
+	if a.playSpeed() != 1.3 || !says("1.3x") {
+		t.Fatalf("second backslash: %gx, texts %q", a.playSpeed(), tt.Texts())
+	}
 	a.speedStep = 0.5
 	for range 10 {
 		tt.Key(0, ui.KeyBracketLeft)
@@ -881,5 +886,37 @@ func TestShortcutSeekStartPlayers(t *testing.T) {
 	tt.Frame()
 	if a.indicator.label != "" || video[modeBili].Position() != mid {
 		t.Errorf("bili live: unexpected seek or indicator %+v", a.indicator)
+	}
+}
+
+// The key for 1x goes back to the speed before it, each mode and window its own (#247).
+func TestSpeedToggleRemembersLatestChoicePerModeAndWindow(t *testing.T) {
+	a := withRoots(&app{pages: []*page{stub("推荐", 1)}})
+	tt := newTesterSized(a, 400, 300)
+	tt.Frame()
+	a.setSpeed(modeDouyin, 1.75)
+	toggle := func(want float64) {
+		t.Helper()
+		tt.Key(0, ui.KeyBackslash)
+		tt.Frame()
+		if a.playSpeed() != want {
+			t.Fatalf("speed key: got %gx, want %gx", a.playSpeed(), want)
+		}
+	}
+	toggle(1)
+	toggle(1.75)
+	a.setSpeed(modeDouyin, 1)
+	a.mode = modeBili
+	a.setSpeed(modeBili, 0.75)
+	a.resetSpeed()
+	a.mode = modeDouyin
+	toggle(1.75)
+	bw := &biliWindow{app: a, speed: 2}
+	bw.resetSpeed()
+	a.mode = modeBili
+	a.resetSpeed()
+	bw.resetSpeed()
+	if a.playSpeed() != 0.75 || bw.speed != 2 {
+		t.Fatalf("main Bili %gx, child window %gx", a.playSpeed(), bw.speed)
 	}
 }
