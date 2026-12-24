@@ -647,6 +647,7 @@ func (a *app) backupInlineRows(c *ui.Context, row func(string, string, func()), 
 			button("import", "导入", "导入中…", a.importSettings)
 		})
 	})
+	a.loginVaultRow(c, row)
 	davReady := strings.TrimSpace(b.dav.URL) != ""
 	segs, _ := davDirSegments(b.dav.Dir)
 	davPill := onOff(davReady, "已配置", "未配置")

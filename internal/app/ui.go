@@ -502,7 +502,7 @@ func (a *app) view(c *ui.Context) {
 	fqInputFocused := (a.mode == modeFanqie || a.fqHosted()) && a.fq != nil && a.fq.inputFocused(c)
 	wrInputFocused := a.mode == modeWeread && a.wr != nil && (c.Focused(a.wr.searchBox) || c.Focused(a.wr.login.otpBox))
 	collectFolderInput := a.collectFolders != nil && a.collectFolders.open && a.collectFolders.newOpen
-	modalOpen := a.settingsOpen || a.closePromptOpen || a.quitConfirmOpen || a.upd.modalOpen() || a.group.open || a.relations.open || a.picViewer.open || giftOpen || a.hgModalOpen() || a.biliModalOpen() || a.neteaseModalOpen() || a.fqModalOpen() || a.wrModalOpen() || a.hubUI.open || a.dl.open || ((a.loginOpen || a.dlConfirm != nil || a.lv.modalOpen()) && a.isShortVideo())
+	modalOpen := a.settingsOpen || a.loginVault.open || a.dyPaste.open || a.epPick.open || a.closePromptOpen || a.quitConfirmOpen || a.upd.modalOpen() || a.group.open || a.relations.open || a.picViewer.open || giftOpen || a.hgModalOpen() || a.biliModalOpen() || a.neteaseModalOpen() || a.fqModalOpen() || a.wrModalOpen() || a.hubUI.open || a.dl.open || ((a.loginOpen || a.dlConfirm != nil || a.lv.modalOpen()) && a.isShortVideo())
 	textFocused := liveInputFocused || dmInputFocused || commentInputFocused || settingsInputFocused || hgSearchFocused || biliSearchFocused || biliPlayerInputFocused || neteaseSearchFocused || fqInputFocused || wrInputFocused || c.Focused(a.searchBox) || c.Focused(a.shareBox) || c.Focused(a.dmBox) || collectFolderInput || c.Focused(a.lv.catBox) || c.Focused(a.split.picker.searchBox) || c.Focused(a.subPanel.box) ||
 		c.FocusTakesText() // any other field taking text keeps the keys too: no list of boxes stays whole (#1222)
 	if !modalOpen && !textFocused {
@@ -750,6 +750,8 @@ func (a *app) view(c *ui.Context) {
 			c.Invalidate()
 		}
 		a.settingsDialog(c)
+		a.loginVaultDialog(c)
+		a.dyPasteDialog(c)
 		a.closePromptDialog(c)
 		a.quitConfirmDialog(c)
 		a.zoomBadge(c)
@@ -768,7 +770,6 @@ func (a *app) view(c *ui.Context) {
 				a.liveGiftDialog(c, a.liveChat, p.list[p.idx].v.Author)
 			}
 			a.loginPanel(c)
-			a.dyPasteDialog(c)
 		}
 		if a.mode == modeHongguo {
 			a.hgLoginDialog(c)
