@@ -18,11 +18,16 @@ import (
 
 const (
 	// Windows restores the stream's own sound after this much silence (#259).
-	splitMute     = 8 * time.Second
-	mp4SplitVideo = "video-only.mp4"
-	mp4SplitAudio = "audio-source.mp4"
-	mp4SplitBlock = 2 << 20
-	mp4SplitKeep  = 12 // blocks held, 24 MiB, so long 1080P lookahead stays shared (#78)
+	splitMute         = 8 * time.Second
+	mp4SplitVideo     = "video-only.mp4"
+	mp4SplitAudio     = "audio-source.mp4"
+	mp4SplitBlock     = 2 << 20
+	mp4SplitKeep      = 12 // blocks held, 24 MiB, so long 1080P lookahead stays shared (#78)
+	mp4SplitKeepApart = 24 // the same while the two readers are further apart, 48 MiB
+	// mp4SplitLead is how long before a block is in the next one is asked
+	// for: more than a round trip to the CDN, and short enough that the two
+	// share a slow line only at the end of the first.
+	mp4SplitLead = 500 * time.Millisecond
 	// Long Douyin videos can exceed 2 MiB of moov data (about 48 KB per minute, #943).
 	mp4SplitMaxHead       = 32 << 20
 	mp4SplitFetchAttempts = 3
@@ -42,9 +47,16 @@ var (
 
 // mp4Split holds one copy of the compressed bytes for both Media Foundation
 // readers. Either reader can ask for the whole tail or seek to any block.
-// Touched blocks are fetched, plus the one after a finished block a reader
-// is in; the least recently read go past
-// mp4SplitKeep, and a reader that comes back to one fetches it again.
+// Only the blocks read and the one after are fetched; the least recently read
+// go past mp4SplitKeep, and a reader that comes back to one fetches it again.
+// One that only the picture's reader is done with stays for the sound's, up
+// to mp4SplitKeepApart: Media Foundation reads the picture some 8 s ahead,
+// which at 30 Mbps is past mp4SplitKeep, and every block came twice.
+//
+// The one after is there before a reader is: while a read of Media
+// Foundation's waits, it hands the decoder none of the seconds it holds
+// already, and the picture stands for each round trip to the CDN, every half
+// a second at 30 Mbps (#1059).
 type mp4Split struct {
 	route *proxyRoute
 	// head is the file's first bytes, through its moov, and total its
@@ -64,8 +76,6 @@ type mp4Split struct {
 	mu              sync.Mutex
 	blocks          map[int64]*mp4Block
 	recent          []int64 // the indexes in blocks, least recently read first
-	audioBlock      int64   // last block index requested by mp4SplitAudio, -1 if none
-	videoBlock      int64   // last block index requested by mp4SplitVideo, -1 if none
 }
 
 type mp4Block struct {
@@ -73,6 +83,12 @@ type mp4Block struct {
 	data      []byte
 	available int           // published prefix, immutable once a reader can see it
 	changed   chan struct{} // nil when the fetch has finished
+
+	// Guarded by mp4Split.mu: a reader reached the block, and the rest of it
+	// comes within mp4SplitLead. Both start the next one.
+	read, soon bool
+	// The readers done with the block (mp4SplitVideo, mp4SplitAudio).
+	videoDone, audioDone bool
 }
 
 func (b *mp4Block) bytesAt(ctx context.Context, offset int) []byte {
@@ -139,8 +155,6 @@ func newMP4Split(r *proxyRoute, head []byte, total int64, openRange func(ctx con
 		retryBackoff: slices.Clone(mp4SplitRetryBackoff),
 		blockTimeout: min(mp4SplitBlockTimeout, mp4SplitRangeTimeout),
 		blocks:       map[int64]*mp4Block{},
-		audioBlock:   -1,
-		videoBlock:   -1,
 	}
 }
 
@@ -359,12 +373,11 @@ func (s *mp4Split) serve(w http.ResponseWriter, r *http.Request, leaf string) bo
 	fl, canFlush := w.(http.Flusher)
 	for start <= end && ctx.Err() == nil {
 		index := (start - headLen) / mp4SplitBlock
-		from := headLen + index*mp4SplitBlock
-		block := s.block(leaf, index, from, min(from+mp4SplitBlock, total)-1)
+		block := s.block(index)
 		if block == nil {
 			break
 		}
-		data := block.bytesAt(ctx, int(start-from))
+		data := block.bytesAt(ctx, int(start-headLen-index*mp4SplitBlock))
 		if len(data) == 0 {
 			break
 		}
@@ -376,93 +389,85 @@ func (s *mp4Split) serve(w http.ResponseWriter, r *http.Request, leaf string) bo
 			fl.Flush()
 		}
 		start = to
+		if start == min(headLen+(index+1)*mp4SplitBlock, total) {
+			s.done(block, leaf)
+		}
 	}
 	return true
 }
 
-func (s *mp4Split) block(leaf string, index, from, end int64) *mp4Block {
+// block is block index, which a reader reached: nil once the split failed.
+func (s *mp4Split) block(index int64) *mp4Block {
 	s.mu.Lock()
-	switch leaf {
-	case mp4SplitAudio:
-		s.audioBlock = index
-	case mp4SplitVideo:
-		s.videoBlock = index
+	defer s.mu.Unlock()
+	block := s.startLocked(index)
+	if block != nil {
+		block.read = true
+		if block.soon {
+			s.startLocked(index + 1)
+		}
+	}
+	return block
+}
+
+// startLocked is block index, fetched from now on unless it was: nil past the
+// end of the file and once the split failed.
+func (s *mp4Split) startLocked(index int64) *mp4Block {
+	from := int64(len(s.head)) + index*mp4SplitBlock
+	if from >= s.total {
+		return nil
 	}
 	block := s.blocks[index]
 	if block == nil {
-		block = s.startBlockLocked(index, from, end)
+		if s.failed.Load() || s.playCtx.Err() != nil {
+			return nil
+		}
+		end := min(from+mp4SplitBlock, s.total) - 1
+		block = &mp4Block{data: make([]byte, end-from+1), changed: make(chan struct{})}
+		s.blocks[index] = block
+		go s.fetchBlock(block, index, from, end)
 	}
-	if block != nil {
-		s.touchLocked(index)
-		s.readAheadLocked(index, block)
-	}
-	s.mu.Unlock()
-	return block
-}
-
-func (s *mp4Split) startBlockLocked(index, from, end int64) *mp4Block {
-	if s.failed.Load() || s.playCtx.Err() != nil {
-		return nil
-	}
-	block := &mp4Block{data: make([]byte, end-from+1), changed: make(chan struct{})}
-	s.blocks[index] = block
-	go s.fetchBlock(block, index, from, end)
-	return block
-}
-
-func (s *mp4Split) touchLocked(index int64) {
 	s.recent = append(slices.DeleteFunc(s.recent, func(i int64) bool { return i == index }), index)
-	if len(s.recent) > mp4SplitKeep {
-		evict := s.pickEvictLocked(index)
-		delete(s.blocks, s.recent[evict])
-		s.recent = append(s.recent[:evict], s.recent[evict+1:]...)
+	s.dropLocked()
+	return block
+}
+
+// done tells that the reader of leaf read block to its end.
+func (s *mp4Split) done(block *mp4Block, leaf string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	block.videoDone = block.videoDone || leaf == mp4SplitVideo
+	block.audioDone = block.audioDone || leaf == mp4SplitAudio
+	s.dropLocked()
+}
+
+// dropLocked lets go of the least recently read blocks past mp4SplitKeep
+// that both readers are done with, and of any past mp4SplitKeepApart.
+func (s *mp4Split) dropLocked() {
+	for len(s.recent) > mp4SplitKeep {
+		i := slices.IndexFunc(s.recent, func(index int64) bool {
+			b := s.blocks[index]
+			return b.videoDone && b.audioDone
+		})
+		if i < 0 {
+			if len(s.recent) <= mp4SplitKeepApart {
+				return
+			}
+			i = 0
+		}
+		delete(s.blocks, s.recent[i])
+		s.recent = slices.Delete(s.recent, i, i+1)
 	}
 }
 
-// readAheadLocked starts the block after index once index has arrived, so a
-// reader crossing into it does not wait a whole CDN round trip with Media
-// Foundation's small buffer running dry: playback froze for seconds at
-// block boundaries. Only one block ahead, and only after the current one,
-// so a slow link never splits its bandwidth.
-func (s *mp4Split) readAheadLocked(index int64, current *mp4Block) {
-	current.mu.Lock()
-	done := current.changed == nil && current.available == len(current.data)
-	current.mu.Unlock()
-	next := index + 1
-	from := int64(len(s.head)) + next*mp4SplitBlock
-	if !done || from >= s.total || s.blocks[next] != nil {
-		return
+// nearlyIn tells that the rest of block index comes within mp4SplitLead.
+func (s *mp4Split) nearlyIn(index int64, block *mp4Block) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	block.soon = true
+	if block.read {
+		s.startLocked(index + 1)
 	}
-	if s.startBlockLocked(next, from, min(from+mp4SplitBlock, s.total)-1) != nil {
-		s.touchLocked(next)
-	}
-}
-
-// pickEvictLocked chooses which entry in s.recent to drop when over mp4SplitKeep.
-// It prefers blocks already passed by both readers, and avoids evicting the
-// slower audio reader's active window while video buffers ahead.
-func (s *mp4Split) pickEvictLocked(current int64) int {
-	if s.audioBlock >= 0 && s.videoBlock >= 0 {
-		behind := min(s.audioBlock, s.videoBlock)
-		for i, idx := range s.recent {
-			if idx != current && idx < behind {
-				return i
-			}
-		}
-	}
-	if s.audioBlock >= 0 {
-		for i, idx := range s.recent {
-			if idx != current && (idx < s.audioBlock || idx > s.audioBlock+2) {
-				return i
-			}
-		}
-	}
-	for i, idx := range s.recent {
-		if idx != current {
-			return i
-		}
-	}
-	return 0
 }
 
 type mp4RangeError struct {
@@ -480,25 +485,35 @@ func (s *mp4Split) fetchBlock(block *mp4Block, index, from, end int64) {
 		close(block.changed)
 		block.changed = nil
 		block.mu.Unlock()
-		// A reader still inside this block gets the next one started now.
-		s.mu.Lock()
-		if s.blocks[index] == block && (s.audioBlock == index || s.videoBlock == index) {
-			s.readAheadLocked(index, block)
-		}
-		s.mu.Unlock()
 	}()
 	idleTimeout := s.blockTimeout
 	if idleTimeout <= 0 {
 		idleTimeout = mp4SplitRangeTimeout
 	}
 	offset := 0
+	var began time.Time
+	got, soon := 0, false
+	progress := func(n int) {
+		s.route.noteBytes(n)
+		if began.IsZero() { // what came with the first read says nothing of the pace
+			began = time.Now()
+		} else {
+			got += n
+		}
+		// The first packets come in a burst, at no pace of the line's.
+		left, took := len(block.data)-block.available, time.Since(began)
+		if !soon && (left == 0 || took > mp4SplitLead/5 && took.Seconds()*float64(left) <= mp4SplitLead.Seconds()*float64(got)) {
+			soon = true
+			s.nearlyIn(index, block)
+		}
+	}
 	if from == int64(len(s.head)) {
 		if rest := s.route.takeHeadRest(); rest != nil {
 			restCtx, restDL, stopRest := withIdleDeadline(s.playCtx, idleTimeout, 0)
 			stop := context.AfterFunc(restCtx, func() { rest.Close() })
 			offset, _ = block.fill(rest, 0, func(n int) {
 				restDL.bump()
-				s.route.noteBytes(n)
+				progress(n)
 			})
 			stop()
 			stopRest()
@@ -547,7 +562,7 @@ func (s *mp4Split) fetchBlock(block *mp4Block, index, from, end int64) {
 		dl.bump()
 		offset, err = block.fill(body, offset, func(n int) {
 			dl.bump()
-			s.route.noteBytes(n)
+			progress(n)
 		})
 		body.Close()
 		err = dl.mapErr(err)

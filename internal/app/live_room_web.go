@@ -124,7 +124,7 @@ func (a *app) signGuestLiveStub(ctx context.Context, stub string) (string, error
 		}
 		if a.guestSigner.wv == nil {
 			wv2.PrepareRuntime()
-			a.guestSigner.wv, err = a.win.NewWebView(mygo.WebViewOptions{
+			a.guestSigner.wv, err = newWebView(a.win, mygo.WebViewOptions{
 				Page: mygo.PageOptions{
 					Untrusted:       true,
 					Session:         mygo.NewEphemeralSession(),
@@ -245,7 +245,7 @@ func (a *app) readGuestLiveRoomWebView(ctx context.Context, chat *liveRoomView) 
 		}
 		if err == nil {
 			wv2.PrepareRuntime()
-			chat.view, err = a.win.NewWebView(mygo.WebViewOptions{URL: liveRoomURL(chat.room.WebRID), Page: mygo.PageOptions{
+			chat.view, err = newWebView(a.win, mygo.WebViewOptions{URL: liveRoomURL(chat.room.WebRID), Page: mygo.PageOptions{
 				Untrusted: true, Session: mygo.NewEphemeralSession(), UserAgentSuffix: safariUA,
 				ContentRules: []*mygo.ContentRules{rules}, PreloadScript: liveBridge,
 			}})
@@ -299,7 +299,7 @@ func (a *app) liveWritePage(ctx context.Context, chat *liveRoomView, gifts bool)
 		}
 		if chat.view == nil {
 			wv2.PrepareRuntime()
-			chat.view, err = a.win.NewWebView(mygo.WebViewOptions{URL: liveRoomURL(chat.room.WebRID), Page: mygo.PageOptions{
+			chat.view, err = newWebView(a.win, mygo.WebViewOptions{URL: liveRoomURL(chat.room.WebRID), Page: mygo.PageOptions{
 				Untrusted: true, UserAgentSuffix: safariUA, ContentRules: []*mygo.ContentRules{rules},
 				Session: a.web.session.Load(), // the account in use's login
 			}})

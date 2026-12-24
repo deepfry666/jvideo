@@ -295,8 +295,11 @@ func TestReleaseIdleWebViewsGuardsActiveStates(t *testing.T) {
 	}
 	a.web.layout = false
 
-	// Signed-in comments sheet open keeps the warm WebView alive (#645).
+	// Signed-in comments sheet open keeps the warm WebView alive while Douyin
+	// takes their reads from the verified page alone (#645).
 	a.signedIn = true
+	a.c = testDouyin(t)
+	a.c.KeepReplyPage()
 	a.sheet = &sheet{}
 	a.releaseIdleWebViews()
 	if destroys != 0 {

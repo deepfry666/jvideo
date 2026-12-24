@@ -711,6 +711,7 @@ type hgTrackCache struct {
 	watch, reservations hgTrackVersion
 	favs                [4][]hgTrackEntry
 	recent              [3][]hgTrackEntry
+	watchedSummary      string
 	favGroups           [4][]hgSeasonGroup[hgTrackEntry]
 	recentGroups        [3][]hgSeasonGroup[hgTrackEntry]
 	favHasFanqie        bool
@@ -722,8 +723,7 @@ type hgTrackCache struct {
 }
 
 // hgWatchedSummary counts finished dramas/seasons and their total episodes
-// from the already-filtered 已看完 slice so the header matches the 已看完 pill (#1238),
-// deduplicating by SeriesID so the same season is never counted twice (#1277).
+// in the visible history, including shows the user never followed (#1277).
 func hgWatchedSummary(done []hgTrackEntry) (dramas, episodes int) {
 	seen := make(map[string]struct{}, len(done))
 	for _, e := range done {
@@ -757,15 +757,27 @@ func hgEnrichRecentEntries(seen, allFavs []hgTrackEntry, updates map[string]hgTr
 		e := &seen[i]
 		if fav, ok := favByID[e.SeriesID]; ok {
 			e.fill(fav.series())
-			e.EpisodeCount = max(e.EpisodeCount, fav.EpisodeCount)
 		}
 		if s, ok := updates[e.SeriesID]; ok {
-			e.EpisodeCount = max(e.EpisodeCount, s.LatestEpisodes)
+			e.countEpisodes(s, nil)
 		}
 		if d := details[e.SeriesID]; d != nil {
-			e.fill(d.series)
-			e.EpisodeCount = max(e.EpisodeCount, d.series.EpisodeCount, len(d.episodes))
+			e.countEpisodes(hgTrackSnapshot{}, d)
 		}
+	}
+}
+
+// countEpisodes takes the series' episodes from what the update check and its
+// detail page read, the series' own list over any other count (#1472).
+func (e *hgTrackEntry) countEpisodes(s hgTrackSnapshot, d *hgDetailCacheEntry) {
+	if s.ListedAt.IsZero() {
+		e.OfferEpisodeCount(s.LatestEpisodes)
+	} else {
+		e.SetListedEpisodes(s.LatestEpisodes, s.ListedAt)
+	}
+	if d != nil {
+		e.SetListedEpisodes(hg.EpisodeTotal(d.episodes), d.savedAt)
+		e.fill(d.series)
 	}
 }
 
@@ -804,15 +816,12 @@ func (a *app) hgTrackView(c *ui.Context, h *hgApp) {
 		fqSignedIn:     fqSignedIn,
 	}
 	if !cache.initialized || cache.watch != watch {
-		allFavs := hgMergedFavoritesWithFanqie(h, fqFavs)
+		seen := hgMergedHistory(h)
+		allFavs := hgFavoritesFromHistory(h, fqFavs, seen)
 		for i, e := range allFavs {
 			s := h.updates.byID[e.SeriesID]
-			allFavs[i].EpisodeCount = max(e.EpisodeCount, s.LatestEpisodes)
 			allFavs[i].update = s.badge()
-			if d := h.detailCache[e.SeriesID]; d != nil {
-				allFavs[i].fill(d.series)
-				allFavs[i].EpisodeCount = max(allFavs[i].EpisodeCount, d.series.EpisodeCount, len(d.episodes))
-			}
+			allFavs[i].countEpisodes(s, h.detailCache[e.SeriesID])
 		}
 		var counts [3]int
 		counts[hgFavSourceAll] = len(allFavs)
@@ -832,9 +841,9 @@ func (a *app) hgTrackView(c *ui.Context, h *hgApp) {
 		}
 		cache.favs, cache.favGroups = hgSplitTrack(hgFilterFavoritesBySource(allFavs, h.trackSourceFilter))
 		cache.favGroups[0] = hgOrderTrackUnwatchedFirst(cache.favGroups[0])
-		seen := hgMergedHistory(h)
 		hgEnrichRecentEntries(seen, allFavs, h.updates.byID, h.detailCache)
 		recent, recentGroups := hgSplitTrack(seen)
+		cache.watchedSummary = hgWatchedSummaryText(recent[2])
 		copy(cache.recent[:], recent[:])
 		copy(cache.recentGroups[:], recentGroups[:])
 		cache.watch = watch
@@ -945,7 +954,13 @@ func (a *app) hgTrackView(c *ui.Context, h *hgApp) {
 				h.trackList = ui.ListState{}
 				h.trackWaterfallList = ui.ListState{}
 			}
-			ui.Text(c, tl(hgWatchedSummaryText(split[2]))).FontSize(12.5).TextColor(pal.muted).SingleLine().Grow(1).Shrink(1).MinWidth(0).PaddingX(4)
+		}
+		if favTotal > 0 || len(recent) > 0 {
+			ui.Row(c.Key("hg-watch-summary")).Gap(4).AlignItems(ui.Center).Grow(1).Shrink(1).MinWidth(0).
+				Tooltip(tl("按最近观看统计，包含未追剧的作品，每季单独计数")).Children(func() {
+				ui.Text(c, tl("观看记录")).FontSize(12).TextColor(pal.muted).SingleLine()
+				ui.Text(c, tl(cache.watchedSummary)).FontSize(12.5).TextColor(pal.muted).SingleLine().Shrink(1).MinWidth(0)
+			})
 		} else {
 			ui.Spacer(c)
 		}

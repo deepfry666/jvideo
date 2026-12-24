@@ -1376,7 +1376,7 @@ func (a *app) hgOpenDetail(seed hg.Series) {
 	h := a.ensureHG()
 	a.hgCheckAuth()
 	a.hgSeenRelease(seed.ID)
-	h.seenTrackUpdate(seed.ID, seed.EpisodeCount)
+	h.seenTrackUpdate(seed.ID)
 	title := seed.Title
 	if title == "" {
 		title = "剧集详情"
@@ -1432,7 +1432,7 @@ func (a *app) hgSwitchSeason(p *hgPage, s hg.Season) {
 	}
 	p.closePrefetch()
 	p.seriesID = s.SeriesID
-	a.hg.seenTrackUpdate(s.SeriesID, s.EpisodeCount)
+	a.hg.seenTrackUpdate(s.SeriesID)
 	statusText := s.StatusText
 	if s.IsUpcoming() && statusText == "待上线" {
 		statusText = ""
@@ -1538,9 +1538,8 @@ func (a *app) hgFetchDetailEpisodes(p *hgPage, gen int, id string) {
 				p.epErr = hgEpisodesMissing
 			}
 			if len(eps) > 0 {
-				if p.series.EpisodeCount == 0 {
-					p.series.EpisodeCount = len(eps)
-				}
+				p.series.EpisodeCount = hg.EpisodeTotal(eps)
+				h.listedEpisodes(id, p.series.EpisodeCount)
 				if p.series.IsUpcoming() || p.series.ReleaseStatus == hg.ReleaseUnknown {
 					p.series.ReleaseStatus = hg.ReleaseReleased
 				}
@@ -1591,8 +1590,9 @@ func (a *app) hgLoadDetail(p *hgPage) {
 			p.err = hg.ErrorInfo{}
 			p.series = mergeHGSeries(p.series, detail)
 			hgSettleRelease(h, &p.series)
+			h.listedEpisodes(id, detail.EpisodeCount)
 			if h.top() == p {
-				h.seenTrackUpdate(id, detail.EpisodeCount)
+				h.seenTrackUpdate(id)
 			}
 			if detail.ContentType != 0 {
 				p.series.ContentType = detail.ContentType

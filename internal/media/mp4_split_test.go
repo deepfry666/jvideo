@@ -361,6 +361,58 @@ func TestMP4SplitLargeFileHoldsAWindow(t *testing.T) {
 	}
 }
 
+// The sound's reader, 16 blocks behind the picture's as Media Foundation
+// reads a 30 Mbps video, finds the blocks still there, and few are held once
+// both are done with them (#1059).
+func TestMP4SplitKeepsBlocksForTheOtherReader(t *testing.T) {
+	const blocks, apart = 30, 16
+	data, _ := mp4SplitFixture("mp4a", false, (blocks+1)*mp4SplitBlock)
+	var fetched atomic.Int64
+	cdn := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Range") != "bytes=0-" {
+			var from, to int64
+			fmt.Sscanf(r.Header.Get("Range"), "bytes=%d-%d", &from, &to)
+			fetched.Add(to - from + 1)
+		}
+		http.ServeContent(w, r, "stream.mp4", time.Time{}, bytes.NewReader(data))
+	}))
+	t.Cleanup(cdn.Close)
+	proxyURL, route := openMP4SplitTestRoute(t, cdn)
+	route.dropHeadRest()
+	route.mp4.active.Store(true)
+	base := strings.TrimSuffix(proxyURL, "stream.mp4")
+	read := func(leaf string, block int) {
+		t.Helper()
+		from := vodHeadCacheSize + block*mp4SplitBlock
+		if got := readMP4ProxyRange(t, base+leaf, from, from+mp4SplitBlock-1); !bytes.Equal(got, data[from:from+mp4SplitBlock]) {
+			t.Fatalf("%s: wrong bytes in block %d", leaf, block)
+		}
+	}
+	held := func() int {
+		route.mp4.mu.Lock()
+		defer route.mp4.mu.Unlock()
+		return len(route.mp4.blocks)
+	}
+	for b := range blocks {
+		read(mp4SplitVideo, b)
+		if b >= apart {
+			read(mp4SplitAudio, b-apart)
+		}
+	}
+	if n := held(); n > mp4SplitKeepApart {
+		t.Errorf("holding %d blocks, want at most %d", n, mp4SplitKeepApart)
+	}
+	for b := blocks - apart; b < blocks; b++ {
+		read(mp4SplitAudio, b)
+	}
+	if n := fetched.Load(); n > int64(len(data)) {
+		t.Errorf("fetched %d bytes of a file of %d", n, len(data))
+	}
+	if n := held(); n > mp4SplitKeep {
+		t.Errorf("holding %d blocks both readers are done with, want at most %d", n, mp4SplitKeep)
+	}
+}
+
 func TestMP4SplitRetriesTransientRangeErrors(t *testing.T) {
 	oldBackoff := mp4SplitRetryBackoff
 	mp4SplitRetryBackoff = []time.Duration{time.Millisecond, time.Millisecond}
@@ -512,8 +564,8 @@ func TestMP4SplitProtectsAudioWindowFromVideoLookahead(t *testing.T) {
 	_, hasB1 := route.mp4.blocks[1]
 	_, hasB2 := route.mp4.blocks[2]
 	route.mp4.mu.Unlock()
-	if held > mp4SplitKeep {
-		t.Fatalf("holding %d blocks, want at most %d", held, mp4SplitKeep)
+	if held > mp4SplitKeepApart {
+		t.Fatalf("holding %d blocks, want at most %d", held, mp4SplitKeepApart)
 	}
 	if !hasB0 || !hasB1 || !hasB2 {
 		t.Fatalf("audio window evicted by video lookahead: b0=%v b1=%v b2=%v", hasB0, hasB1, hasB2)
@@ -1264,74 +1316,6 @@ func mp4SplitFixture(audioCodec string, fragmented bool, mdatSize int) (data []b
 	return data, len(ftyp) + 8 + len(videoTrack) + 4
 }
 
-func TestMP4SplitReadsOneBlockAhead(t *testing.T) {
-	data, _ := mp4SplitFixture("mp4a", false, 4*mp4SplitBlock+vodHeadCacheSize)
-	var mu sync.Mutex
-	var ranges []string
-	cdn := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if rg := r.Header.Get("Range"); rg != "bytes=0-" {
-			mu.Lock()
-			ranges = append(ranges, rg)
-			mu.Unlock()
-		}
-		http.ServeContent(w, r, "stream.mp4", time.Time{}, bytes.NewReader(data))
-	}))
-	t.Cleanup(cdn.Close)
-	proxyURL, route := openMP4SplitTestRoute(t, cdn)
-	route.dropHeadRest()
-	route.mp4.active.Store(true)
-	base := strings.TrimSuffix(proxyURL, "stream.mp4")
-	headLen := len(route.mp4.head)
-
-	has := func(index int64) bool {
-		route.mp4.mu.Lock()
-		defer route.mp4.mu.Unlock()
-		b := route.mp4.blocks[index]
-		if b == nil {
-			return false
-		}
-		b.mu.Lock()
-		defer b.mu.Unlock()
-		return b.changed == nil && b.available == len(b.data)
-	}
-	waitBlock := func(index int64) {
-		t.Helper()
-		for deadline := time.Now().Add(5 * time.Second); !has(index); time.Sleep(5 * time.Millisecond) {
-			if time.Now().After(deadline) {
-				t.Fatalf("block %d was not read ahead", index)
-			}
-		}
-	}
-
-	_ = readMP4ProxyRange(t, base+mp4SplitVideo, headLen, headLen+63)
-	waitBlock(1)
-	time.Sleep(50 * time.Millisecond)
-	route.mp4.mu.Lock()
-	_, two := route.mp4.blocks[2]
-	route.mp4.mu.Unlock()
-	if two {
-		t.Fatal("read more than one block ahead")
-	}
-
-	// Crossing into the read-ahead block serves it from RAM and starts the next.
-	at := headLen + mp4SplitBlock
-	if got := readMP4ProxyRange(t, base+mp4SplitAudio, at, at+63); !bytes.Equal(got, data[at:at+64]) {
-		t.Fatal("wrong bytes from read-ahead block")
-	}
-	waitBlock(2)
-	mu.Lock()
-	defer mu.Unlock()
-	seen := map[string]bool{}
-	for _, rg := range ranges {
-		if seen[rg] {
-			t.Errorf("fetched %s twice", rg)
-		}
-		seen[rg] = true
-	}
-}
-
-// A head that came in faster than the clock ticks is a fast link, not a dead
-// one.
 func TestRateReach(t *testing.T) {
 	if got := rateReach(100, time.Second, 2*time.Second); got != 200 {
 		t.Errorf("at 100 B/s, 2 s reach %d", got)
@@ -1341,5 +1325,82 @@ func TestRateReach(t *testing.T) {
 	}
 	if got := rateReach(100, 0, 0); got != 0 {
 		t.Errorf("no time left: %d", got)
+	}
+}
+
+// The block after the one read is asked for before a reader comes to it,
+// once the one read is nearly in and no sooner, and none after it (#1059):
+// Media Foundation stands still while a read waits for the CDN.
+func TestMP4SplitAsksForTheNextBlockAhead(t *testing.T) {
+	data, _ := mp4SplitFixture("mp4a", false, 3*mp4SplitBlock+vodHeadCacheSize)
+	at := func(block int) int { return vodHeadCacheSize + block*mp4SplitBlock }
+	asked := make(chan int, 16)
+	rest := make(chan struct{})
+	release := sync.OnceFunc(func() { close(rest) })
+	cdn := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var from, to int
+		if _, err := fmt.Sscanf(r.Header.Get("Range"), "bytes=%d-%d", &from, &to); err != nil {
+			http.ServeContent(w, r, "stream.mp4", time.Time{}, bytes.NewReader(data))
+			return
+		}
+		asked <- from
+		if from != at(0) {
+			http.ServeContent(w, r, "stream.mp4", time.Time{}, bytes.NewReader(data))
+			return
+		}
+		// The first block at 2 MB/s, up to its middle, a second from its end.
+		w.Header().Set("Content-Type", "video/mp4")
+		w.Header().Set("Content-Length", strconv.Itoa(to-from+1))
+		w.Header().Set("Content-Range", fmt.Sprintf("bytes %d-%d/%d", from, to, len(data)))
+		w.WriteHeader(http.StatusPartialContent)
+		half := from + mp4SplitBlock/4
+		for ; from < half; from += 32 << 10 {
+			_, _ = w.Write(data[from : from+32<<10])
+			w.(http.Flusher).Flush()
+			time.Sleep(16 * time.Millisecond)
+		}
+		<-rest
+		_, _ = w.Write(data[from : to+1])
+	}))
+	t.Cleanup(cdn.Close)
+	t.Cleanup(release)
+	proxyURL, route := openMP4SplitTestRoute(t, cdn)
+	route.dropHeadRest()
+	route.mp4.active.Store(true)
+	video := strings.TrimSuffix(proxyURL, "stream.mp4") + mp4SplitVideo
+	next := func() int {
+		t.Helper()
+		select {
+		case from := <-asked:
+			return from
+		case <-time.After(5 * time.Second):
+			t.Fatal("no block asked for")
+			return 0
+		}
+	}
+	none := func(when string) {
+		t.Helper()
+		select {
+		case from := <-asked:
+			t.Fatalf("%s: asked for the bytes from %d", when, from)
+		case <-time.After(300 * time.Millisecond):
+		}
+	}
+
+	readMP4ProxyRange(t, video, at(0), at(0)+99)
+	if from := next(); from != at(0) {
+		t.Fatalf("asked for the bytes from %d first, want %d", from, at(0))
+	}
+	none("far from the end of the first block")
+	release()
+	if from := next(); from != at(1) {
+		t.Fatalf("then asked for the bytes from %d, want the second block, %d", from, at(1))
+	}
+	none("no reader in the second block yet")
+	if got := readMP4ProxyRange(t, video, at(1), at(1)+99); !bytes.Equal(got, data[at(1):at(1)+100]) {
+		t.Fatal("wrong bytes from the block asked for ahead")
+	}
+	if from := next(); from != at(2) {
+		t.Fatalf("in the second block, asked for the bytes from %d, want the third, %d", from, at(2))
 	}
 }
