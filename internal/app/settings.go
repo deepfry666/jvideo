@@ -189,6 +189,7 @@ func (s settings) equal(other settings) bool {
 		s.CommentsBelow == other.CommentsBelow &&
 		s.CommentsHeight == other.CommentsHeight &&
 		s.BlurAction == other.BlurAction &&
+		s.BookOverlap == other.BookOverlap &&
 		s.ClearScreen == other.ClearScreen &&
 		s.ClearDanmaku == other.ClearDanmaku &&
 		s.DockLabels == other.DockLabels &&
@@ -569,6 +570,7 @@ func (a *app) loadSettings(file string) {
 	a.commentsW = max(0, s.CommentsWidth)
 	a.commentsBelow = s.CommentsBelow
 	a.commentsH = max(0, s.CommentsHeight)
+	a.bookOverlap = s.BookOverlap
 	if slices.ContainsFunc(blurActions, func(b struct{ value, label string }) bool { return b.value == s.BlurAction }) {
 		a.blurAction = s.BlurAction
 	}
@@ -746,6 +748,7 @@ func (a *app) current() settings {
 		CommentsBelow:          a.commentsBelow,
 		CommentsHeight:         a.commentsH,
 		BlurAction:             a.blurAction,
+		BookOverlap:            a.bookOverlap,
 		ClearScreen:            a.clear,
 		ClearDanmaku:           a.clearDanmaku,
 		DockLabels:             a.dockLabels,

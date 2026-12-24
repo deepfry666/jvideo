@@ -12,6 +12,7 @@ import (
 	"maps"
 	"net/url"
 	"os"
+	"path/filepath"
 	"runtime"
 	"slices"
 	"strings"
@@ -1895,6 +1896,41 @@ func (a *app) fqExportShelfAction() {
 				a.toast = "导出书架失败：" + err.Error()
 			case dest != "":
 				a.toast = "已导出书架备份"
+			}
+		})
+	}()
+}
+
+// fqImportLocalBooks picks TXT and EPUB novels and copies them onto the shelf.
+func (a *app) fqImportLocalBooks() {
+	f := a.ensureFQ()
+	if f.svc == nil || f.authUI.shelfBusy {
+		return
+	}
+	f.authUI.shelfBusy = true
+	win, open, svc := a.win, fqOpenDialogFn, f.svc
+	go func() {
+		paths, err := open(mygo.OpenDialogOptions{Parent: win, Title: tl("导入本地书"), Multiple: true, Filters: []mygo.FileFilter{{Name: tl("TXT 与 EPUB"), Extensions: []string{"txt", "epub"}}}})
+		done := 0
+		for _, path := range paths {
+			if _, ierr := svc.ImportLocalBook(path, path); ierr != nil {
+				err = fmt.Errorf("%s：%w", filepath.Base(path), ierr)
+				continue
+			}
+			done++
+		}
+		a.post(func() {
+			if a.fq != f {
+				return
+			}
+			f.authUI.shelfBusy = false
+			if done > 0 {
+				f.reloadLocal()
+				f.shelfTab = fqShelfNovels
+				a.toast = onOff(done == 1, "已加入书架", fmt.Sprintf("已导入 %d 本书", done))
+			}
+			if err != nil {
+				a.toast = "导入书架失败：" + err.Error()
 			}
 		})
 	}()

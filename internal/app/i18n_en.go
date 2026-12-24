@@ -2018,7 +2018,7 @@ var enText = map[string]string{
 	"操作失败：%s":             "Action failed: %s",
 	"支持":                  "Supported",
 	"支持 %d 个站源 · %d 个直播源": "%d sites · %d live sources supported",
-	"支持 0.5x～2.0x 变速不变调":  "0.5x–2.0x pitch-preserving playback",
+	"支持 0.5x～4.0x 变速不变调":  "0.5x–4.0x pitch-preserving playback",
 	"支持哪些格式？":             "Which formats work?",
 	"支持手机号短信验证码、红果 App 或抖音扫码登录":                     "Supports SMS code, Hongguo app, or Douyin QR sign-in",
 	"支持手机号短信验证码（含 +60 / +852 等海外区号）与滑块验证，登录成功后自动关闭": "Supports SMS codes (including overseas codes like +60 / +852) and slider verification; closes automatically after signing in",

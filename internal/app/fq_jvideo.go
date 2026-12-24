@@ -67,9 +67,16 @@ func (a *app) ensureFQ() *fqApp {
 
 // fqSuspend checkpoints reading progress and releases decoded cover bitmaps
 // when leaving MyFanqie mode, keeping the page stack intact to resume cleanly.
-func (a *app) fqSuspend() {
+func (a *app) fqSuspend() { a.fqSuspendKeepTTS(false) }
+
+// fqSuspendKeepTTS is fqSuspend, with 番茄听书 going on behind if keep (#288).
+func (a *app) fqSuspendKeepTTS(keep bool) {
 	if a.fq != nil {
-		a.fqTTSStop()
+		if keep {
+			a.fq.tts.toneMenuOpen, a.fq.tts.volumeOpen = false, false
+		} else {
+			a.fqTTSStop()
+		}
 		a.fqCloseDialogs()
 		a.fqReaderCheckpoint()
 		a.fq.img.clear()

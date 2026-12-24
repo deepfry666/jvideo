@@ -502,6 +502,7 @@ type app struct {
 	reverseNext         bool               // 倒序连播: in an author's works or a 合集, 连播 goes up the list (#229)
 	followLatest        bool               // 关注 sorted 最新: the newest videos first, not Douyin's order (#227)
 	searchVideos        bool               // 抖音 searches 视频 only, not 综合 (#358)
+	bookOverlap         bool               // 听书时允许其他平台同时出声 (#288)
 	blurAction          string             // 切走窗口时, one of blurActions (#220)
 	biliRight           [2]biliRightAction // a right click and a right double click on Bilibili's picture (#361)
 	biliRightGen        int                // a right click waiting to see whether a second follows
