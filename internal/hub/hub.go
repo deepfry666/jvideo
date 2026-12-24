@@ -63,9 +63,12 @@ type Item struct {
 	Duration      time.Duration `json:"dur,omitempty"`
 	Progress      time.Duration `json:"pos,omitempty"` // where playback stopped; 0 unknown
 	WatchedAt     time.Time     `json:"at,omitempty"`
+	SavedAt       time.Time     `json:"savedAt,omitempty"`
 	// RewoundAt is when a Hongguo drama was last taken back by hand (选集,
 	// 从头播放): records from before it do not move it on again.
 	RewoundAt time.Time `json:"rewoundAt,omitzero"`
+	// ContentKind is what the item is, as video or gallery; "" when not known.
+	ContentKind string `json:"contentKind,omitempty"`
 }
 
 // Key identifies the item across local and server lists.
@@ -234,6 +237,9 @@ func mergeItemWith(a, b Item, keepMaxProgress bool) Item {
 	}
 	if m.Cover == "" {
 		m.Cover = a.Cover
+	}
+	if m.ContentKind == "" {
+		m.ContentKind = a.ContentKind
 	}
 	if m.TotalEpisodes == 0 {
 		m.TotalEpisodes = a.TotalEpisodes

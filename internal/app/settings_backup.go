@@ -21,6 +21,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"douyin/internal/aisub"
+	"douyin/internal/hub"
 )
 
 // A settings backup (#189) is settings.json in an envelope that says what it
@@ -41,6 +42,8 @@ type backupFile struct {
 	Platform   string          `json:"platform"` // GOOS/GOARCH of the computer it came from
 	AppVersion string          `json:"appVersion"`
 	Settings   json.RawMessage `json:"settings"`
+	Bookmarks  []hub.Item      `json:"bookmarks,omitempty"` // 本地收藏 (#222)
+	Folders    []hub.Folder    `json:"folders,omitempty"`
 }
 
 // keepLocal puts into s from's fields that belong to one computer: secrets,
@@ -101,6 +104,8 @@ func (a *app) settingsBackupJSON(now time.Time) ([]byte, error) {
 		Platform:   runtime.GOOS + "/" + runtime.GOARCH,
 		AppVersion: appVersion(),
 		Settings:   raw,
+		Bookmarks:  a.hub.Bookmarks(),
+		Folders:    a.hub.Folders(),
 	}, "", "  ")
 }
 
@@ -153,6 +158,10 @@ func (a *app) restoreSettings(b []byte) (backupFile, error) {
 		a.fq.tts.engine.SetVolume(a.loudness())
 	}
 	a.backup = page
+	if a.hub != nil && len(bk.Bookmarks)+len(bk.Folders) > 0 {
+		a.hub.MergeBookmarks(bk.Bookmarks, bk.Folders)
+		a.hubRev++
+	}
 	return bk, nil
 }
 

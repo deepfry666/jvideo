@@ -984,6 +984,7 @@ type app struct {
 	trackTrans          trackTranslation    // 翻译当前字幕 (#154)
 	dyPaste             dyPasteSessionState // 粘贴 Cookie 登录 (#226)
 	loginVault          loginVaultState     // 登录信息加密导出 (#227)
+	bookmarkPick        bookmarkPicker      // 选择本地收藏夹 (#222)
 }
 
 // notes is the notifications, loaded a page at a time.
@@ -1536,6 +1537,10 @@ func (a *app) like(s *slot) {
 func (a *app) collect(s *slot) {
 	if isLocalVideo(s.v) {
 		a.toggleLocal(s, true)
+		return
+	}
+	if !a.signedIn && a.hub != nil && !a.startLoginBusy {
+		a.toggleDouyinLocalBookmark(s)
 		return
 	}
 	if s.saving || a.setSaved == nil {
@@ -3753,6 +3758,10 @@ func (a *app) escape() {
 	}
 	if a.quitConfirmOpen {
 		a.quitConfirmOpen = false
+		return
+	}
+	if a.bookmarkPick.open {
+		a.bookmarkPick.open = false
 		return
 	}
 	if a.hubUI.open {
