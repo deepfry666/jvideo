@@ -1355,7 +1355,7 @@ func (a *app) topBar(c *ui.Context, p *page) {
 			}
 			in := ui.TextInputBase(c.Key("search"), &a.query).Bind(&a.searchBox).Grow(1).MinWidth(0).
 				Placeholder(tl(hint)).FontSize(13.5).Label(tl("搜索"))
-			if in.Submitted() {
+			if searchEntered(c, in, a.query) {
 				a.search(a.query)
 			} else if in.Changed() {
 				a.suggest()
@@ -2209,8 +2209,8 @@ func (a *app) startMutedPill(c *ui.Context) {
 	})
 }
 
-// stageTopOverlay draws the top-left 退出网页全屏 back button over the
-// short-video stage in 网页全屏 (#549), matching biliStageTopOverlay. It fades
+// stageTopOverlay draws the top-left back button (theaterBack) over the
+// short-video stage in 网页全屏 (#549), as biliStageTopOverlay does. It fades
 // with the stage HUD, clears the OS window buttons, and keeps the HUD pinned
 // while hovered.
 func (a *app) stageTopOverlay(c *ui.Context, alpha float32, active bool) bool {
@@ -2223,7 +2223,7 @@ func (a *app) stageTopOverlay(c *ui.Context, alpha float32, active bool) bool {
 		Gradient(ui.RGBA(0, 0, 0, 0.56), ui.RGBA(0, 0, 0, 0), 180)
 	hovered := false
 	row.Children(func() {
-		back := iconButton(c.Key("theater-back"), iconBack, 18, white, "退出网页全屏")
+		back := iconButton(c.Key("theater-back"), iconBack, 18, white, onOff(a.sheet != nil, "返回", "退出网页全屏"))
 		if !active {
 			back.PassThrough()
 		}
@@ -2231,7 +2231,7 @@ func (a *app) stageTopOverlay(c *ui.Context, alpha float32, active bool) bool {
 			hovered = true
 		}
 		if back.Clicked() {
-			a.setFullScreen(false)
+			a.theaterBack()
 		}
 	})
 	return hovered
@@ -4019,6 +4019,8 @@ func (a *app) toggleFullScreen() {
 	if a.win != nil {
 		a.win.SetFullScreenMaximized(a.fullScreenMaximized)
 		a.win.SetFullScreen(on)
+	} else {
+		a.winFS = on
 	}
 	a.theater = on || a.theaterPrev
 }
@@ -4510,6 +4512,26 @@ func (a *app) sharePanel(c *ui.Context, anchor ui.Element, s *slot) {
 							a.shareTo(s.v, u)
 						}
 					})
+					if fail := a.shareFail[shareKey(s.v, u)]; fail != "" {
+						ui.Column(c.Key("fail:"+u.ID)).Margin(0, 16, 8, 68).Gap(6).Children(func() {
+							ui.Text(c, tl(fail)).FontSize(12).LineHeight(1.4).TextColor(ui.Hex("#ff9f43")).MaxLines(4)
+							ui.Row(c).Gap(8).Children(func() {
+								small := func(key, label string) bool {
+									b := ui.ButtonBase(c.Key(key)).Height(26).PaddingX(10).Radius(7).Center().FocusRing(false).Label(tl(label))
+									b.Background(onOff(b.Hovered(), vid.press, vid.hover)).Children(func() {
+										ui.Text(c, tl(label)).FontSize(12).TextColor(vid.text).SingleLine()
+									})
+									return b.Clicked()
+								}
+								if small("send-link", "改发链接") {
+									a.shareLinkTo(s.v, u)
+								}
+								if small("copy-link", "复制视频链接") {
+									a.copyLink(s.v)
+								}
+							})
+						})
+					}
 				}
 				if shown == 0 {
 					text := "没有搜索到朋友"

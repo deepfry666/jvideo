@@ -137,7 +137,7 @@ func (a *app) neteaseTopBar(c *ui.Context, n *neteaseApp) {
 		field.Children(func() {
 			in := ui.TextInputBase(c.Key("netease-search"), &a.query).Bind(&n.searchBox).Grow(1).MinWidth(0).
 				Placeholder(tl("搜索歌曲、歌手、专辑或歌单")).FontSize(13.5).Label(tl("搜索"))
-			if in.Submitted() {
+			if searchEntered(c, in, a.query) {
 				a.neteaseSearch(a.query)
 			} else if in.Changed() {
 				a.neteaseSuggest()

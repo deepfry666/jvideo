@@ -277,6 +277,12 @@ const fetchInit = {
   body: bodyStr,
 };`
 	js := reqPrefix + `
+document.querySelectorAll("video,audio").forEach(m => { m.muted = true; try { m.pause(); } catch (_) {} });
+` + waitForSigningJS + notSignedJS + `if (!window.__mdPointerSeen) {
+  window.__mdPointerSeen = true;
+  document.dispatchEvent(new MouseEvent("mousemove", { clientX: Math.round(innerWidth / 2), clientY: Math.round(innerHeight / 2), bubbles: true }));
+  await new Promise(resolve => setTimeout(resolve, 300));
+}
 const capEl = document.getElementById("captcha_container");
 const capBefore = capEl ? capEl.childElementCount : 0;
 const bodyBefore = document.body ? document.body.childElementCount : 0;
@@ -336,6 +342,9 @@ return { http: r.status, code, text: code === 0 ? t : t.slice(0, 300), passport:
 	}
 	if err := json.Unmarshal(b, &resp); err != nil {
 		return Comment{}, err
+	}
+	if resp.NotReady {
+		return Comment{}, errNotSigned
 	}
 	if resp.Verify {
 		return Comment{}, ErrVerify

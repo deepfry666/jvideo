@@ -1729,7 +1729,11 @@ func (a *app) toggleTheater() {
 		return
 	}
 	if a.fullScreen() {
-		a.win.SetFullScreen(false)
+		if a.win != nil {
+			a.win.SetFullScreen(false)
+		} else {
+			a.winFS = false
+		}
 	}
 	a.theater = !a.theater || a.fullScreen()
 }

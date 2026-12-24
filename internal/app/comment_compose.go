@@ -1015,8 +1015,9 @@ func (a *app) sendComment(sh *sheet) {
 				a.post(func() {
 					sh.draft.sending = false
 					if errors.Is(err, dy.ErrNeedLogin) {
-						a.signedIn = false
-						a.openLogin()
+						sh.draft.err = "评论未发送，请稍后重试"
+						a.recheckLogin("发送评论")
+						return
 					}
 					sh.draft.err = err.Error()
 				})
@@ -1110,9 +1111,8 @@ func (a *app) sendComment(sh *sheet) {
 			if err != nil {
 				switch {
 				case errors.Is(err, dy.ErrNeedLogin):
-					a.signedIn = false
-					a.openLogin()
-					sh.draft.err = err.Error()
+					sh.draft.err = "评论未发送，请稍后重试"
+					a.recheckLogin("发送评论")
 				case errors.Is(err, dy.ErrVerify):
 					sh.draft.err = "需要完成验证，验证后请再点发送"
 					a.verify("/aweme/v1/web/comment/list/?device_platform=webapp&aid=6383&channel=channel_pc_web&aweme_id="+videoID+
