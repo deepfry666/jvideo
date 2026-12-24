@@ -10,6 +10,7 @@ Jvideo 由本仓库独立维护。它在 2026-12-03 从 [margbug01/MyDouyin](htt
 | --- | --- | --- |
 | `internal/sign` | 抖音 `a_bogus` 签名 | 与上游保持一致，最值得跟 |
 | `internal/dy` / `internal/hg` / `internal/bili` | 抖音 / 红果 / B 站接口客户端 | 尽量保持上游的文件和函数结构，方便移植 |
+| `internal/opendy`、`internal/dy/appfeed.go` | 抖音手机 App 的推荐流（App 推荐）：设备注册、签名、解码 | 从上游 `opendy/` 裁剪而来，只留推荐流；移植时把导入路径 `github.com/margbug01/opendy` 换成 `douyin/internal/opendy` |
 | `internal/media` | 播放引擎（DASH/HLS 混流、解密、本地代理） | 只跟和这三个平台有关的修复，YouTube 相关的跳过 |
 | `internal/netease` | 网易云音乐 | Jvideo 独有，上游没有 |
 | `internal/fq`、`internal/fq/tts`、`internal/sign/fq` | 番茄小说（书城、搜索、阅读、字体解混淆、云书架、评论、听书）与它的 App 签名 | 2026-12-11 从上游 `05a5eb6` 整包移植，**保持与上游逐字一致**，方便继续套补丁 |

@@ -114,8 +114,13 @@ func (a *app) exitTheaterIfNotPlaying() {
 // setFeedGrid shows 推荐 as covers or one video at a time. On screen, the
 // video playing pauses as the covers come, as Escape leaves one of them,
 // and the covers give way to the video they left off at, playing.
+// App 推荐 has the same view.
 func (a *app) setFeedGrid(on bool) {
-	p := a.feed
+	a.setPageGrid(a.feed, on)
+	a.setPageGrid(a.appFeed, on)
+}
+
+func (a *app) setPageGrid(p *page, on bool) {
 	if p == nil || p.grid == on {
 		return
 	}
@@ -194,8 +199,10 @@ func feedCardRatioLabels() []string {
 // other is 竖屏 3:4. Showing covers, the grid reflows at once.
 func (a *app) setFeedCardRatio(value string) {
 	a.feedRatio = normalizeFeedCardRatio(value)
-	if p := a.feed; p != nil && p.grid {
-		p.covers = feedCardShape(a.feedRatio)
+	for _, p := range []*page{a.feed, a.appFeed} {
+		if p != nil && p.grid {
+			p.covers = feedCardShape(a.feedRatio)
+		}
 	}
 }
 
@@ -204,7 +211,7 @@ func (a *app) setFeedCardRatio(value string) {
 // video's own proportions, which crop to a wide card better than an upright
 // cover does.
 func (a *app) cardCover(p *page, v dy.Video) string {
-	if p == a.feed && p.covers != portraitCovers {
+	if a.isFeed(p) && p.covers != portraitCovers {
 		return cmp.Or(v.WideCover, v.Poster, v.Cover)
 	}
 	return v.Cover
@@ -212,13 +219,13 @@ func (a *app) cardCover(p *page, v dy.Video) string {
 
 // feedViewToggle is 推荐's view in the top bar, beside its refresh: the
 // grid's icon, lit while 推荐 shows covers, and their 卡片比例 then.
-func (a *app) feedViewToggle(c *ui.Context) {
+func (a *app) feedViewToggle(c *ui.Context, p *page) {
 	grid := a.feedGrid()
 	label := onOff(grid, "切换为单视频沉浸流", "切换为多视频网格")
 	if iconButton(c.Key("feed-view"), iconGrid, 16, onOff(grid, pal.accent, pal.muted), label).Tooltip(tl(label)).Clicked() {
 		a.setFeedGrid(!grid)
 	}
-	if !a.feedGrid() || a.feed.playing {
+	if !a.feedGrid() || p.playing {
 		return
 	}
 	cur := feedCardRatioLabel(a.feedRatio)
@@ -249,7 +256,7 @@ func (a *app) gridLayoutRows(s *settingsUI) {
 
 // canDislikeCard reports whether p's card for s offers 不感兴趣: 推荐's covers'.
 func (a *app) canDislikeCard(p *page, s *slot) bool {
-	return p == a.feed && !p.plays() && a.mode == modeDouyin && s.v.ID != "" && s.v.Live == nil && a.markNotInterested != nil
+	return a.isFeed(p) && !p.plays() && a.mode == modeDouyin && s.v.ID != "" && s.v.Live == nil && a.markNotInterested != nil
 }
 
 // dislikeButton is 不感兴趣 at the top right of a 推荐 card the pointer is on.

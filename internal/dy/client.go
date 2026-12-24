@@ -46,10 +46,14 @@ type Client struct {
 	savedCookies []byte        // last JSON written to cookies.json, to skip unchanged writes
 	loggedOut    bool          // guarded by cookieSaveMu; blocks syncCookies until explicit SaveCookies
 	logoutSeq    atomic.Uint64 // incremented under cookieSaveMu on Logout/MarkLoggedOut
-	web          Web           // the app's Douyin page, which writes go through (write.go)
-	imSeq        atomic.Int32  // the IM requests' sequence
-	imRefreshFor string        // session whose next manual send needs fresh identity, under writeGate
-	refresh      atomic.Int32  // the feed's page, which two lists of it share
+
+	appFeedMu                  sync.Mutex
+	appFeedGuest, appFeedLogin *appFeed     // the App's recommendations (appfeed.go), built on first use
+	appFeedAsLogin             atomic.Bool  // UseLoginInAppFeed
+	web                        Web          // the app's Douyin page, which writes go through (write.go)
+	imSeq                      atomic.Int32 // the IM requests' sequence
+	imRefreshFor               string       // session whose next manual send needs fresh identity, under writeGate
+	refresh                    atomic.Int32 // the feed's page, which two lists of it share
 	// replyPageUntil holds a UnixNano deadline while Replies routes through
 	// pageGet, and reads Douyin holds back for verification go to the page:
 	// after the page passed it, or answered replies the client could not.
@@ -1292,6 +1296,8 @@ func matchQualityClass(w, h int) (qualityClass, bool) {
 // of at least 540p; dash gears have no audio. 2K and up accept muxed H.265 mp4
 // when no H.264 gear exists for that resolution and hevc says this machine
 // decodes it: without a decoder Windows fails it with 0xc00d5212 (#127).
+// The App's gears are H.265 throughout, with play_addr its one H.264 stream:
+// there every definition takes H.265, and play_addr is its own definition.
 func playURL(top addr, gears []struct {
 	Name   string `json:"gear_name"`
 	H265   int    `json:"is_h265"`
@@ -1311,6 +1317,10 @@ func playURL(top addr, gears []struct {
 			return cand.Size > 0
 		}
 		return cand.Size > 0 && cand.Size < have.Size
+	}
+	onlyHEVC := len(gears) > 0
+	for _, g := range gears {
+		onlyHEVC = onlyHEVC && g.H265 != 0
 	}
 	bestSize := int64(0)
 	h264ByClass := map[string]addr{}
@@ -1334,7 +1344,7 @@ func playURL(top addr, gears []struct {
 			if have, exists := h264ByClass[cl.name]; !exists || smaller(g.Addr, have) {
 				h264ByClass[cl.name] = g.Addr
 			}
-		} else if hevc && cl.allowH265 && g.Format == "mp4" {
+		} else if hevc && (cl.allowH265 || onlyHEVC) && g.Format == "mp4" {
 			if have, exists := h265ByClass[cl.name]; !exists || smaller(g.Addr, have) {
 				h265ByClass[cl.name] = g.Addr
 			}
@@ -1342,6 +1352,9 @@ func playURL(top addr, gears []struct {
 	}
 	if bestSize == 0 {
 		best = top
+		if cl, ok := matchQualityClass(top.W, top.H); ok && onlyHEVC && find(top) != "" {
+			h264ByClass[cl.name] = top
+		}
 	}
 	for _, cl := range qualityClasses {
 		if a, ok := h264ByClass[cl.name]; ok {

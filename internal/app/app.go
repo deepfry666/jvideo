@@ -509,6 +509,9 @@ type app struct {
 	blurClick           blurResumeClick    // absorbs the window-activating click after cameBack auto-resumes (#510)
 	blurPip             bool               // 小窗 opened as the app was left, closed as it comes back
 	skipLive            bool               // 跳过直播: skip live rooms in mixed feeds (not 直播 tab)
+	appFeed             *page              // App 推荐: the Douyin App's own recommendations (dy_app_feed.go)
+	appFeedOn           bool               // App 推荐 has its entry in the dock
+	appFeedLogin        bool               // 使用当前账号: it asks as the login in use, not as a guest
 	skipAds             bool               // 跳过广告带货: skip Douyin's ads in 推荐 (#183)
 	dyf                 dyFilterState      // how far 跳过广告带货 goes, and 推荐流过滤与屏蔽 (#908, #909; dy_filter.go)
 	hideDouyinHot       bool               // 隐藏抖音热搜: no 热搜 under the search box (#753)
@@ -3883,7 +3886,7 @@ func (a *app) skips(p *page, v dy.Video) bool {
 // filters reports whether p leaves anything out, which can empty a batch:
 // 推荐 always leaves out what it showed before (feed_seen.go).
 func (a *app) filters(p *page) bool {
-	return a.skipsLive(p) || a.skipsAds(p) || (p != nil && p == a.feed)
+	return a.skipsLive(p) || a.skipsAds(p) || a.isFeed(p)
 }
 
 // setSkipLive enables or disables automatic skipping of live rooms across mixed
@@ -4000,7 +4003,7 @@ func (a *app) pruneSkipped() {
 			prune(p)
 		}
 	}
-	for _, p := range []*page{a.feed, a.picks, a.follow, a.friends, a.drama} {
+	for _, p := range []*page{a.feed, a.appFeed, a.picks, a.follow, a.friends, a.drama} {
 		prune(p)
 	}
 	for _, p := range a.tabPages {
@@ -4085,7 +4088,7 @@ func (a *app) more(p *page) {
 					existing[s.v.ID] = true
 				}
 			}
-			isFeed := p == a.feed
+			isFeed := a.isFeed(p)
 			if isFeed {
 				for _, id := range a.shownInFeed() {
 					existing[id] = true
@@ -6014,6 +6017,8 @@ func (a *app) attachDouyinClient(c *dy.Client) {
 		a.tabPages = map[int]*page{}
 	}
 	a.feed = &page{title: "推荐", next: c.Feed}
+	c.UseLoginInAppFeed(a.appFeedLogin)
+	a.appFeed = &page{title: "App 推荐", next: c.AppRecommend(), restart: c.AppRecommend}
 	a.picks = picksPage(c, "精选", 0)
 	a.tabPages[0] = a.picks
 	a.follow = a.followPage(c.FollowFeed)
