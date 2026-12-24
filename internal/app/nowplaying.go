@@ -68,6 +68,7 @@ func (n *nowPlayingShown) hostOrDefault() nowPlayingHost {
 // view runs it each frame; what changes playback while no frame comes, as
 // Ximalaya in the tray, runs it too.
 func (a *app) syncNowPlaying() {
+	a.syncDeskLyric()
 	n := &a.nowPlaying
 	host := n.hostOrDefault()
 	s, ok := a.mediaSession()
@@ -243,6 +244,9 @@ func (a *app) videoSession() (mediaSession, bool) {
 // shortVideoSession is the Douyin video showing: the feed's, or
 // a search result playing in the single-column list (#744).
 func (a *app) shortVideoSession() (mediaSession, bool) {
+	if ms, ok := a.dyMusicSession(); ok {
+		return ms, true
+	}
 	s, inline := a.searchInline, a.searchInline != nil
 	if !inline {
 		s = a.shownVideo()

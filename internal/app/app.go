@@ -251,6 +251,7 @@ type page struct {
 
 	query        string          // a Douyin search's keyword, which its 综合/视频 select searches anew (#358)
 	savesFolders *dySavesFolders // 收藏's custom folders filter bar (#1097)
+	music        *dyMusicList    // the music saved, in place of the videos (#1481)
 }
 
 // stageHUD tracks auto-hide state for the video stage overlays (controls,
@@ -429,6 +430,8 @@ type app struct {
 	photos    *images
 	now       func() time.Time
 	openMusic func(ctx context.Context, url string, opts media.StreamOptions, start, end time.Duration) (musicPlayer, error)
+	// openMusicTrack opens a video's music alone (#1481); a test puts its own.
+	openMusicTrack func(ctx context.Context, url string, opts media.StreamOptions) (neteaseAudioPlayer, error)
 	// clip is the 实况 clip of the picture shown, at most one open, and
 	// openLivePhoto how it opens (nil without a window, a test's own).
 	// clipPreload warms at most one next 实况 clip without opening a decoder.
@@ -710,6 +713,7 @@ type app struct {
 	// setSaved takes the item's dy.Video.AwemeType, 68 for a 图文 post.
 	setLiked           func(id string, on bool) error
 	setSaved           func(id string, awemeType int, on bool) error
+	setMusicSaved      func(id string, on bool) error
 	setFollowed        func(uid, secUID string, on bool) (int, error)
 	followState        map[string]int  // latest follow_status by sec_uid (0, 1, 2)
 	followBusy         map[string]bool // follow/unfollow request in flight by sec_uid
@@ -796,14 +800,17 @@ type app struct {
 	pgcFilterOpen    bool
 	netease          *neteaseApp
 
-	neteaseStartPage    string // "", "playlists", "toplists", "mine"
-	neteaseQuality      netease.Quality
-	neteasePlayMode     neteasePlayMode
-	neteaseShowTransOff bool
-	fq                  *fqApp // 番茄小说 (MyFanqie), made on first entry (fq_jvideo.go)
-	wr                  *wrApp // 微信读书, nil until used
-	settingsSave        fqSavedPrefs
-	settingsFQTTSOpen   bool // collapsible 番茄小说听书 panel in settings
+	neteaseStartPage     string // "", "playlists", "toplists", "mine"
+	neteaseQuality       netease.Quality
+	neteasePlayMode      neteasePlayMode
+	neteaseShowTransOff  bool
+	neteaseDeskLyricSize float32
+	deskLyric            deskLyric                               // 桌面歌词 (netease_desktop_lyric.go)
+	newDeskLyricWindow   func(width, height int) deskLyricWindow // a test puts its own
+	fq                   *fqApp                                  // 番茄小说 (MyFanqie), made on first entry (fq_jvideo.go)
+	wr                   *wrApp                                  // 微信读书, nil until used
+	settingsSave         fqSavedPrefs
+	settingsFQTTSOpen    bool // collapsible 番茄小说听书 panel in settings
 
 	// 番茄小说 reader settings, persisted in settings.json.
 	fqFontSize           int    // default 18 (13..32)
@@ -911,6 +918,7 @@ type app struct {
 
 	feedSeen   map[string][]string        // per account session, the IDs 推荐 showed (feed_seen.go); nil until read
 	noticeSeen map[string]noticeSeenEntry // per account sec_uid, last viewed notice watermark (notice_seen.go); nil until read
+	dyMusic    dyMusicState               // 音乐收藏 (dy_music_1481.go); by dyMusicState()
 
 	diskWriters map[string]*atomicfile.Writer // by file, the writers of saveInBackground (disk_writers.go)
 }
@@ -2212,6 +2220,7 @@ func (a *app) applyVolume(v float64, muted bool) {
 			a.clip.pl.live.SetVolume(g)
 		}
 	}
+	a.applyDyMusicVolume()
 	a.hgApplyVolume(a.sound(modeHongguo))
 	a.biliApplyVolume(a.sound(modeBili))
 	a.neteaseApplyVolume(g, muted)
@@ -4496,6 +4505,7 @@ func (a *app) empty(p *page) {
 	}
 	p.list, p.idx, p.playing, p.done, p.msg, p.paused = nil, 0, false, false, "", false
 	p.gridList = ui.ListState{}
+	p.music = nil
 }
 
 // play plays p's video i, from its covers.
@@ -5340,6 +5350,9 @@ func (a *app) syncAwake() {
 	if !on && (a.neteasePlaying() || a.fqTTSPlaying()) {
 		on, display = true, false
 	}
+	if !on && a.dyMusicSounds() {
+		on = true // sound alone: the display may sleep
+	}
 	if sp, ok := a.sidePlayback(); !on && ok && sp.vp != nil && sp.vp.Playing() { // 分屏's side plays on
 		on, display = true, true
 	}
@@ -5881,6 +5894,9 @@ func (a *app) toggle() {
 	a.clearPendingPictureClick()
 	a.clearPendingSpaceTap()
 	a.paused = !a.paused
+	if !a.paused {
+		a.stopDyMusic(false) // a video's music heard alone gives way to it
+	}
 	a.sync()
 	a.syncAwake()
 	a.preloadNextVideo(a.cur())
@@ -6102,6 +6118,7 @@ func (a *app) attachDouyinClient(c *dy.Client) {
 	a.markNotInterested, a.setRecommended = c.MarkNotInterested, c.SetRecommended
 	a.setLater = c.SetWatchLater
 	a.sendWatched = c.Watched
+	a.setMusicSaved = c.CollectMusic
 	a.sendDM = c.SendDirectMessage
 	a.sendAttachment = c.SendAttachment
 	a.sendDanmaku = func(id string, at time.Duration, text string) error {
@@ -6305,6 +6322,7 @@ func (a *app) shutdownBeforeDestroy() {
 		a.watchTimer = nil
 	}
 	a.closeAISubSession()
+	a.stopDyMusic(false)
 	a.preload.close()
 	a.clipPreload.close()
 	a.closeClip()
@@ -6395,7 +6413,7 @@ func Run() error {
 	a.initFeedImages()
 	a.photos = newImages(a.fetchImage, a.post)
 	a.photos.keep, a.photos.budget, a.photos.releasePixels = photoKeep, photoBudget, true
-	a.openMusic = openMusic
+	a.openMusic, a.openMusicTrack = openMusic, openDyMusicTrack
 	a.openLivePhoto = a.openLiveClip
 	a.web.a = a
 	a.loadSettings(settingsFile())

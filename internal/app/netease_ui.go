@@ -1198,6 +1198,19 @@ func (a *app) neteasePlayerBar(c *ui.Context, n *neteaseApp) {
 				if lyricBtn.Clicked() && cur != nil {
 					n.lyricsOpen = !n.lyricsOpen
 				}
+				desk := ui.ButtonBase(c.Key("np-desk-lyric")).Height(26).PaddingX(7).Radius(6).Center().FocusRing(false).
+					Label(tl(a.deskLyricLabel())).Tooltip(tl(a.deskLyricLabel()))
+				if a.deskLyric.win != nil {
+					desk.Background(pal.accent.Alpha(0.16))
+				} else if desk.Hovered() {
+					desk.Background(pal.hover)
+				}
+				desk.Children(func() {
+					ui.Text(c, tl("桌")).FontSize(12.5).FontWeight(700).TextColor(onOff(a.deskLyric.win != nil, pal.accent, pal.muted))
+				})
+				if desk.Clicked() {
+					a.pressDeskLyric()
+				}
 			})
 
 			// Scrubber row
