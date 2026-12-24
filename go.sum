@@ -10,8 +10,8 @@ github.com/darui3018823/opus v1.9.1 h1:MOMlCYLZiZd+IjJ/cDWbOw1baXtjNcBm05LaYju50
 github.com/darui3018823/opus v1.9.1/go.mod h1:xVZtOowi6n+Ol+I4q8F85gwrvBsx50V0pzq2iKQcM6Q=
 github.com/davecgh/go-spew v1.1.1 h1:vj9j/u1bqnvCEfJOwUhtlOARqs3+rkHYY13jYWTU97c=
 github.com/davecgh/go-spew v1.1.1/go.mod h1:J7Y8YcW2NihsgmVo/mv3lAwl/skON4iLHjSsI+c5H38=
-github.com/deepfry666/mygo v0.11.2-0.20261221064102-db4998298c8c h1:yfGSQVTD/p/mnF6k0UcADTRTNcXHC8LTUWhOleCklOU=
-github.com/deepfry666/mygo v0.11.2-0.20261221064102-db4998298c8c/go.mod h1:iAc9i/Bl2Xfjb76Xia5pMHmUC/rbtmjrYuN666m7ueQ=
+github.com/deepfry666/mygo v0.11.2-0.20261223102513-491fcf09493b h1:JBvcIhptSFci6MPmWZKRPwrnJAGEkN8E/fWYwG5tSkQ=
+github.com/deepfry666/mygo v0.11.2-0.20261223102513-491fcf09493b/go.mod h1:iAc9i/Bl2Xfjb76Xia5pMHmUC/rbtmjrYuN666m7ueQ=
 github.com/deepfry666/openhongguo v0.4.2-0.20261203031615-37a904767800 h1:XA0QmxI+I6HKIWwNyKphIBJGdLsScJnGT1m/XiOyjkc=
 github.com/deepfry666/openhongguo v0.4.2-0.20261203031615-37a904767800/go.mod h1:nAautkNEOVC2f+F67eexbxvLWZcquy7rW5RkOCauA3s=
 github.com/ebitengine/purego v0.11.3 h1:OB+JLpdm7ioymhyA+6s5kbb/uOuYycAgL8NNTFc5MLg=
