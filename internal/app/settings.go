@@ -190,6 +190,8 @@ func (s settings) equal(other settings) bool {
 		s.CommentsBelow == other.CommentsBelow &&
 		s.CommentsHeight == other.CommentsHeight &&
 		s.BlurAction == other.BlurAction &&
+		s.ExtLocalDefault == other.ExtLocalDefault &&
+		normalizeSearchRetentionDays(s.SearchRetentionDays) == normalizeSearchRetentionDays(other.SearchRetentionDays) &&
 		s.HideDouyinGuess == other.HideDouyinGuess &&
 		normalizeVolumeMax(s.VolumeMax) == normalizeVolumeMax(other.VolumeMax) &&
 		s.VolumeBoost == other.VolumeBoost &&
@@ -605,6 +607,8 @@ func (a *app) loadSettings(file string) {
 	a.commentsBelow = s.CommentsBelow
 	a.commentsH = max(0, s.CommentsHeight)
 	a.bookOverlap = s.BookOverlap
+	a.ext.localDefault = s.ExtLocalDefault
+	a.setSearchRetentionDays(s.SearchRetentionDays)
 	a.hideGuess = s.HideDouyinGuess
 	a.stageClockTZ = parseStageClockTZ(s.StageClockTZ)
 	a.stageClockHideYear = s.StageClockHideYear
@@ -831,6 +835,8 @@ func (a *app) current() settings {
 		VolumeBoost:            a.volumeBoost,
 		VolumeMax:              a.volumeMaxPct,
 		HideDouyinGuess:        a.hideGuess,
+		SearchRetentionDays:    a.effectiveSearchRetentionDays(),
+		ExtLocalDefault:        a.ext.localDefault,
 		BlurAction:             a.blurAction,
 		BookOverlap:            a.bookOverlap,
 		ClearScreen:            a.clear,
@@ -2514,6 +2520,7 @@ func (a *app) settingsBody(c *ui.Context) {
 					})
 				}
 			})
+			a.settingsSearchRetentionRows(sui)
 		})
 		if a.isModeEnabled(modeDouyin) {
 			a.dyDockSettings(c, group, row)
@@ -3006,7 +3013,7 @@ func (a *app) settingsBody(c *ui.Context) {
 	case settingsGeneral:
 		group("外部播放器", func() {
 			a.extPlayerRow(c, row)
-			disclosure("ext-adv", "外部播放器高级选项（4K 超分 / 插帧）", "自定义启动参数与 mpv 超分 / 画面增强 / 60·90·120 补帧", "", false, &a.settingsExtAdvOpen, func() {
+			disclosure("ext-adv", "外部播放器高级选项（4K 超分 / 插帧）", "本地视频默认外部打开、启动参数与 mpv 超分 / 画面增强 / 60·90·120 补帧", "", false, &a.settingsExtAdvOpen, func() {
 				a.extPlayerAdvRows(c, row, seg)
 			})
 		})

@@ -319,6 +319,9 @@ func (a *app) biliSubtitleMenu(c *ui.Context, bp *biliPlayer) {
 				a.biliSelectSubtitle(bp, i)
 			}
 		}
+		if !aiOn && bp.activeSubIdx >= 0 {
+			a.trackTranslateItem(c, "bili-sub", biliTrackKey(bp), bp.subCues, func() { bp.subtitleOpen = false })
+		}
 		if allowAI {
 			a.aiSubMenuItems(c, "bili-sub", func() { bp.subtitleOpen = false }, func() { a.biliSelectSubtitle(bp, -1) })
 		}
@@ -330,7 +333,7 @@ func (a *app) biliSubtitleOverlay(c *ui.Context, bp *biliPlayer, at time.Duratio
 	if bp == nil || a.biliClear(bp.owner) || bp.activeSubIdx < 0 || len(bp.subCues) == 0 {
 		return
 	}
-	text := bili.ActiveSubtitle(bp.subCues, at)
+	text := bili.ActiveSubtitle(a.shownCues(biliTrackKey(bp), bp.subCues), at)
 	if text == "" {
 		return
 	}
@@ -1042,7 +1045,7 @@ func (a *app) biliPostComment(bp biliCommentPanel) {
 		return
 	}
 	msg := strings.TrimSpace(bp.cmDraft)
-	if msg == "" || bp.comments.oid <= 0 {
+	if !bp.canPost() || bp.comments.oid <= 0 {
 		return
 	}
 	b := a.bili
@@ -1053,14 +1056,18 @@ func (a *app) biliPostComment(bp biliCommentPanel) {
 		return
 	}
 	bp.comments.sending = true
+	bp.cmPicNote = ""
 	rootRPID, parentRPID := bp.cmReplyRoot, bp.cmReplyParent
 	f, svc := bp.comments, b.svc
+	pics := slices.Clone(bp.cmPics)
 
 	go func() {
-		ctx, cancel := context.WithTimeout(context.Background(), biliRequestTimeout)
+		ctx, cancel := context.WithTimeout(context.Background(), biliRequestTimeout+time.Duration(len(pics))*biliPictureTimeout)
 		var cm bili.Comment
 		var err error
-		if kind == 1 {
+		if len(pics) > 0 {
+			cm, err = a.biliPostPictureComment(ctx, bp, svc, kind, oid, msg, pics)
+		} else if kind == 1 {
 			cm, err = svc.PostComment(ctx, oid, rootRPID, parentRPID, msg)
 		} else {
 			cm, err = dyn.PostCommentByType(ctx, kind, oid, rootRPID, parentRPID, msg)
@@ -1071,11 +1078,19 @@ func (a *app) biliPostComment(bp biliCommentPanel) {
 				return
 			}
 			bp.comments.sending = false
+			bp.cmPicNote = ""
 			if err != nil {
+				if len(pics) > 0 {
+					bp.cmPicNote = err.Error()
+				}
 				a.biliNotify(bp.player, err.Error())
 				return
 			}
 			bp.cmDraft = ""
+			for _, p := range pics {
+				p.close()
+			}
+			bp.cmPics = nil
 			bp.cmReplyRoot = 0
 			bp.cmReplyParent = 0
 			bp.cmReplyToName = ""

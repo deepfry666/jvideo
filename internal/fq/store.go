@@ -175,6 +175,9 @@ func cloneCloudProgress(cp *CloudProgress) *CloudProgress {
 }
 
 func cloneShelfItem(it ShelfItem) ShelfItem {
+	if it.Group != nil {
+		it.Group = new(*it.Group)
+	}
 	it.CloudProgress = cloneCloudProgress(it.CloudProgress)
 	return it
 }
@@ -448,7 +451,7 @@ func (s *Store) AddToShelf(item ShelfItem) (ShelfItem, error) {
 		item.AddedAt = now
 	}
 	item.UpdatedAt = now
-	s.items[key] = item
+	s.items[key] = cloneShelfItem(item)
 	if err := s.saveLocked(); err != nil {
 		if exists {
 			s.items[key] = existing
@@ -458,6 +461,29 @@ func (s *Store) AddToShelf(item ShelfItem) (ShelfItem, error) {
 		return ShelfItem{}, err
 	}
 	return item, nil
+}
+
+// RemoveRecent keeps the book's position and shelf membership through cloud sync.
+func (s *Store) RemoveRecent(sourceID, bookID string) error {
+	bookID = strings.TrimSpace(bookID)
+	if bookID == "" {
+		return ErrInvalidID
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	key := shelfBookKey(sourceID, bookID)
+	old := s.items[key]
+	if old.LastReadAt.IsZero() || old.RecentHidden {
+		return nil
+	}
+	updated := old
+	updated.RecentHidden = true
+	s.items[key] = updated
+	if err := s.saveLocked(); err != nil {
+		s.items[key] = old
+		return err
+	}
+	return nil
 }
 
 // RemoveFromShelf removes a book from the bookshelf while preserving recent
@@ -481,6 +507,7 @@ func (s *Store) RemoveFromShelf(sourceID, bookID string) error {
 	} else {
 		updated := existing
 		updated.InShelf = false
+		updated.Group = nil
 		updated.UpdatedAt = s.now().UTC()
 		s.items[key] = updated
 	}
@@ -530,7 +557,7 @@ func (s *Store) MergeCloudShelf(cloud []ShelfItem) (added, removed, kept int, er
 	for key, incoming := range cloudMap {
 		existing, exists := s.items[key]
 		if !exists {
-			next := incoming
+			next := cloneShelfItem(incoming)
 			next.SourceID = BuiltinSourceID
 			next.InShelf = true
 			if next.AddedAt.IsZero() {
@@ -560,6 +587,12 @@ func (s *Store) MergeCloudShelf(cloud []ShelfItem) (added, removed, kept int, er
 		next := existing
 		next.SourceID = BuiltinSourceID
 		next.InShelf = true
+		if incoming.Group != nil {
+			next.Group = new(*incoming.Group)
+			if existing.Group != nil && existing.Group.ID == next.Group.ID && next.Group.Name == "" {
+				next.Group.Name = existing.Group.Name
+			}
+		}
 		if incoming.Title != "" {
 			next.Title = incoming.Title
 		}
@@ -632,6 +665,7 @@ func (s *Store) MergeCloudShelf(cloud []ShelfItem) (added, removed, kept int, er
 		if !existing.LastReadAt.IsZero() || existing.LastItemID != "" || bookmarkedKeys[key] {
 			updated := existing
 			updated.InShelf = false
+			updated.Group = nil
 			updated.UpdatedAt = now
 			s.items[key] = updated
 		} else {
@@ -680,6 +714,8 @@ func shelfItemEqual(a, b ShelfItem) bool {
 		a.ParagraphIndex == b.ParagraphIndex &&
 		a.ScrollOffset == b.ScrollOffset &&
 		a.InShelf == b.InShelf &&
+		(a.Group == b.Group || a.Group != nil && b.Group != nil && *a.Group == *b.Group) &&
+		a.RecentHidden == b.RecentHidden &&
 		a.AddedAt.Equal(b.AddedAt) &&
 		a.UpdatedAt.Equal(b.UpdatedAt) &&
 		a.LastReadAt.Equal(b.LastReadAt) &&
@@ -1005,6 +1041,7 @@ func (s *Store) SetProgress(item ShelfItem) (ShelfItem, error) {
 	if item.LastOrder > 0 || item.LastItemID != "" {
 		merged.LastOrder = item.LastOrder
 	}
+	merged.RecentHidden = false
 	merged.ParagraphIndex = item.ParagraphIndex
 	merged.ScrollOffset = item.ScrollOffset
 	if item.LastReadAt.IsZero() {
@@ -1038,6 +1075,9 @@ func (s *Store) SetProgress(item ShelfItem) (ShelfItem, error) {
 
 func mergeShelfMetadata(base, patch ShelfItem) ShelfItem {
 	out := cloneShelfItem(base)
+	if patch.Group != nil {
+		out.Group = new(*patch.Group)
+	}
 	if patch.Title != "" {
 		out.Title = patch.Title
 	}
@@ -1192,7 +1232,7 @@ func (s *Store) ListRecent(limit int) []ShelfItem {
 	defer s.mu.RUnlock()
 	out := make([]ShelfItem, 0, len(s.items))
 	for _, it := range s.items {
-		if !it.LastReadAt.IsZero() && !IsExternalSource(it.SourceID) {
+		if !it.RecentHidden && !it.LastReadAt.IsZero() && !IsExternalSource(it.SourceID) {
 			out = append(out, cloneShelfItem(it))
 		}
 	}
@@ -1365,6 +1405,10 @@ func (s *Store) ImportJSON(data []byte) (importedItems, importedBookmarks int, e
 		}
 		if latestShelfTime(incoming).After(latestShelfTime(cur)) {
 			merged := incoming
+			merged.RecentHidden = cur.RecentHidden
+			if merged.InShelf && merged.Group == nil {
+				merged.Group = cur.Group
+			}
 			if cur.InShelf && incoming.InShelf && !cur.AddedAt.IsZero() && (merged.AddedAt.IsZero() || cur.AddedAt.Before(merged.AddedAt)) {
 				merged.AddedAt = cur.AddedAt
 			}

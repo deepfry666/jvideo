@@ -51,6 +51,7 @@ func (a *app) openHubLog() {
 		log.Printf("douyin: hub history: %v", err)
 		l, _ = hub.OpenLog("")
 	}
+	l.SetSearchRetentionDays(a.effectiveSearchRetentionDays())
 	a.hub = l
 }
 

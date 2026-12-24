@@ -1246,11 +1246,18 @@ func (a *app) logout() {
 func (a *app) loginPanel(c *ui.Context) {
 	wasOpen := a.loginOpen
 	l := &a.login
-	verify := l.verify && a.web.v != nil
+	paste := a.dyPasteInLoginActive()
+	verify := !paste && l.verify && a.web.v != nil
 	ui.DialogBase(c.Key("login"), &a.loginOpen, func(back, panel ui.Element) {
 		back.Background(ui.RGBA(0, 0, 0, 0.55))
 		panel.Radius(16).Clip().Background(pal.popover).Border(1, pal.popoverBd).
 			Shadow(0, 10, 30, -6, pal.cardShadow).Label(tl(onOff(l.webviewMissing, "缺少 WebView2 运行时", "扫码登录抖音")))
+		if paste {
+			w, _ := c.Size()
+			panel.Width(min(480, max(340, w-48))).Padding(20, 22, 20, 22)
+			a.dyPasteForm(c, a.dyPasteState(), true)
+			return
+		}
 		if l.webviewMissing {
 			panel.Width(460).Padding(18, 20, 20, 20).Gap(12)
 			ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
@@ -1318,6 +1325,15 @@ func (a *app) loginPanel(c *ui.Context) {
 						a.copyWebView2DownloadURL()
 					}
 				}
+				if !l.webviewInstalling && l.webviewVerifyPath == "" {
+					pasteBtn := ui.ButtonBase(c.Key("wv2-paste")).Height(32).PaddingX(10).Radius(8).Center().FocusRing(false).Label(tl("Cookie 登录"))
+					pasteBtn.Background(onOff(pasteBtn.Hovered(), pal.hover, ui.Color{})).Children(func() {
+						ui.Text(c, tl("Cookie 登录")).FontSize(12.5).TextColor(pal.muted)
+					})
+					if pasteBtn.Clicked() {
+						a.enterDyPasteInLogin()
+					}
+				}
 				ui.Box(c).Grow(1)
 				if l.webviewInstalling {
 					cancelBtn := ui.ButtonBase(c.Key("wv2-cancel")).Height(32).PaddingX(12).Radius(8).Center().FocusRing(false).Label(tl("取消"))
@@ -1364,6 +1380,11 @@ func (a *app) loginPanel(c *ui.Context) {
 				} else {
 					ui.Text(c, tl("请在下方完成登录或身份验证")).FontSize(14).FontWeight(600).TextColor(pal.strong).Grow(1)
 				}
+				if l.stop == nil {
+					if ui.Button(c.Key("paste-login"), tl("Cookie 登录")).Clicked() {
+						a.enterDyPasteInLogin()
+					}
+				}
 				if ui.Button(c.Key("reload"), tl("重新载入")).Clicked() {
 					if err := a.web.open(douyinHome); err != nil {
 						l.hint = "验证页打不开：" + err.Error()
@@ -1392,7 +1413,7 @@ func (a *app) loginPanel(c *ui.Context) {
 			})
 			ui.Text(c, tl(l.status)).FontSize(13.5).TextColor(pal.text)
 			ui.Text(c, tl("登录后可以点赞、收藏、发弹幕，看关注和我的")).FontSize(11.5).TextColor(pal.faint)
-			ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
+			ui.Row(c).Gap(8).AlignItems(ui.Center).Wrap().Justify(ui.Center).Children(func() {
 				if l.qrSlow && l.qr == nil {
 					if ui.Button(c.Key("retry"), tl("重试")).Clicked() {
 						a.reloadLogin()
@@ -1403,6 +1424,9 @@ func (a *app) loginPanel(c *ui.Context) {
 						l.verify = true
 					}
 				}
+				if ui.Button(c.Key("paste-login"), tl("Cookie 登录")).Clicked() {
+					a.enterDyPasteInLogin()
+				}
 				if ui.Button(c.Key("later"), tl("以后再说")).Clicked() {
 					a.loginOpen = false
 				}
@@ -1410,6 +1434,7 @@ func (a *app) loginPanel(c *ui.Context) {
 		})
 	})
 	if wasOpen && !a.loginOpen {
+		a.clearDyPasteInLogin()
 		if a.cancelLogin() { // a verification let go unpassed: its challenge goes with the page
 			a.web.destroy()
 		} else {

@@ -123,12 +123,29 @@ func (a *app) hgDownload(hp *hgPlayer, idx int) {
 // hgDownloadAll is 下载全部 of the 选集 drawer: every episode of hp not
 // downloaded yet, one after another as 下载全部 of 我的喜欢 goes.
 func (a *app) hgDownloadAll(hp *hgPlayer) {
-	if hp == nil || hp.series.ID == "" || len(hp.episodes) == 0 {
+	if hp == nil {
 		return
 	}
+	a.hgQueueEpisodes(hp.series, hp.episodes, indexes(len(hp.episodes)), hp.quality)
+}
+
+// hgQueueEpisodes queues the episodes at picks of eps, all of series', but
+// those saved or on their way already.
+func (a *app) hgQueueEpisodes(series hg.Series, eps []hg.Episode, picks []int, quality string) {
+	if series.ID == "" || len(picks) == 0 {
+		return
+	}
+	if _, _, running := a.dl.hgBatch(series.ID); !running { // the last batch's are not of this one's count
+		for _, j := range a.dl.jobs {
+			if j.Platform == platformHongguo && j.Series == series.ID {
+				j.batch = false
+			}
+		}
+	}
 	added, skipped := 0, 0
-	for i, ep := range hp.episodes {
-		dst, err := a.hgEpisodeDst(hp.series.Title, hp.episodeNumber(i), len(hp.episodes))
+	for _, i := range picks {
+		ep, num := eps[i], hgEpisodeNumber(eps, i)
+		dst, err := a.hgEpisodeDst(series.Title, num, len(eps))
 		if err != nil {
 			a.toast = "下载失败：" + err.Error()
 			return
@@ -137,17 +154,26 @@ func (a *app) hgDownloadAll(hp *hgPlayer) {
 			skipped++
 			continue
 		}
-		j := a.dl.addHG(hp.series, ep, hp.episodeNumber(i), dst, hp.quality)
+		j := a.dl.addHG(series, ep, num, dst, quality)
 		j.batch, j.queued = true, true
 		added++
 	}
 	a.persistDownloads()
 	if added == 0 {
-		a.toast = fmt.Sprintf("「%s」的 %d 集都已下载过", hp.series.Title, skipped)
+		a.toast = fmt.Sprintf("「%s」的 %d 集都已下载过", series.Title, skipped)
 		return
 	}
-	a.toast = fmt.Sprintf("「%s」已加入 %d 集，跳过 %d 集已下载的", hp.series.Title, added, skipped)
+	a.toast = fmt.Sprintf("「%s」已加入 %d 集，跳过 %d 集已下载的", series.Title, added, skipped)
 	a.pumpBatch()
+}
+
+// indexes is 0 to n-1.
+func indexes(n int) []int {
+	out := make([]int, n)
+	for i := range out {
+		out[i] = i
+	}
+	return out
 }
 
 // hgBatch is how far series' 下载全部 is: done of n, while one of it

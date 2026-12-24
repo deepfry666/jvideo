@@ -978,6 +978,12 @@ type app struct {
 	dyMixes    dyMixStore                 // 合集 progress (dy_mix_1189.go); by dyMixStore()
 
 	diskWriters map[string]*atomicfile.Writer // by file, the writers of saveInBackground (disk_writers.go)
+
+	epPick              episodePick         // 选集下载 (#1430)
+	searchRetentionDays int                 // 搜索历史保留时长（天）；0=默认 365 天，-1=长期保存 (#223)
+	trackTrans          trackTranslation    // 翻译当前字幕 (#154)
+	dyPaste             dyPasteSessionState // 粘贴 Cookie 登录 (#226)
+	loginVault          loginVaultState     // 登录信息加密导出 (#227)
 }
 
 // notes is the notifications, loaded a page at a time.
@@ -6586,6 +6592,7 @@ func Run() error {
 	a.openLivePhoto = a.openLiveClip
 	a.web.a = a
 	a.loadSettings(settingsFile())
+	applyStagedLogins(a.profileDir()) // before any client reads its login
 	log.Printf("settings: portable=%v path=%s", portableConfigRoot() != "", a.settingsFile)
 	if applySoftwareRenderEnv(runtime.GOOS, a.softwareRender) {
 		log.Print("jvideo: software UI rendering enabled (MYGO_GPU=0)")
