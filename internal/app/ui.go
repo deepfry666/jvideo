@@ -768,6 +768,7 @@ func (a *app) view(c *ui.Context) {
 				a.liveGiftDialog(c, a.liveChat, p.list[p.idx].v.Author)
 			}
 			a.loginPanel(c)
+			a.dyPasteDialog(c)
 		}
 		if a.mode == modeHongguo {
 			a.hgLoginDialog(c)
