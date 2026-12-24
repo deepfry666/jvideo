@@ -212,6 +212,7 @@ type page struct {
 	watchHistory bool   // newest first, with any local live history at the front
 	sheetAway    *sheet // the panel the live room at idx put away: the next video opens it again (#29)
 	gridList     ui.ListState
+	find         mineFind
 	idx          int
 	fetching     bool
 	emptyBatches int  // consecutive upstream batches emptied by what the page skips
@@ -220,14 +221,16 @@ type page struct {
 	done         bool // next returned its last page
 	msg          string
 	order        worksSort
-	paused       bool       // playback state while another page is open
-	authorID     string     // an author's works, where is_top is meaningful
-	replays      bool       // this creator's 直播回放 grid
-	worksFeed    *sheetFeed // TA的作品 feed backing this page, for bidirectional newer-works paging (#567)
-	cameFrom     string     // an author's page: the video it was opened from, marked among the works (#249)
-	worksGrid    worksGrid  // and where its grid keeps them, while worksFeed is set
-	worksDetour  bool       // stepped into from the page under it while TA的作品 showed: off that tab, a step goes back to it (#1003)
-	covers       coverShape // the shape of the covers Douyin serves this list, which its cards take
+	paused       bool         // playback state while another page is open
+	authorID     string       // an author's works, where is_top is meaningful
+	replays      bool         // this creator's 直播回放 grid
+	worksFeed    *sheetFeed   // TA的作品 feed backing this page, for bidirectional newer-works paging (#567)
+	cameFrom     string       // an author's page: the video it was opened from, marked among the works (#249)
+	worksGrid    worksGrid    // and where its grid keeps them, while worksFeed is set
+	dramas       *dyDramaList // creator or saved 短剧 and 合集 (#221)
+	dramaMeta    *dy.Drama    // the header of a 短剧's episodes
+	worksDetour  bool         // stepped into from the page under it while TA的作品 showed: off that tab, a step goes back to it (#1003)
+	covers       coverShape   // the shape of the covers Douyin serves this list, which its cards take
 
 	restart func() dy.Pager[dy.Video] // a root's list from the top, as refresh takes it; nil goes on with next
 
@@ -467,6 +470,7 @@ type app struct {
 	sheetUnder      *sheet // the panel those two were opened over, which closing them shows again (closeInbox)
 	hiddenDMs       hiddenDMs
 	fetchDMs        func() ([]dy.Chat, error)
+	fetchEarlierDMs func(dy.Chat, uint64) ([]dy.Message, uint64, error)
 	markDMRead      func(dy.Chat) error
 	dmFetching      bool
 	dmReadBusy      int
@@ -971,6 +975,7 @@ type app struct {
 	feedSeen   map[string][]string        // per account session, the IDs 推荐 showed (feed_seen.go); nil until read
 	noticeSeen map[string]noticeSeenEntry // per account sec_uid, last viewed notice watermark (notice_seen.go); nil until read
 	dyMusic    dyMusicState               // 音乐收藏 (dy_music_1481.go); by dyMusicState()
+	dyMixes    dyMixStore                 // 合集 progress (dy_mix_1189.go); by dyMixStore()
 
 	diskWriters map[string]*atomicfile.Writer // by file, the writers of saveInBackground (disk_writers.go)
 }
@@ -997,6 +1002,7 @@ type dms struct {
 	account   string
 	jump      string // notification target, resolved by ID when the inbox arrives
 	open      int
+	find      *dmFind
 	scroll    ui.ScrollState
 	loading   bool
 	msg       string
@@ -1058,6 +1064,7 @@ func (a *app) saveDMDraft(d *dms) {
 func (a *app) closeChat(d *dms) {
 	a.saveDMDraft(d)
 	clear(d.pictures)
+	d.find = nil
 	d.open, d.draft, d.sendError = -1, "", ""
 	d.emojiOpen, d.caret, d.tab = false, 0, 0
 }
@@ -1070,6 +1077,7 @@ func (a *app) openChat(d *dms, i int) {
 	a.syncChatRead(d.chats[i], true)
 	a.saveDMDraft(d)
 	d.emojiOpen, d.caret, d.tab = false, 0, 0
+	d.find = nil
 	d.open = i
 	if a.c != nil && a.signedIn {
 		go a.c.PrepareDM(d.chats[i])
@@ -1102,7 +1110,12 @@ func (a *app) openChat(d *dms, i int) {
 	go func() {
 		for _, id := range ids {
 			if v, err := fetch(id); err == nil {
-				a.post(func() { d.works[id] = v })
+				a.post(func() {
+					d.works[id] = v
+					if d.find != nil {
+						d.find.scanned = -1
+					}
+				})
 			}
 		}
 	}()
@@ -3376,6 +3389,9 @@ func (a *app) feedPager(sh *sheet, t sheetTab, start int64) dy.Pager[dy.Video] {
 	by := sh.worksOf().AuthorID
 	switch t {
 	case sheetTabMix:
+		if sh.v.Mix.IsSeries {
+			return a.c.SeriesVideosFrom(sh.v.Mix.ID, start)
+		}
 		return a.c.MixVideosFrom(sh.v.Mix.ID, start)
 	case sheetTabAuthor:
 		if by == a.me.ID {
@@ -3993,7 +4009,9 @@ const mixTitle = "合集："
 // ordered reports whether p lists videos in an order of their own, an
 // author's works by date or a 合集's episodes, which 倒序连播 plays up
 // (#229); a feed has none to turn around.
-func (p *page) ordered() bool { return p.authorID != "" || strings.HasPrefix(p.title, mixTitle) }
+func (p *page) ordered() bool {
+	return p.authorID != "" || strings.HasPrefix(p.title, mixTitle) || strings.HasPrefix(p.title, dramaTitle)
+}
 
 func (p *page) isWatchHistory() bool { return p.watchHistory }
 
@@ -4626,7 +4644,8 @@ func (a *app) empty(p *page) {
 	}
 	p.list, p.idx, p.playing, p.done, p.msg, p.paused = nil, 0, false, false, "", false
 	p.gridList = ui.ListState{}
-	p.music = nil
+	p.find = mineFind{}
+	p.dramas, p.music = nil, nil
 }
 
 // play plays p's video i, from its covers.

@@ -824,7 +824,8 @@ func liveH264(streamData string) string {
 // Mix is a series of videos an author groups (合集), and the episode a video is of it.
 type Mix struct {
 	ID, Name         string
-	Episode, Updated int // this video's episode, and how many there are so far
+	Episode, Updated int  // this video's episode, and how many there are so far
+	IsSeries         bool // true for official Douyin short dramas (/aweme/v1/web/series/*)
 }
 
 // New loads the cookies the login step saved; without them the client is anonymous.
@@ -1486,6 +1487,14 @@ type aweme struct {
 			Updated int `json:"updated_to_episode"`
 		} `json:"statis"`
 	} `json:"mix_info"`
+	Series *struct {
+		ID    flexID `json:"series_id"`
+		Name  string `json:"series_name"`
+		Stats struct {
+			Episode int `json:"current_episode"`
+			Updated int `json:"updated_to_episode"`
+		} `json:"stats"`
+	} `json:"series_info"`
 	Stats struct {
 		Likes    int `json:"digg_count"`
 		Comments int `json:"comment_count"`
@@ -1634,7 +1643,9 @@ func videos(list []aweme) []Video {
 		}
 		var mix Mix
 		if a.Mix != nil {
-			mix = Mix{a.Mix.ID, a.Mix.Name, a.Mix.Statis.Episode, a.Mix.Statis.Updated}
+			mix = Mix{ID: a.Mix.ID, Name: a.Mix.Name, Episode: a.Mix.Statis.Episode, Updated: a.Mix.Statis.Updated}
+		} else if a.Series != nil && a.Series.ID != "" {
+			mix = Mix{ID: string(a.Series.ID), Name: a.Series.Name, Episode: a.Series.Stats.Episode, Updated: a.Series.Stats.Updated, IsSeries: true}
 		}
 		v := Video{Mix: mix, ID: a.ID, AwemeType: a.Type, Ad: a.Ads, Desc: a.Desc, Author: a.Author.Nickname, AuthorID: a.Author.SecUID, AuthorUID: a.Author.UID, AuthorFollow: a.Author.FollowStatus, AuthorRoom: string(a.Author.RoomID),
 			Likes: a.Stats.Likes, Comments: a.Stats.Comments, Collects: a.Stats.Collects, Shares: a.Stats.Shares,
@@ -3532,6 +3543,70 @@ func (c *Client) Related(videoID string) Pager[Video] {
 			seen = append(seen, v.ID)
 		}
 		return vs, r.HasMore != 0 && len(r.List) > 0 && n < 10, nil
+	})
+}
+
+// CollectedMix is a series in the account's 收藏合集.
+type CollectedMix struct {
+	Mix
+	Cover, Author, AuthorID string
+	Total                   int
+	CurrentEpisode          int
+	HasUpdatedEpisode       int
+}
+
+// CollectedMixes pages through the signed-in account's saved series.
+func (c *Client) CollectedMixes() Pager[CollectedMix] {
+	var cursor int64
+	seen := make(map[flexID]bool)
+	return pager(func() ([]CollectedMix, bool, error) {
+		var r struct {
+			status
+			Cursor  int64  `json:"cursor"`
+			HasMore flexID `json:"has_more"`
+			List    []struct {
+				ID     flexID `json:"mix_id"`
+				Name   string `json:"mix_name"`
+				Cover  addr   `json:"cover_url"`
+				Author struct {
+					Nickname string `json:"nickname"`
+					SecUID   string `json:"sec_uid"`
+				} `json:"author"`
+				Statis struct {
+					Updated           int `json:"updated_to_episode"`
+					Total             int `json:"total_episode"`
+					CurrentEpisode    int `json:"current_episode"`
+					WatchedEpisode    int `json:"watched_episode"`
+					HasUpdatedEpisode int `json:"has_updated_episode"`
+				} `json:"statis"`
+				Total          int `json:"total_episode"`
+				CurrentEpisode int `json:"current_episode"`
+				WatchedEpisode int `json:"watched_episode"`
+			} `json:"mix_infos"`
+		}
+		q := fmt.Sprintf("cursor=%d&count=20", cursor)
+		if err := c.getJSONOrPage("/aweme/v1/web/mix/listcollection/", q, &r); err != nil {
+			return nil, false, err
+		}
+		var out []CollectedMix
+		for _, m := range r.List {
+			if m.ID == "" || seen[m.ID] {
+				continue
+			}
+			seen[m.ID] = true
+			out = append(out, CollectedMix{
+				Mix:               Mix{ID: string(m.ID), Name: m.Name, Updated: m.Statis.Updated},
+				Cover:             m.Cover.first(),
+				Author:            m.Author.Nickname,
+				AuthorID:          m.Author.SecUID,
+				Total:             max(m.Total, m.Statis.Total),
+				CurrentEpisode:    max(m.Statis.CurrentEpisode, m.Statis.WatchedEpisode, m.CurrentEpisode, m.WatchedEpisode),
+				HasUpdatedEpisode: m.Statis.HasUpdatedEpisode,
+			})
+		}
+		more := (r.HasMore == "1" || r.HasMore == "true") && r.Cursor != cursor && r.Cursor != 0
+		cursor = r.Cursor
+		return out, more, nil
 	})
 }
 
