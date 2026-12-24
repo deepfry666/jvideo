@@ -398,7 +398,7 @@ func (a *app) dyDockRenderItems() (items []dyDockRenderItem, divs int) {
 		}
 		switch id {
 		case dyDockHist:
-			it.active = a.hubUI.open
+			it.active = a.hubUI.open && a.hubUI.mode != hubPanelBookmarks
 			it.onClick = a.openHubHistory
 		case dyDockDownloads:
 			it.active = a.dl.open
@@ -447,7 +447,11 @@ func (a *app) dyDockRenderItems() (items []dyDockRenderItem, divs int) {
 
 func (a *app) renderDouyinDock(c *ui.Context, h float32) {
 	items, divs := a.dyDockRenderItems()
-	dock, look := a.dockFrame(c, "dock", h, len(items), divs)
+	rows := len(items)
+	if hubHasDockID(items, dyDockHist) {
+		rows++
+	}
+	dock, look := a.dockFrame(c, "dock", h, rows, divs)
 	dock.Children(func() {
 		for i, it := range items {
 			if i > 0 && items[i-1].spec.group != it.spec.group {
@@ -455,6 +459,11 @@ func (a *app) renderDouyinDock(c *ui.Context, h float32) {
 			}
 			if dockActionRow(c, "dock:"+it.spec.id, it.spec.icon, it.spec.label, it.accessLabel, it.active, pal.strong, look, it.badge, "") && it.onClick != nil {
 				it.onClick()
+			}
+			if it.spec.id == dyDockHist {
+				if dockRow(c, "dock:local-fav", iconStar, "本地收藏", a.hubUI.open && a.hubUI.mode == hubPanelBookmarks, pal.strong, look, "") {
+					a.openHubBookmarks()
+				}
 			}
 		}
 	})

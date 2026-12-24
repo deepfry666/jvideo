@@ -274,12 +274,13 @@ func hubPressText(c *ui.Context, key, text, label string, act func()) {
 	t.Children(func() { ui.Text(c, tl(text)).FontSize(12).TextColor(color).SingleLine() })
 }
 
-// hubPanelMode is which of the hub's two lists the panel shows.
+// hubPanelMode is which of the hub's lists the panel shows.
 type hubPanelMode uint8
 
 const (
 	hubPanelHistory hubPanelMode = iota
 	hubPanelSearch
+	hubPanelBookmarks
 )
 
 // hubSearchPerSource is how many results each source contributes to the
@@ -293,16 +294,24 @@ type hubUIState struct {
 	filter     hub.Source // "" lists every source
 	unfinished bool       // true shows only items with resumable progress
 
-	historyQuery string
-	items        []hub.Item // the merged timeline
-	itemsRev     uint64
-	counts       hubFilterCounts
-	timeline     hubTimelineCache
-	list         ui.ListState
-	loading      bool
-	gen          int
-	loaded       time.Time
-	loadedRev    int // a.hubRev as of that load
+	historyQuery   string
+	bookmarkFilter hub.Source // "" lists every source in 本地收藏
+	bookmarkQuery  string
+	bookmarkList   ui.ListState
+	bookmarkKind   bookmarkKind
+	bookmarkFolder string // the 收藏夹 shown, "" for every bookmark
+	folderEdit     bookmarkFolderEdit
+	folderName     string
+	folderErr      string
+	items          []hub.Item // the merged timeline
+	itemsRev       uint64
+	counts         hubFilterCounts
+	timeline       hubTimelineCache
+	list           ui.ListState
+	loading        bool
+	gen            int
+	loaded         time.Time
+	loadedRev      int // a.hubRev as of that load
 	// clearAsk shows the 清空 confirmation, for the chip clearFor.
 	clearAsk bool
 	clearFor hub.Source
@@ -567,7 +576,10 @@ func (a *app) hubCover(src hub.Source, url string, edge int) *ui.Bitmap {
 // it stopped. A Douyin or TikTok video is read again by id first: the timeline
 // keeps no play address, and one would have expired.
 func (a *app) hubOpenItem(it hub.Item) {
-	if (it.ID == "" && !(it.Source == hub.Douyin && it.Live)) || !a.isHubSourceEnabled(it.Source) {
+	if it.ID == "" && !(it.Source == hub.Douyin && it.Live) {
+		return
+	}
+	if a.hubSourceMissing(it) {
 		return
 	}
 	a.hubUI.open = false
@@ -760,8 +772,11 @@ func (a *app) hubOverlay(c *ui.Context) {
 		cols = 2
 	}
 	title := "观看历史"
-	if a.hubUI.mode == hubPanelSearch {
+	switch a.hubUI.mode {
+	case hubPanelSearch:
 		title = "在全部来源中搜索「" + a.hubUI.query + "」"
+	case hubPanelBookmarks:
+		title = "本地收藏"
 	}
 	ui.DialogBase(c.Key("hub"), &a.hubUI.open, func(back, panel ui.Element) {
 		back.Background(ui.RGBA(0, 0, 0, 0.5))
@@ -775,11 +790,18 @@ func (a *app) hubOverlay(c *ui.Context) {
 		ui.Themed(c, &dlgTheme).Fill().Background(ui.Transparent).Children(func() {
 			ui.Row(c.Key("hub-head")).Height(58).Padding(0, 16, 0, 22).Gap(10).AlignItems(ui.Center).Children(func() {
 				head := iconHistory
-				if a.hubUI.mode == hubPanelSearch {
+				switch a.hubUI.mode {
+				case hubPanelSearch:
 					head = iconGlobe
+				case hubPanelBookmarks:
+					head = iconStar
 				}
-				ui.Icon(c, head).Size(18, 18).TextColor(pal.muted)
-				ui.Text(c, tl(title)).FontSize(16).FontWeight(700).TextColor(pal.strong).Grow(1).Shrink(1).MinWidth(0).SingleLine()
+				ui.Icon(c, head).Size(18, 18).TextColor(onOff(a.hubUI.mode == hubPanelBookmarks, starColor, pal.muted))
+				ui.Text(c, tl(title)).FontSize(16).FontWeight(700).TextColor(pal.strong).SingleLine().Shrink(1).MinWidth(0)
+				if a.hubUI.mode != hubPanelSearch {
+					a.hubModeSwitcher(c)
+				}
+				ui.Box(c).Grow(1)
 				if a.hubUI.mode == hubPanelHistory {
 					if a.hubUI.loading {
 						ui.Text(c, tl("正在同步各站历史…")).FontSize(12).TextColor(pal.faint).SingleLine()
@@ -793,12 +815,16 @@ func (a *app) hubOverlay(c *ui.Context) {
 					a.hubUI.open = false
 				}
 			})
-			if a.hubUI.mode == hubPanelHistory {
+			switch a.hubUI.mode {
+			case hubPanelHistory:
 				ui.Row(c.Key("hub-history-search")).Padding(0, 20, 6, 20).Children(func() {
 					historySearchField(c, &a.hubUI.historyQuery, nil)
 				})
 				a.hubFilters(c)
 				a.hubHistoryBody(c, panelW, cols)
+				return
+			case hubPanelBookmarks:
+				a.hubBookmarksPanel(c, panelW, cols)
 				return
 			}
 			a.hubSearchBody(c, panelW, cols)
@@ -1231,8 +1257,11 @@ func (a *app) hubRow(c *ui.Context, key string, it hub.Item, when string, onForg
 			a.hubThumb(c, it)
 			ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Gap(6).AlignItems(ui.Stretch).Children(func() {
 				t := ui.Text(c, tl(title)).FontSize(14).FontWeight(600).TextColor(pal.text).MaxLines(2)
-				if onForget != nil {
-					t.Padding(0, 22, 0, 0)
+				switch {
+				case onForget != nil && a.hub != nil:
+					t.Padding(0, 68, 0, 0)
+				case onForget != nil || a.hub != nil:
+					t.Padding(0, onOff(a.hub != nil, float32(44), 22), 0, 0)
 				}
 				ui.Row(c).Gap(6).AlignItems(ui.Center).Children(func() {
 					hubSourceDot(c, it.Source)
@@ -1241,6 +1270,9 @@ func (a *app) hubRow(c *ui.Context, key string, it hub.Item, when string, onForg
 						meta += " · " + sub
 					}
 					ui.Text(c, tl(meta)).FontSize(12).TextColor(pal.muted).SingleLine().Shrink(1).MinWidth(0)
+					if it.Source != "" && !a.isHubSourceEnabled(it.Source) {
+						ui.Text(c, tl("未启用")).FontSize(12).TextColor(pal.faint).SingleLine().Shrink(0)
+					}
 				})
 				p := hubProgressText(it)
 				if p == "" && when == "" {
@@ -1257,10 +1289,56 @@ func (a *app) hubRow(c *ui.Context, key string, it hub.Item, when string, onForg
 		if b.Clicked() {
 			a.hubOpenItem(it)
 		}
+		if a.hub != nil {
+			saved := a.hub.IsBookmarked(it.Source, it.ID)
+			starRight := float32(6)
+			if onForget != nil {
+				starRight = 28
+			}
+			star := ui.Box(c.Key("hub-bookmark-item:" + it.Key())).Absolute().Top(6).Right(starRight).
+				Width(20).Height(20).Radius(10).Center().Cursor(ui.CursorPointer).
+				Label(tl(onOff(saved, "取消本地收藏 "+title, "本地收藏 "+title))).
+				Opacity(onOff(saved || hovered, float32(1), 0))
+			if star.Hovered() {
+				star.Background(pal.tabHoverBg)
+			}
+			star.HandleInput(func(ev ui.InputEvent) bool {
+				if ev.Kind == ui.InputPointerDown && ev.Button == 0 {
+					a.toast = onOff(a.toggleLocalBookmark(it), "已加入本地收藏", "已取消本地收藏")
+					return true
+				}
+				return false
+			})
+			star.Children(func() {
+				ui.Icon(c, onOff(saved, iconStar, iconStarLine)).Size(12, 12).TextColor(onOff(saved, starColor, pal.muted))
+			})
+			filed := saved && a.hub.InFolder(it)
+			folder := ui.Box(c.Key("hub-bookmark-folder:" + it.Key())).Absolute().Top(6).Right(starRight + 22).
+				Width(20).Height(20).Radius(10).Center().Cursor(ui.CursorPointer).
+				Label(tl("选择本地收藏夹 " + title)).
+				Opacity(onOff(filed || hovered, float32(1), 0))
+			if folder.Hovered() {
+				folder.Background(pal.tabHoverBg)
+			}
+			folder.HandleInput(func(ev ui.InputEvent) bool {
+				if ev.Kind == ui.InputPointerDown && ev.Button == 0 {
+					a.openBookmarkPicker(it, nil)
+					return true
+				}
+				return false
+			})
+			folder.Children(func() {
+				ui.Icon(c, iconFolder).Size(12, 12).TextColor(onOff(filed, starColor, pal.muted))
+			})
+		}
 		if onForget != nil {
+			forget := "删除 " + title
+			if a.hubUI.mode == hubPanelBookmarks && a.hubUI.bookmarkFolder != "" {
+				forget = "移出收藏夹 " + title
+			}
 			x := ui.Box(c.Key("hub-forget-item:" + it.Key())).Absolute().Top(6).Right(6).
 				Width(20).Height(20).Radius(10).Center().Cursor(ui.CursorPointer).
-				Label(tl("删除 " + title)).Opacity(onOff(hovered, float32(1), 0))
+				Label(tl(forget)).Opacity(onOff(hovered, float32(1), 0))
 			if x.Hovered() {
 				x.Background(pal.tabHoverBg)
 			}
