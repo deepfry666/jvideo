@@ -190,6 +190,8 @@ func (s settings) equal(other settings) bool {
 		s.CommentsBelow == other.CommentsBelow &&
 		s.CommentsHeight == other.CommentsHeight &&
 		s.BlurAction == other.BlurAction &&
+		normalizeVolumeMax(s.VolumeMax) == normalizeVolumeMax(other.VolumeMax) &&
+		s.VolumeBoost == other.VolumeBoost &&
 		s.StageClockTZ == other.StageClockTZ &&
 		s.StageClockHideYear == other.StageClockHideYear &&
 		s.StageClockDate == other.StageClockDate &&
@@ -532,6 +534,7 @@ func (a *app) loadSettings(file string) {
 		s.Volume = float64(a.startupVolPct) / 100
 		s.LiveVolume = s.Volume
 	}
+	a.volumeBoost, a.volumeMaxPct = s.VolumeBoost, normalizeVolumeMax(s.VolumeMax)
 	a.liveVolumeOn = false
 	a.applyVolume(s.Volume, s.Muted)
 	for i := range modeCount {
@@ -823,6 +826,8 @@ func (a *app) current() settings {
 		StageClockDate:         a.stageClockDate,
 		StageClockHideYear:     a.stageClockHideYear,
 		StageClockTZ:           onOff(a.stageClockTZ == stageClockTZDefault, "", a.stageClockTZ),
+		VolumeBoost:            a.volumeBoost,
+		VolumeMax:              a.volumeMaxPct,
 		BlurAction:             a.blurAction,
 		BookOverlap:            a.bookOverlap,
 		ClearScreen:            a.clear,
@@ -1988,6 +1993,23 @@ func (a *app) settingsBody(c *ui.Context) {
 				})
 			})
 			a.pictureRows(c, row, seg)
+			row("超 100% 音量增益", "音量可以调到上限，超出 100% 的部分会防止爆音；直播等部分内容受系统播放器限制，仍为 100%", func() {
+				ui.Row(c).Gap(10).AlignItems(ui.Center).Children(func() {
+					if a.volumeBoost {
+						labels := make([]string, len(volumeMaxSteps))
+						for i, pct := range volumeMaxSteps {
+							labels[i] = fmt.Sprintf("%d%%", pct)
+						}
+						seg("volumeMax", "音量上限选择", fmt.Sprintf("%d%%", normalizeVolumeMax(a.volumeMaxPct)), labels, func(v string) {
+							a.setVolumeBoost(true, volumeMaxSteps[slices.Index(labels, v)])
+						})
+					}
+					on := a.volumeBoost
+					if ui.Switch(c.Key("volumeBoost"), &on).Label(tl("超 100% 音量增益开关")).Changed() {
+						a.setVolumeBoost(on, a.volumeMaxPct)
+					}
+				})
+			})
 			row("滚轮音量步进", "鼠标滚轮在喇叭、音量弹窗和播放画面上每格增减的百分比", func() {
 				step := float64(a.wheelVolumeStep())
 				ui.Row(c).Gap(10).AlignItems(ui.Center).Children(func() {

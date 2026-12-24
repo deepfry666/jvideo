@@ -534,6 +534,8 @@ type app struct {
 	stageClock                                                                             stageClock // 播放画面时间显示 (#225)
 	stageClockLeft, stageClockFixed, stageClockSeconds, stageClockDate, stageClockHideYear bool
 	stageClockTZ                                                                           string
+	volumeBoost                                                                            bool               // 超 100% 音量增益 (#153): the volume goes up to volumeMaxPct
+	volumeMaxPct                                                                           int                // that ceiling, one of volumeMaxSteps
 	bookOverlap                                                                            bool               // 听书时允许其他平台同时出声 (#288)
 	blurAction                                                                             string             // 切走窗口时, one of blurActions (#220)
 	biliRight                                                                              [2]biliRightAction // a right click and a right double click on Bilibili's picture (#361)
@@ -693,6 +695,15 @@ type app struct {
 	dragAt        float32 // where along it, 0 to 1
 	commentsBelow bool    // 互动面板位置 下方: every mode's comments and live chat open under the video (#207, #325)
 	commentsH     float32 // their height there; 0 until first laid out
+
+	// threeCol is 竖屏宽屏三栏布局 (#152); threeColLeftW the left column's
+	// width as its edge left it, 0 for sideW's; threeColLeft what it shows,
+	// 相关推荐 or 合集; threeColOn whether the last frame laid out three.
+	threeCol      bool
+	threeColLeftW float32
+	threeColDrag  sideDrag
+	threeColLeft  sheetTab
+	threeColOn    bool
 
 	dockAwayMode         dockAwayMode
 	dockFrameRect        dockFrameMetrics
@@ -2223,7 +2234,7 @@ func (a *app) muteAtStart() {
 
 // applyVolume puts the sound in place on every player.
 func (a *app) applyVolume(v float64, muted bool) {
-	a.volume, a.muted = max(0, min(1, v)), muted
+	a.volume, a.muted = max(0, min(a.maxVolume(), v)), muted
 	a.videoMuteOn = a.shownVideoMuted()
 	g := a.loudness()
 	volumeNow.Store(g)
@@ -3077,7 +3088,7 @@ func (a *app) comments(s *slot) {
 }
 
 func (a *app) toggleVideoSheet(s *slot, tab sheetTab) {
-	if s.v.Live != nil || !a.tabShows(tab, s.v) {
+	if s.v.Live != nil || !a.tabShows(tab, s.v) || a.threeColTab(tab) {
 		return
 	}
 	switch {

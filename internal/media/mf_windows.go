@@ -269,6 +269,7 @@ type Live struct {
 	leveler     *ScalarLeveler
 	appliedVol  float64       // the volume last handed the engine
 	lastEffVol  atomic.Uint64 // appliedVol's bits, for the meter
+	boost       softBoost     // the split sound's volume over 1 (#922)
 	meterStop   chan struct{} // closes the meter loop; nil while none runs
 }
 
@@ -868,7 +869,7 @@ func (l *Live) SetVolume(volume float64) {
 	if !l.lockOpen() {
 		return
 	}
-	l.userVol = max(0, min(1, volume))
+	l.userVol = max(0, min(MaxVolumeBoost, volume))
 	if l.restore != nil {
 		l.mu.Unlock()
 		return

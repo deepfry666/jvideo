@@ -2,6 +2,10 @@ package app
 
 func init() {
 	for zh, en := range map[string]string{
+		"超 100% 音量增益": "Volume over 100%", "超 100% 音量增益开关": "Volume over 100% toggle", "音量上限选择": "Maximum volume", "重置为 100%": "Back to 100%",
+		"音量可以调到上限，超出 100% 的部分会防止爆音；直播等部分内容受系统播放器限制，仍为 100%": "The volume goes up to the maximum, a limiter keeping the part over 100% from clipping. Live streams and some other sources stay at 100%",
+		"竖屏视频三栏布局": "Three columns for portrait videos", "竖屏视频三栏布局开关": "Three columns for portrait videos toggle", "左栏宽度分隔条": "Left column width divider",
+		"抖音窗口足够宽且播放竖屏视频时，左栏常驻相关推荐或合集，右栏常驻评论区；横屏视频、窗口变窄或评论区在下方时收起左栏": "With a wide Douyin window and a portrait video, the left column keeps related videos or the series and the right one the comments. A landscape video, a narrow window or comments below fold the left column away",
 		"播放画面时间显示": "Clock on the video",
 		"在播放画面上角显示当前时间（时:分），不挡画面点击；全屏时看时间无需退出全屏": "Shows the time (hours:minutes) in a top corner of the video without taking its clicks, so you can see it without leaving full screen",
 		"播放画面时间显示选择": "Clock on the video",

@@ -3752,7 +3752,7 @@ func (a *app) biliDrawer(c *ui.Context, b *biliApp, bp *biliPlayer, sideW float3
 	}
 	drawer.Background(pal.raised).Border(1, pal.cardBorder).Children(func() {
 		if !a.commentsBelow {
-			sideResizer(c, "bili-drawer-resizer", "侧栏宽度分隔条", &a.biliDrawerW, &a.biliDrawerDrag, sideW)
+			sideResizer(c, "bili-drawer-resizer", "侧栏宽度分隔条", &a.biliDrawerW, &a.biliDrawerDrag, sideW, false)
 		}
 		if !immersive {
 			a.biliClassicDrawerHead(c, b, bp)

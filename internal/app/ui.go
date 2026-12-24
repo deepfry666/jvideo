@@ -463,6 +463,7 @@ func (a *app) view(c *ui.Context) {
 	}
 	a.syncClip() // as the slideshow moved on, or the mode changed
 	a.yieldFQTTS()
+	a.threeColOn = false // until pageBody lays out three columns (#152)
 	a.syncLiveVolume()
 	a.syncVideoMute()
 	a.syncAwake()
@@ -838,6 +839,10 @@ func (a *app) pageBody(c *ui.Context, p *page, beside bool) {
 			a.usersRow(c.Key("users"), p.users, liveUsers(p.users))
 		}
 	}
+	winW, winH := a.roomSize(c)
+	rightW := a.commentsSideW(winW, winW-a.pageLeft()-16)
+	leftW, three := a.threeColumns(p, winW, winH, rightW)
+	a.threeColOn = three
 	ui.Row(c).Grow(1).Padding(0, 16, 16, 0).Gap(16).AlignItems(ui.Stretch).Children(func() {
 		if p.plays() && a.commentsBelow && a.notes == nil && a.dms == nil {
 			stage := func() { a.stage(c, p) }
@@ -853,6 +858,9 @@ func (a *app) pageBody(c *ui.Context, p *page, beside bool) {
 		}
 		switch {
 		case p.plays():
+			if three {
+				a.threeColPanel(c, a.sheet, leftW)
+			}
 			a.stage(c, p)
 		case p == a.lv.page:
 			a.localGrid(c, p)
@@ -870,8 +878,7 @@ func (a *app) pageBody(c *ui.Context, p *page, beside bool) {
 		case a.dms != nil:
 			a.dmPanel(c, a.dms)
 		case a.sheet != nil && p.plays():
-			winW, _ := a.roomSize(c)
-			a.commentPanel(c, a.sheet, a.commentsSideW(winW, winW-a.pageLeft()-16))
+			a.commentPanel(c, a.sheet, rightW)
 		case a.liveChat != nil && !a.liveChat.hidden && !a.clear:
 			a.liveMessagePanel(c, a.liveChat)
 		}
@@ -4351,21 +4358,35 @@ func (a *app) volumeButton(c *ui.Context) {
 // playing, 0 while muted. It returns the volume the user set, to set unmuted,
 // and whether they set one; held is whether the slider is being dragged.
 func (a *app) volumeControl(c *ui.Context, key, label string, loud float64, held *bool) (float64, bool) {
-	ui.Text(c, tl(fmt.Sprint(int(math.Round(loud*100))))).FontSize(12).TextColor(vid.text).AlignSelf(ui.Center).Margin(4, 0)
+	pct, most := int(math.Round(loud*100)), a.maxVolume()
+	ui.Text(c, tl(fmt.Sprint(pct))).FontSize(12).TextColor(onOff(pct > 100, vid.accent, vid.text)).AlignSelf(ui.Center).Margin(4, 0)
 	const knob, track = 14, 4
 	v := loud
-	sl := ui.SliderBase(c.Key(key+"-slider"), &v, 0, 1).Vertical().Size(knob+12, 110).PaddingY(knob / 2).Step(0.01).
+	sl := ui.SliderBase(c.Key(key+"-slider"), &v, 0, most).Vertical().Size(knob+12, 110).PaddingY(knob / 2).Step(0.01).
 		AlignSelf(ui.Center).FocusRing(false).Label(tl(label))
 	accent := onOff(a.isShortVideo(), vid.accent, pal.accent)
 	_, *held = sl.PressedButton() // wherever the pointer goes, unlike Pressed
 	sl.Draw(func(p *ui.Painter, r ui.Rect) {
 		top, foot := r.Y+knob/2, r.Y+r.H-knob/2
 		x := r.X + (r.W-track)/2
-		y := foot - (foot-top)*float32(v)
+		y := foot - (foot-top)*float32(v/most)
 		p.Fill(ui.Rect{X: x, Y: top - track/2, W: track, H: foot - top + track}, ui.RGBA(255, 255, 255, 0.2), track/2)
 		p.Fill(ui.Rect{X: x, Y: y, W: track, H: foot - y + track/2}, accent, track/2)
+		if most > 1 { // where 100% is, on a slider that goes past it (#153)
+			p.Fill(ui.Rect{X: x - 4, Y: foot - (foot-top)*float32(1/most) - 0.5, W: track + 8, H: 1}, ui.RGBA(255, 255, 255, 0.6), 0)
+		}
 		p.Fill(ui.Rect{X: r.X + (r.W-knob)/2, Y: y - knob/2, W: knob, H: knob}, white, knob/2)
 	})
+	if pct > 100 {
+		reset := ui.ButtonBase(c.Key(key+"-reset")).AlignSelf(ui.Center).PaddingX(4).Height(20).Radius(6).Margin(4, 0, 0, 0).FocusRing(false).Label(tl("重置为 100%"))
+		if reset.Hovered() {
+			reset.Background(ui.RGBA(255, 255, 255, 0.12))
+		}
+		reset.Children(func() { ui.Text(c, "100%").FontSize(11).TextColor(vid.text) })
+		if reset.Clicked() {
+			return 1, true
+		}
+	}
 	return v, sl.Changed()
 }
 
@@ -4867,7 +4888,7 @@ func (a *app) commentsSideW(winW, room float32) float32 {
 // sideW's. It reports whether it is pressed, as the panel then follows the
 // pointer rather than slides.
 func (a *app) commentsResizer(c *ui.Context, panelW float32) bool {
-	return sideResizer(c, "comments-resizer", "评论区宽度分隔条", &a.commentsW, &a.commentsDrag, panelW)
+	return sideResizer(c, "comments-resizer", "评论区宽度分隔条", &a.commentsW, &a.commentsDrag, panelW, false)
 }
 
 // sideDrag is a press on a sideResizer: the panel's width as it began and
@@ -4879,13 +4900,20 @@ type sideDrag struct {
 }
 
 // sideResizer is the strip along the left edge of a panel beside the video,
-// panelW wide, that the pointer drags to size it, its width kept in *w
-// between commentsMinW and commentsMaxW, measured from where the press began
-// (d); a double click sets *w to 0, the default's. It reports whether it is
-// pressed.
-func sideResizer(c *ui.Context, key, label string, w *float32, d *sideDrag, panelW float32) bool {
-	strip := ui.Box(c.Key(key)).Absolute().Left(0).Top(0).Bottom(0).Width(8).ZIndex(10).
+// or its right edge for a panel left of it (#152), panelW wide, that the
+// pointer drags to size it, its width kept in *w between commentsMinW and
+// commentsMaxW, measured from where the press began (d); a double click sets
+// *w to 0, the default's. It reports whether it is pressed.
+func sideResizer(c *ui.Context, key, label string, w *float32, d *sideDrag, panelW float32, right bool) bool {
+	strip := ui.Box(c.Key(key)).Absolute().Top(0).Bottom(0).Width(8).ZIndex(10).
 		Cursor(ui.CursorResizeEW).Label(tl(label))
+	grow := float32(-1) // dragged left, a panel at the right widens
+	if right {
+		strip.Right(0)
+		grow = 1
+	} else {
+		strip.Left(0)
+	}
 	if strip.DoubleClicked() {
 		*w = 0
 	}
@@ -4902,7 +4930,7 @@ func sideResizer(c *ui.Context, key, label string, w *float32, d *sideDrag, pane
 	}
 	if dx != 0 {
 		d.moved += dx
-		*w = min(max(d.startW-d.moved, commentsMinW), commentsMaxW)
+		*w = min(max(d.startW+grow*d.moved, commentsMinW), commentsMaxW)
 	}
 	return strip.Pressed()
 }
@@ -4987,7 +5015,7 @@ func (a *app) sheetTabsRow(c *ui.Context, sh *sheet) {
 	row.Children(func() {
 		barX := float32(-1)
 		for _, t := range sheetTabOrder {
-			if !a.tabShows(t, sh.v) {
+			if !a.tabShows(t, sh.v) || a.threeColOn && (t == sheetTabMix || t == sheetTabRelated) { // the left column's (#152)
 				continue
 			}
 			label := sheetTabs[t].label
@@ -5022,7 +5050,8 @@ func (a *app) sheetTabsRow(c *ui.Context, sh *sheet) {
 		if showFind && iconButton(c.Key("find"), iconSearch, 15, pal.muted, "评论区查找").Clicked() {
 			sh.openCommentFind(c)
 		}
-		if iconButton(c.Key("close"), iconClose, 16, pal.muted, "关闭评论").Clicked() {
+		// Three columns keep the comments: F or the avatar again goes back to them.
+		if !a.threeColOn && iconButton(c.Key("close"), iconClose, 16, pal.muted, "关闭评论").Clicked() {
 			a.sheet = nil
 		}
 		if barX < 0 {
