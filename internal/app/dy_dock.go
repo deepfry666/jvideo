@@ -412,7 +412,7 @@ func (a *app) dyDockRenderItems() (items []dyDockRenderItem, divs int) {
 			it.badge = a.dmUnread()
 			it.onClick = func() {
 				if a.dms != nil {
-					a.dms = nil
+					a.closeInbox()
 				} else {
 					a.openDMs()
 				}
@@ -423,7 +423,7 @@ func (a *app) dyDockRenderItems() (items []dyDockRenderItem, divs int) {
 			it.badge = a.unread
 			it.onClick = func() {
 				if a.notes != nil {
-					a.notes = nil
+					a.closeInbox()
 				} else {
 					a.openNotes()
 				}

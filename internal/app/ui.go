@@ -2942,7 +2942,12 @@ func (a *app) pipView(c *ui.Context) {
 	if a.mode == modeHongguo {
 		toggle = a.hgTogglePlay
 	}
-	c.OnShortcut(0, ui.KeyEscape, func() { a.leavePip(); a.redraw() })
+	c.OnShortcut(0, ui.KeyEscape, func() {
+		if !a.pipMenus.dismiss() {
+			a.leavePip()
+		}
+		a.redraw()
+	})
 	c.OnShortcut(ui.Cmd|ui.Shift, ui.KeyT, func() {
 		if !c.ShortcutRepeated() {
 			a.togglePipAlwaysOnTop()
@@ -3138,10 +3143,7 @@ func (a *app) pipView(c *ui.Context) {
 		} else {
 			*speedOpen = false
 		}
-		// Popovers pass outside presses through. The first click should only dismiss the menu.
-		if !*speedOpen {
-			a.pipPicture(c, toggle)
-		}
+		a.pipPicture(c, toggle)
 		showControls := box.Hovered() || paused || *speedOpen
 		if showControls {
 			ui.Column(c).Absolute().Left(0).Right(0).Bottom(0).Gradient(ui.RGBA(0, 0, 0, 0), ui.RGBA(0, 0, 0, 0.6), 180).Children(func() {
@@ -3259,6 +3261,11 @@ func (a *app) pipPicture(c *ui.Context, toggle func()) {
 // SetPosition where native dragging is unavailable.
 func (a *app) pipPictureInput(ev ui.InputEvent, toggle func(), startDrag func(*mygo.Window) bool) bool {
 	p := &a.pipPress
+	// A press that dismisses a menu can still start a window drag.
+	if a.pipMenus.pictureInput(ev) && ev.Kind == ui.InputPointerUp {
+		*p = pipPress{}
+		return true
+	}
 	if ev.Button != 0 {
 		return false
 	}
@@ -3272,6 +3279,7 @@ func (a *app) pipPictureInput(ev ui.InputEvent, toggle func(), startDrag func(*m
 	dx, dy := ev.X-p.x, ev.Y-p.y
 	if !p.dragged && dx*dx+dy*dy >= 16 {
 		p.dragged, p.clicked = true, false
+		a.pipMenus.swallow = false // a system drag can take the release
 		if ev.Kind == ui.InputPointerMove {
 			// ReleaseCapture can synchronously send a canceled pointer up.
 			drag := *p
@@ -3334,14 +3342,11 @@ func (a *app) pipSpeedButton(c *ui.Context, bp *biliPlayer, open *bool) {
 	if a.fwd.boosted {
 		b.Background(vid.accent)
 	}
-	if b.Clicked() {
-		*open = !*open
-	}
 	// Fit both minimum shapes, 240×135 and 135×240.
 	w, _ := c.Size()
 	const cellW = 54
 	cols := onOff(w >= 240, 4, 2)
-	a.barMenu(c, "pip-speed-menu", b, open, float32(cols*cellW+12), func() {
+	a.pickerMenu(c, "pip-speed-menu", b, open, float32(cols*cellW+12), func() {
 		ui.Row(c).Wrap().GapY(1).Children(func() {
 			for _, rate := range speeds {
 				item := choice(c, fmt.Sprintf("%gx", rate), rate == base).Size(cellW, 26).PaddingX(3)
@@ -3661,9 +3666,16 @@ type sizedWindow interface {
 	IsMaximized() bool
 	IsFullScreen() bool
 	IsMinimized() bool
+	Bounds() mygo.Rectangle
+	ContentBounds() mygo.Rectangle
 	SetMinimumSize(width, height int)
-	SetSize(width, height int)
+	SetContentSize(width, height int)
 }
+
+// leastSizeSlack is how far under its least size, in the window's units, a
+// view may be at the window's own: the frame, the sizes and their pixels are
+// each rounded to whole ones.
+const leastSizeSlack = 2
 
 // syncWindowSize is syncMinSize for win, nil without a window, whose view
 // is w by h, zoomed by z. Only a normal window has a size of the layout's:
@@ -3671,7 +3683,11 @@ type sizedWindow interface {
 // neither kept as the regular size nor sized (#1007). Kept, a maximized
 // frame came back as the bounds of a normal window too small for the
 // layout, out of 网页全屏, its edges past the screen where no drag could
-// reach them; sized, a maximized window lost its maximized state.
+// reach them; sized, a maximized window lost its maximized state. The least
+// size counts the window's frame, which on Windows has invisible borders
+// that the view, w by h, does not: without them the view was too small at
+// the window's least size, and sized back every frame of a drag, so that
+// the window followed the pointer (#1417).
 func (a *app) syncWindowSize(win sizedWindow, w, h, z float32) {
 	player := a.showsPlayer()
 	if a.portrait && !player {
@@ -3681,7 +3697,7 @@ func (a *app) syncWindowSize(win sizedWindow, w, h, z float32) {
 	if win != nil {
 		normal = !win.IsMaximized() && !win.IsFullScreen() && !win.IsMinimized()
 	}
-	small := w < minWinW || h < minWinH
+	small := w*z < minWinW*z-leastSizeSlack || h*z < minWinH*z-leastSizeSlack
 	if a.portrait {
 		a.theater, a.autoTheater = true, false
 		a.wasSmall = small
@@ -3722,13 +3738,18 @@ func (a *app) syncWindowSize(win sizedWindow, w, h, z float32) {
 	if player {
 		least = zoomed(theaterMinW, theaterMinH)
 	}
+	if normal {
+		b, cb := win.Bounds(), win.ContentBounds()
+		a.winFrame = [2]int{b.Width - cb.Width, b.Height - cb.Height}
+	}
+	least[0], least[1] = least[0]+a.winFrame[0], least[1]+a.winFrame[1]
 	if least != a.minSize {
 		a.minSize = least
 		win.SetMinimumSize(least[0], least[1])
 	}
 	if !videoOnly && normal && small && !a.portraitRestoring {
 		size := zoomed(max(a.regularSize[0], minWinW), max(a.regularSize[1], minWinH))
-		win.SetSize(size[0], size[1])
+		win.SetContentSize(size[0], size[1])
 	}
 }
 
@@ -5971,7 +5992,7 @@ func (a *app) notePanel(c *ui.Context, n *notes) {
 		ui.Row(c).Padding(10, 8, 6, 16).AlignItems(ui.Center).Children(func() {
 			ui.Text(c, tl("通知")).FontSize(14).FontWeight(600).TextColor(pal.text).Grow(1)
 			if iconButton(c.Key("close"), iconClose, 16, pal.muted, "关闭通知").Clicked() {
-				a.notes = nil
+				a.closeInbox()
 			}
 		})
 		ui.Row(c.Key("note-tabs")).Padding(0, 16, 6, 16).Gap(14).AlignItems(ui.Center).Children(func() {
@@ -6103,7 +6124,7 @@ func (a *app) dmPanel(c *ui.Context, d *dms) {
 			}
 			ui.Text(c, tl(title)).FontSize(14).FontWeight(600).TextColor(pal.text).Grow(1).SingleLine().Shrink(1).MinWidth(0).Margin(0, 8)
 			if iconButton(c.Key("close"), iconClose, 16, pal.muted, "关闭私信").Clicked() {
-				a.dms = nil
+				a.closeInbox()
 			}
 		})
 		ui.Column(c).Grow(1).MinHeight(0).Children(func() { // the list, above the note at the foot
@@ -6276,10 +6297,7 @@ func (a *app) dmReplyInput(c *ui.Context, d *dms, open *dy.Chat) {
 // shared work as its cover, a shared comment with its work's, as Douyin's
 // web page shows them; one clicked plays.
 func (a *app) chatView(c *ui.Context, d *dms, ch *dy.Chat) {
-	if d.scroll.Y >= d.scroll.MaxY-3 {
-		d.scroll.Y = math.MaxFloat32
-	}
-	ui.Scroll(c.Key("chat:"+ch.ID)).TrackScroll(&d.scroll).Grow(1).Padding(8, 14, listFade, 14).Gap(10).Children(func() {
+	chatScroll(c.Key("chat:"+ch.ID), &d.scroll, 8, 10, func() {
 		for i, m := range ch.Msgs {
 			if m.Tip {
 				ui.Text(c.Key(fmt.Sprint(i)), tl(m.Text)).FontSize(11).TextColor(pal.faint).TextAlign(ui.Center).Margin(4, 16)
@@ -6312,6 +6330,37 @@ func (a *app) chatView(c *ui.Context, d *dms, ch *dy.Chat) {
 		}
 		im.frame++
 	}
+}
+
+// chatScroll is a chat's messages, scrolled by scroll: it opens at the latest
+// and keeps it in view until the user scrolls up, then again once they are
+// back near it.
+func chatScroll(c *ui.Context, scroll *ui.ScrollState, top, gap float32, messages func()) {
+	list := ui.Scroll(c)
+	type followState struct {
+		lastY, lastH float32
+		pinned       bool
+	}
+	atEnd, h := scroll.Y >= scroll.MaxY-3, scroll.Bounds(c).H
+	s := ui.Local(list, "follow", func() followState { return followState{scroll.Y, h, atEnd} })
+	switch {
+	case *scroll == ui.ScrollState{} || scroll.Y > s.lastY:
+		s.pinned = atEnd
+	case scroll.Y < scroll.MaxY:
+		s.pinned = false
+	case scroll.Y < s.lastY && h > s.lastH:
+		s.pinned = true // a taller window brought the end into view; a list grown shorter doesn't count
+	}
+	s.lastY, s.lastH = scroll.Y, h
+	list.TrackScroll(scroll).Grow(1).Padding(top, 14, 0, 14).Gap(gap).Children(func() {
+		messages()
+		// Setting Y every frame cancels a wheel notch before its first movement.
+		// Reveal the bottom padding instead, so only a layout change needs to scroll.
+		end := ui.Box(c.Key("end")).Height(listFade - gap)
+		if s.pinned {
+			end.ScrollIntoView()
+		}
+	})
 }
 
 // chatMessage draws a message on either side of the conversation.

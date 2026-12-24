@@ -8,4 +8,11 @@ func init() {
 	enText["隐藏此会话"] = "Hide this conversation"
 	enText["已隐藏 %d 个会话 · 全部恢复"] = "%d hidden chats · Restore all"
 	enText["已隐藏 1 个会话 · 全部恢复"] = "1 hidden chat · Restore all"
+	enText["[语音]"] = "[Voice message]"
+	enText["[语音] %d秒"] = "[Voice message] %ds"
+	enText["[链接] %s"] = "[Link] %s"
+	enText["[链接] 链接卡片"] = "[Link]"
+	enText["[直播] %s"] = "[Live] %s"
+	enText["[位置] %s"] = "[Location] %s"
+	enText["[红包/转账] %s"] = "[Red packet/Transfer] %s"
 }
