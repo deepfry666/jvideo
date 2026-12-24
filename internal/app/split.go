@@ -117,7 +117,7 @@ func (a *app) sound(m appMode) (float64, bool) {
 	if a.split.on && m == a.split.side {
 		volume, muted = a.sideVolume(), a.split.sideMuted
 	}
-	if muted {
+	if muted || a.globalMute || m == a.mode && a.shownVideoMuted() {
 		return 0, true
 	}
 	return volume, false
@@ -134,7 +134,7 @@ func (a *app) sideVolume() float64 {
 // setSideVolume sets the side pane's sound, muted or at v from 0 to 1; the
 // main pane's stays as it is.
 func (a *app) setSideVolume(v float64, muted bool) {
-	a.split.sideVolume, a.split.sideVolumeSet, a.split.sideMuted = max(0, min(1, v)), true, muted
+	a.split.sideVolume, a.split.sideVolumeSet, a.split.sideMuted = max(0, min(a.maxVolume(), v)), true, muted
 	a.applyVolume(a.volume, a.muted) // each player to the sound of its pane
 }
 

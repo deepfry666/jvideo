@@ -63,6 +63,14 @@ func (a *app) contextMenu(el ui.Element, build func(m *ui.Menu)) {
 }
 
 func (a *app) toggleMute() {
+	if a.globalMute || a.shownVideoMuted() { // 取消静音 lifts whatever keeps it silent
+		if a.globalMute {
+			a.setGlobalMute(false)
+		}
+		a.unmuteShownVideo()
+		a.setVolume(a.volume, false)
+		return
+	}
 	if a.volume == 0 {
 		a.volume = 0.5
 	}

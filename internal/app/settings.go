@@ -190,6 +190,31 @@ func (s settings) equal(other settings) bool {
 		s.CommentsBelow == other.CommentsBelow &&
 		s.CommentsHeight == other.CommentsHeight &&
 		s.BlurAction == other.BlurAction &&
+		normalizeVolumeMax(s.VolumeMax) == normalizeVolumeMax(other.VolumeMax) &&
+		s.VolumeBoost == other.VolumeBoost &&
+		s.StageClockTZ == other.StageClockTZ &&
+		s.StageClockHideYear == other.StageClockHideYear &&
+		s.StageClockDate == other.StageClockDate &&
+		s.StageClockSeconds == other.StageClockSeconds &&
+		s.StageClockFixed == other.StageClockFixed &&
+		s.StageClockLeft == other.StageClockLeft &&
+		s.StageClock == other.StageClock &&
+		s.KeyHintKey == other.KeyHintKey &&
+		s.KeyHintsOff == other.KeyHintsOff &&
+		s.WheelZoomMax == other.WheelZoomMax &&
+		s.WheelZoomMin == other.WheelZoomMin &&
+		s.WheelZoomStep == other.WheelZoomStep &&
+		s.WheelZoom == other.WheelZoom &&
+		s.BiliWheelVolumeOff == other.BiliWheelVolumeOff &&
+		s.MiddleClickAction == other.MiddleClickAction &&
+		s.RightClickAction == other.RightClickAction &&
+		s.StageWheel == other.StageWheel &&
+		s.BiliPauseOnSwitch == other.BiliPauseOnSwitch &&
+		s.LiveVolume == other.LiveVolume &&
+		s.LiveOwnVolume == other.LiveOwnVolume &&
+		s.StartupVolumePct == other.StartupVolumePct &&
+		s.BlurKeepLive == other.BlurKeepLive &&
+		slices.Equal(s.MutedVideos, other.MutedVideos) &&
 		s.BookOverlap == other.BookOverlap &&
 		s.ClearScreen == other.ClearScreen &&
 		s.ClearDanmaku == other.ClearDanmaku &&
@@ -505,6 +530,12 @@ func (a *app) loadSettings(file string) {
 	a.loudnessNorm = s.LoudnessNorm
 	loudnessNormNow.Store(a.loudnessNorm)
 	a.startMuteOff = s.StartMute != nil && !*s.StartMute
+	if a.startupVolPct = max(0, min(100, s.StartupVolumePct)); a.startupVolPct > 0 && a.settingsFile == "" { // a launch, not a backup read back
+		s.Volume = float64(a.startupVolPct) / 100
+		s.LiveVolume = s.Volume
+	}
+	a.volumeBoost, a.volumeMaxPct = s.VolumeBoost, normalizeVolumeMax(s.VolumeMax)
+	a.liveVolumeOn = false
 	a.applyVolume(s.Volume, s.Muted)
 	for i := range modeCount {
 		m := appMode(i)
@@ -573,6 +604,28 @@ func (a *app) loadSettings(file string) {
 	a.commentsBelow = s.CommentsBelow
 	a.commentsH = max(0, s.CommentsHeight)
 	a.bookOverlap = s.BookOverlap
+	a.stageClockTZ = parseStageClockTZ(s.StageClockTZ)
+	a.stageClockHideYear = s.StageClockHideYear
+	a.stageClockDate = s.StageClockDate
+	a.stageClockSeconds = s.StageClockSeconds
+	a.stageClockFixed = s.StageClockFixed
+	a.stageClockLeft = s.StageClockLeft
+	a.stageClock = parseStageClock(s.StageClock)
+	a.keyHintTrigger = parseKeyHintTrigger(s.KeyHintKey)
+	a.keyHintsOff = s.KeyHintsOff
+	a.wheelZoomMax = s.WheelZoomMax
+	a.wheelZoomMin = s.WheelZoomMin
+	a.wheelZoomStep = s.WheelZoomStep
+	a.wheelZoom = s.WheelZoom
+	a.biliWheelVolumeOff = s.BiliWheelVolumeOff
+	a.middleClick = parsePictureAction(s.MiddleClickAction)
+	a.rightClick = parsePictureAction(s.RightClickAction)
+	a.stageWheel = parseStageWheel(s.StageWheel)
+	a.biliPauseOnSwitch = s.BiliPauseOnSwitch
+	a.liveVolume = s.LiveVolume
+	a.liveOwnVolume = s.LiveOwnVolume
+	a.blurKeepLive = s.BlurKeepLive
+	a.videoMutes.load(s.MutedVideos)
 	if slices.ContainsFunc(blurActions, func(b struct{ value, label string }) bool { return b.value == s.BlurAction }) {
 		a.blurAction = s.BlurAction
 	}
@@ -582,7 +635,7 @@ func (a *app) loadSettings(file string) {
 	a.dockAwayMode = dockAwayMode(normalizeDockAwayMode(s.DockAwayMode, s.DockAway))
 	a.softwareRender = s.SoftwareRender
 	a.fullScreenMaximized = s.FullScreenMaximized
-	if slices.Contains(uiScales, s.UIScale) {
+	if validUIScale(s.UIScale) {
 		a.uiScale = s.UIScale
 	}
 	a.setUIFont(s.UIFont)
@@ -659,7 +712,7 @@ func (a *app) current() settings {
 		DanmakuBlock:           a.dmBlock,
 		Quality:                a.quality,
 		LiveQuality:            a.liveQuality,
-		Volume:                 a.volume,
+		Volume:                 onOff(a.liveVolumeOn, a.vodVolume, a.volume),
 		PlaybackSpeed:          playbackSpeed,
 		DouyinDoubleClick:      int(a.douyinDoubleClick),
 		DouyinDefaultSpeed:     a.defaultSpeedOf(modeDouyin),
@@ -750,6 +803,31 @@ func (a *app) current() settings {
 		CommentsWidth:          a.commentsW,
 		CommentsBelow:          a.commentsBelow,
 		CommentsHeight:         a.commentsH,
+		MutedVideos:            slices.Clone(a.videoMutes.ids),
+		BlurKeepLive:           a.blurKeepLive,
+		StartupVolumePct:       a.startupVolPct,
+		LiveOwnVolume:          a.liveOwnVolume,
+		LiveVolume:             onOff(a.liveVolumeOn, a.volume, a.liveVolume),
+		BiliPauseOnSwitch:      a.biliPauseOnSwitch,
+		StageWheel:             string(a.stageWheel),
+		RightClickAction:       string(a.rightClick),
+		MiddleClickAction:      string(a.middleClick),
+		BiliWheelVolumeOff:     a.biliWheelVolumeOff,
+		WheelZoom:              a.wheelZoom,
+		WheelZoomStep:          a.wheelZoomStep,
+		WheelZoomMin:           a.wheelZoomMin,
+		WheelZoomMax:           a.wheelZoomMax,
+		KeyHintsOff:            a.keyHintsOff,
+		KeyHintKey:             keyHintTriggerIDs[a.keyHintTrigger],
+		StageClock:             string(a.stageClock),
+		StageClockLeft:         a.stageClockLeft,
+		StageClockFixed:        a.stageClockFixed,
+		StageClockSeconds:      a.stageClockSeconds,
+		StageClockDate:         a.stageClockDate,
+		StageClockHideYear:     a.stageClockHideYear,
+		StageClockTZ:           onOff(a.stageClockTZ == stageClockTZDefault, "", a.stageClockTZ),
+		VolumeBoost:            a.volumeBoost,
+		VolumeMax:              a.volumeMaxPct,
 		BlurAction:             a.blurAction,
 		BookOverlap:            a.bookOverlap,
 		ClearScreen:            a.clear,
@@ -1823,6 +1901,24 @@ func (a *app) settingsBody(c *ui.Context) {
 			row("关注按最新排序", "「关注」页按发布时间从新到旧排序", func() {
 				ui.Switch(c.Key("followLatest"), &a.followLatest).Label(tl("关注按最新排序开关"))
 			})
+			row("启动音量", "默认记住上次的音量。选固定音量后，下次启动从这个音量开始", func() {
+				cur := onOff(a.startupVolPct > 0, "固定音量", "记住上次")
+				ui.Row(c).Gap(10).AlignItems(ui.Center).Children(func() {
+					if a.startupVolPct > 0 {
+						pct := float64(a.startupVolPct)
+						if ui.Slider(c.Key("startupVolumePct"), &pct, 1, 100).Step(1).Width(120).Label(tl("启动音量百分比")).Changed() {
+							a.startupVolPct = int(pct)
+						}
+						ui.Text(c, rawStr(fmt.Sprintf("%d%%", a.startupVolPct))).FontSize(13).TextColor(pal.muted).Width(36)
+					}
+					seg("startupVolume", "启动音量选择", cur, []string{"记住上次", "固定音量"}, func(v string) {
+						a.startupVolPct = onOff(v == "固定音量", 50, 0)
+					})
+				})
+			})
+			row("直播单独记住音量", "抖音和 B 站直播使用自己的音量，和视频互不影响", func() {
+				ui.Switch(c.Key("liveOwnVolume"), &a.liveOwnVolume).Label(tl("直播单独记住音量开关"))
+			})
 			row("启动时静音", "打开应用进入抖音时先不出声，手动开启声音后恢复原音量", func() {
 				on := !a.startMuteOff
 				if ui.Switch(c.Key("startMute"), &on).Label(tl("启动时静音开关")).Changed() {
@@ -1894,6 +1990,24 @@ func (a *app) settingsBody(c *ui.Context) {
 						a.volumeStepPct = int(step)
 					}
 					ui.Text(c, fmt.Sprintf("%d%%", a.volumeStep())).FontSize(13).TextColor(pal.muted).Width(36)
+				})
+			})
+			a.pictureRows(c, row, seg)
+			row("超 100% 音量增益", "音量可以调到上限，超出 100% 的部分会防止爆音；直播等部分内容受系统播放器限制，仍为 100%", func() {
+				ui.Row(c).Gap(10).AlignItems(ui.Center).Children(func() {
+					if a.volumeBoost {
+						labels := make([]string, len(volumeMaxSteps))
+						for i, pct := range volumeMaxSteps {
+							labels[i] = fmt.Sprintf("%d%%", pct)
+						}
+						seg("volumeMax", "音量上限选择", fmt.Sprintf("%d%%", normalizeVolumeMax(a.volumeMaxPct)), labels, func(v string) {
+							a.setVolumeBoost(true, volumeMaxSteps[slices.Index(labels, v)])
+						})
+					}
+					on := a.volumeBoost
+					if ui.Switch(c.Key("volumeBoost"), &on).Label(tl("超 100% 音量增益开关")).Changed() {
+						a.setVolumeBoost(on, a.volumeMaxPct)
+					}
 				})
 			})
 			row("滚轮音量步进", "鼠标滚轮在喇叭、音量弹窗和播放画面上每格增减的百分比", func() {
@@ -2045,6 +2159,7 @@ func (a *app) settingsBody(c *ui.Context) {
 					a.uiScale = uiScales[slices.Index(labels, v)]
 				})
 			})
+			a.wheelZoomRows(c, row, seg)
 			fontDesc := "优化文字显示清晰度，支持选择常用字体或输入系统已安装的自定义字体"
 			if res := a.resolveCurrentUIFont(); res.missing {
 				fontDesc = "未安装所选字体，暂用系统字体。安装后重启应用即可使用"
@@ -2121,6 +2236,11 @@ func (a *app) settingsBody(c *ui.Context) {
 					a.blurAction, a.blurResume, a.blurPip = blurActions[slices.Index(labels, v)].value, nil, false
 				})
 			})
+			if a.blurAction == blurPause {
+				row("直播时不自动暂停", "切到其他程序或最小化窗口时，直播继续播放，视频仍会暂停", func() {
+					ui.Switch(c.Key("blurKeepLive"), &a.blurKeepLive).Label(tl("直播时不自动暂停开关"))
+				})
+			}
 			row("关闭主窗口时", "保留到后台会释放播放器、网页内核与缓存，保持极低占用；点托盘图标恢复，右键退出", func() {
 				cur := a.closeAction.label()
 				seg("closeAction", "关闭主窗口时行为", cur, closeActionLabels, func(v string) {
@@ -2599,6 +2719,9 @@ func (a *app) settingsBody(c *ui.Context) {
 								a.settingsSave.biliFocusMainOnReturn = v == "关"
 							})
 						})
+						row("切换窗口时暂停", "切到 Jvideo 的其他窗口时暂停播放，切回来后手动继续", func() {
+							ui.Switch(c.Key("biliPauseOnSwitch"), &a.biliPauseOnSwitch).Label(tl("切换窗口时暂停开关"))
+						})
 					}
 					autoPip := !a.biliAutoPipOff
 					row("离开播放页自动小窗", "视频、番剧或直播播放时，返回或切换页面自动弹出小窗继续播放", func() {
@@ -2795,6 +2918,9 @@ func (a *app) settingsBody(c *ui.Context) {
 			return false
 		}
 		matchedAny := false
+		if q == "" {
+			group("", func() { a.keySchemeRows(c, row, seg) })
+		}
 		for _, g := range keyGroups {
 			showBoss := g.title == "窗口" && matches(g.title, "老板键", "全局快捷键，按下立即暂停并隐藏到托盘，再按恢复", bossKeyLabel(a.currentBossKey()))
 			var fixed []fixedKey
@@ -2806,13 +2932,7 @@ func (a *app) settingsBody(c *ui.Context) {
 			var acts []keyActionID
 			for _, id := range g.acts {
 				act := keyActions[id]
-				desc := ""
-				if id == actStealth {
-					desc = onOff(a.stealth.keyErr != "", a.stealth.keyErr, stealthKeyNote)
-				}
-				if id == actGlobalPlay {
-					desc = onOff(a.globalPlayErr != "", a.globalPlayErr, globalPlayKeyNote)
-				}
+				desc := a.keyNote(id)
 				if matches(g.title, act.what, desc, a.bound(id).name) {
 					acts = append(acts, id)
 				}
@@ -2832,13 +2952,7 @@ func (a *app) settingsBody(c *ui.Context) {
 					act := keyActions[id]
 					r := a.keyRec
 					if r == nil || r.id != id {
-						desc := ""
-						if id == actStealth {
-							desc = onOff(a.stealth.keyErr != "", a.stealth.keyErr, stealthKeyNote)
-						}
-						if id == actGlobalPlay {
-							desc = onOff(a.globalPlayErr != "", a.globalPlayErr, globalPlayKeyNote)
-						}
+						desc := a.keyNote(id)
 						row(act.what, desc, func() {
 							a.keyPills(c, id, pill)
 						})

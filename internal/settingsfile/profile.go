@@ -163,6 +163,33 @@ type Profile[Enhance, TTS, Subtitle any] struct {
 	CommentsBelow        bool      `json:"commentsBelow,omitempty"`       // 互动面板放在视频下方，适合竖屏与分栏阅读 (#207, #325)
 	CommentsHeight       float32   `json:"commentsHeight,omitempty"`      // 互动面板在视频下方时的高度，拖动分隔条后记住；0 为默认 (#207)
 	BookOverlap          bool      `json:"bookOverlap,omitempty"`         // 听书时允许其他平台同时出声 (#288)
+	MutedVideos          []string  `json:"mutedVideos,omitempty"`         // 短视频单独静音的 ID，最多 500 个 (#150)
+	BlurKeepLive         bool      `json:"blurKeepLive,omitempty"`        // 直播时不自动暂停 (#259)
+	StartupVolumePct     int       `json:"startupVolumePct,omitempty"`    // 固定启动音量，0 为记住上次 (#259)
+	LiveOwnVolume        bool      `json:"liveOwnVolume,omitempty"`       // 直播单独记住音量 (#259)
+	LiveVolume           float64   `json:"liveVolume,omitempty"`          // 直播的音量 (#259)
+	BiliPauseOnSwitch    bool      `json:"biliPauseOnSwitch,omitempty"`   // B 站切换窗口时暂停其他窗口 (#260)
+	StageWheel           string    `json:"stageWheel,omitempty"`          // 抖音播放画面滚轮: 切换视频/音量/左右分区 (#151)
+	RightClickAction     string    `json:"rightClickAction,omitempty"`    // 播放画面右键单击 (#151)
+	MiddleClickAction    string    `json:"middleClickAction,omitempty"`   // 播放画面中键单击 (#151)
+	BiliWheelVolumeOff   bool      `json:"biliWheelVolumeOff,omitempty"`  // B 站画面滚轮改为滚动简介和评论 (#151)
+	WheelZoom            bool      `json:"wheelZoom,omitempty"`           // Ctrl/⌘+滚轮缩放界面 (#155)
+	WheelZoomStep        int       `json:"wheelZoomStep,omitempty"`       // 每格百分比, 0 为 10
+	WheelZoomMin         int       `json:"wheelZoomMin,omitempty"`        // 最小百分比, 0 为 80
+	WheelZoomMax         int       `json:"wheelZoomMax,omitempty"`        // 最大百分比, 0 为 150
+	KeyHintsOff          bool      `json:"keyHintsOff,omitempty"`         // 快捷键提示浮层关 (#157)
+	KeyHintKey           string    `json:"keyHintKey,omitempty"`          // 触发键
+	StageClock           string    `json:"stageClock,omitempty"`          // 播放画面时间显示 (#225)
+	StageClockLeft       bool      `json:"stageClockLeft,omitempty"`      // 在左上角
+	StageClockFixed      bool      `json:"stageClockFixed,omitempty"`     // 固定时间位置
+	StageClockSeconds    bool      `json:"stageClockSeconds,omitempty"`   // 精确到秒
+	StageClockDate       bool      `json:"stageClockDate,omitempty"`      // 显示日期
+	StageClockHideYear   bool      `json:"stageClockHideYear,omitempty"`  // 隐藏年份
+	StageClockTZ         string    `json:"stageClockTZ,omitempty"`        // 时区
+	ThreeCol             bool      `json:"threeCol,omitempty"`            // 抖音竖屏视频三栏布局 (#152)
+	ThreeColLeftWidth    float32   `json:"threeColLeftWidth,omitempty"`   // 三栏布局左栏宽度
+	VolumeBoost          bool      `json:"volumeBoost,omitempty"`         // 超 100% 音量增益 (#153)
+	VolumeMax            int       `json:"volumeMax,omitempty"`           // 音量上限百分比
 	BlurAction           string    `json:"blurAction,omitempty"`          // 切走窗口时: "", "pause" or "pip" (#220)
 	ClearScreen          bool      `json:"clearScreen,omitempty"`         // 清屏模式: video alone, no title/rail/danmaku or bar flash on switch (#247)
 	ClearDanmaku         bool      `json:"clearDanmaku,omitempty"`        // 清屏时保留弹幕 (#902)

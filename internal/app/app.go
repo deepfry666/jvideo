@@ -482,65 +482,96 @@ type app struct {
 
 	mentionSeq int // invalidates a pending mention lookup on another click or navigation
 
-	speeds              [modeCount]float64 // each mode's own speed (#217); 0 plays at 1x
-	defaultSpeeds       [modeCount]float64 // per-mode global default speed (#576); 0 remembers last speed
-	wheelStepPct        int
-	volumeStepPct       int         // 音量步进 in percent; 0 defaults to 10 (#688)
-	speedStep           float64     // 调速步进, one of speedSteps; 0 for the default
-	boostRate           float64     // 长按前进倍速, one of boostRates; 0 for the default (#518)
-	keys                keyBindings // every action's keys (shortcuts.go); zero for the defaults
-	keyOverrides        map[string]string
-	keyRec              *keyRecording     // 快捷键 waiting for a key, nil otherwise
-	bossKey             keyCombo          // global boss key; zero when unset
-	bossKeyReg          string            // accelerator currently registered with mygo.GlobalShortcut
-	bossKeyErr          string            // OS registration error shown in Settings
-	bossKeyRec          *bossKeyRecording // Settings waiting for a new boss key, nil otherwise
-	registerGlobalKey   func(acc string, fn func()) error
-	unregisterGlobalKey func(acc string)
-	speedBits           atomic.Uint64      // speed for the decoders
-	speedDue            time.Time          // when the speed the keys set reaches the players; zero once it has
-	fwd                 forward            // → held down (shortcuts.go)
-	keyAt               keyTimes           // when each action's keys last ran it, for onKey's repeats (#1042)
-	autoNext            bool               // 连播: the next video once one ends, rather than again
-	reverseNext         bool               // 倒序连播: in an author's works or a 合集, 连播 goes up the list (#229)
-	followLatest        bool               // 关注 sorted 最新: the newest videos first, not Douyin's order (#227)
-	searchVideos        bool               // 抖音 searches 视频 only, not 综合 (#358)
-	bookOverlap         bool               // 听书时允许其他平台同时出声 (#288)
-	blurAction          string             // 切走窗口时, one of blurActions (#220)
-	biliRight           [2]biliRightAction // a right click and a right double click on Bilibili's picture (#361)
-	biliRightGen        int                // a right click waiting to see whether a second follows
-	blurAutoPause       bool               // streams opening while away must also start paused
-	blurResume          func()             // plays on what leaving the app paused, as it comes back
-	blurClick           blurResumeClick    // absorbs the window-activating click after cameBack auto-resumes (#510)
-	blurPip             bool               // 小窗 opened as the app was left, closed as it comes back
-	skipLive            bool               // 跳过直播: skip live rooms in mixed feeds (not 直播 tab)
-	appFeed             *page              // App 推荐: the Douyin App's own recommendations (dy_app_feed.go)
-	appFeedOn           bool               // App 推荐 has its entry in the dock
-	appFeedLogin        bool               // 使用当前账号: it asks as the login in use, not as a guest
-	skipAds             bool               // 跳过广告带货: skip Douyin's ads in 推荐 (#183)
-	dyf                 dyFilterState      // how far 跳过广告带货 goes, and 推荐流过滤与屏蔽 (#908, #909; dy_filter.go)
-	hideDouyinHot       bool               // 隐藏抖音热搜: no 热搜 under the search box (#753)
-	quietLikes          bool               // 点赞不计入通知红点: the bell counts no likes (#766)
-	autoHideHUD         bool               // 自动隐藏界面: auto-hide Douyin stage controls/caption/rail when pointer is idle
-	revealOnSwitch      bool               // 切换视频时显示文案: in 自动隐藏界面 a switch shows the caption and bar until they idle out again (#765)
-	turnToastsOff       bool
-	feedRatio           string
-	worksStepOff        bool
-	keepIdleCaption     bool            // 空闲时保留标题: in 自动隐藏界面 keep a single unshaded author + title line after controls hide (#795)
-	loudnessNorm        bool            // 音量均衡: level every stream's loudness
-	dmOff               bool            // bullet comments hidden in a mode whose 弹 was never toggled: the one 弹 of before #771
-	dmOffBy             map[string]bool // each mode's own 弹, by appMode.String (#771)
-	dmStyle             danmakuStyle    // bullet-comment speed, font size, stroke, opacity
-	dmMergeOff          bool            // repeats each shown, rather than folded into one as 来了×12
-	dmMergeText         bool            // a folded one's count as 来了(12) in its own white, not a pill (#349)
-	dmOverBars          bool            // comments fly from the stage's top, over the black bar above a wide picture (#349)
-	dmHoverHold         bool            // hovering a bullet comment holds it still with a highlight pill
-	dmBlock             []string        // words whose bullet comments are not shown, kept on this computer
-	dmBlockText         string          // the blocked word being written in the settings
-	dmBlockBox          ui.Handle
-	dmBadges            map[dmBadgeKey]*dmBadge // merged comments' count pills, by count and size
-	dmSprites           dmSpriteCache           // cached GPU canvases for flying bullet comments
-	dmSettingsOpen      bool                    // the bar's danmaku style popover
+	speeds                       [modeCount]float64 // each mode's own speed (#217); 0 plays at 1x
+	defaultSpeeds                [modeCount]float64 // per-mode global default speed (#576); 0 remembers last speed
+	wheelStepPct                 int
+	volumeStepPct                int         // 音量步进 in percent; 0 defaults to 10 (#688)
+	speedStep                    float64     // 调速步进, one of speedSteps; 0 for the default
+	boostRate                    float64     // 长按前进倍速, one of boostRates; 0 for the default (#518)
+	keys                         keyBindings // every action's keys (shortcuts.go); zero for the defaults
+	keyOverrides                 map[string]string
+	keyRec                       *keyRecording     // 快捷键 waiting for a key, nil otherwise
+	bossKey                      keyCombo          // global boss key; zero when unset
+	bossKeyReg                   string            // accelerator currently registered with mygo.GlobalShortcut
+	bossKeyErr                   string            // OS registration error shown in Settings
+	bossKeyRec                   *bossKeyRecording // Settings waiting for a new boss key, nil otherwise
+	registerGlobalKey            func(acc string, fn func()) error
+	unregisterGlobalKey          func(acc string)
+	speedBits                    atomic.Uint64       // speed for the decoders
+	speedDue                     time.Time           // when the speed the keys set reaches the players; zero once it has
+	fwd                          forward             // → held down (shortcuts.go)
+	keyAt                        keyTimes            // when each action's keys last ran it, for onKey's repeats (#1042)
+	autoNext                     bool                // 连播: the next video once one ends, rather than again
+	reverseNext                  bool                // 倒序连播: in an author's works or a 合集, 连播 goes up the list (#229)
+	followLatest                 bool                // 关注 sorted 最新: the newest videos first, not Douyin's order (#227)
+	searchVideos                 bool                // 抖音 searches 视频 only, not 综合 (#358)
+	previousSpeeds               map[appMode]float64 // each mode's last speed before 1x, which 切换 1 倍速 goes back to (#247)
+	globalMute                   bool                // 全局静音 (#150): every player silent, its own volume and mute kept for after
+	globalMuteAcc, globalMuteErr string              // its key system wide
+	videoMutes                   videoMutes          // 单视频静音 (#150): the short videos muted for themselves, and
+	videoMuteOn                  bool                // whether the players have the sound of one now
+	blurKeepLive                 bool                // 切走窗口时's 自动暂停 leaves live streams on (#259)
+	startupVolPct                int                 // the volume every launch starts at, in percent; 0 for the last one
+	liveOwnVolume                bool                // live streams keep a volume of their own: liveVolume, or a.volume
+	liveVolume, vodVolume        float64             // while liveVolumeOn, when vodVolume keeps the videos'
+	liveVolumeOn                 bool
+	biliPauseOnSwitch            bool          // a B 站 window pauses as another window of the app takes over (#260)
+	stageWheel                   stageWheel    // what the wheel does over 抖音's picture (#151)
+	rightClick, middleClick      pictureAction // what those buttons do over a playing picture, in place of its menu
+	biliWheelVolumeOff           bool          // the wheel over B 站's picture scrolls 简介 and 评论, not the volume
+	// 按住 Ctrl/⌘ 滚动缩放界面 (#155): its step and range in percent, each 0 for
+	// its default; wheelZoomAcc gathers a trackpad's small moves into steps.
+	// zoomBadgeNew is a zoom changed since the last frame, which the corner shows.
+	wheelZoom                                 bool
+	wheelZoomStep, wheelZoomMin, wheelZoomMax int
+	wheelZoomAcc                              float32
+	zoomBadgeNew                              bool
+	zoomBadgeAt                               time.Time
+	// 快捷键提示 (#157): off, ? only opens 设置 → 快捷键.
+	keyHintsOff                                                                            bool
+	keyHintTrigger                                                                         keyHintTrigger
+	keyHint                                                                                keyHint
+	stageClock                                                                             stageClock // 播放画面时间显示 (#225)
+	stageClockLeft, stageClockFixed, stageClockSeconds, stageClockDate, stageClockHideYear bool
+	stageClockTZ                                                                           string
+	volumeBoost                                                                            bool               // 超 100% 音量增益 (#153): the volume goes up to volumeMaxPct
+	volumeMaxPct                                                                           int                // that ceiling, one of volumeMaxSteps
+	bookOverlap                                                                            bool               // 听书时允许其他平台同时出声 (#288)
+	blurAction                                                                             string             // 切走窗口时, one of blurActions (#220)
+	biliRight                                                                              [2]biliRightAction // a right click and a right double click on Bilibili's picture (#361)
+	biliRightGen                                                                           int                // a right click waiting to see whether a second follows
+	blurAutoPause                                                                          bool               // streams opening while away must also start paused
+	blurResume                                                                             func()             // plays on what leaving the app paused, as it comes back
+	blurClick                                                                              blurResumeClick    // absorbs the window-activating click after cameBack auto-resumes (#510)
+	blurPip                                                                                bool               // 小窗 opened as the app was left, closed as it comes back
+	skipLive                                                                               bool               // 跳过直播: skip live rooms in mixed feeds (not 直播 tab)
+	appFeed                                                                                *page              // App 推荐: the Douyin App's own recommendations (dy_app_feed.go)
+	appFeedOn                                                                              bool               // App 推荐 has its entry in the dock
+	appFeedLogin                                                                           bool               // 使用当前账号: it asks as the login in use, not as a guest
+	skipAds                                                                                bool               // 跳过广告带货: skip Douyin's ads in 推荐 (#183)
+	dyf                                                                                    dyFilterState      // how far 跳过广告带货 goes, and 推荐流过滤与屏蔽 (#908, #909; dy_filter.go)
+	hideDouyinHot                                                                          bool               // 隐藏抖音热搜: no 热搜 under the search box (#753)
+	quietLikes                                                                             bool               // 点赞不计入通知红点: the bell counts no likes (#766)
+	autoHideHUD                                                                            bool               // 自动隐藏界面: auto-hide Douyin stage controls/caption/rail when pointer is idle
+	revealOnSwitch                                                                         bool               // 切换视频时显示文案: in 自动隐藏界面 a switch shows the caption and bar until they idle out again (#765)
+	turnToastsOff                                                                          bool
+	feedRatio                                                                              string
+	worksStepOff                                                                           bool
+	keepIdleCaption                                                                        bool            // 空闲时保留标题: in 自动隐藏界面 keep a single unshaded author + title line after controls hide (#795)
+	loudnessNorm                                                                           bool            // 音量均衡: level every stream's loudness
+	dmOff                                                                                  bool            // bullet comments hidden in a mode whose 弹 was never toggled: the one 弹 of before #771
+	dmOffBy                                                                                map[string]bool // each mode's own 弹, by appMode.String (#771)
+	dmStyle                                                                                danmakuStyle    // bullet-comment speed, font size, stroke, opacity
+	dmMergeOff                                                                             bool            // repeats each shown, rather than folded into one as 来了×12
+	dmMergeText                                                                            bool            // a folded one's count as 来了(12) in its own white, not a pill (#349)
+	dmOverBars                                                                             bool            // comments fly from the stage's top, over the black bar above a wide picture (#349)
+	dmHoverHold                                                                            bool            // hovering a bullet comment holds it still with a highlight pill
+	dmBlock                                                                                []string        // words whose bullet comments are not shown, kept on this computer
+	dmBlockText                                                                            string          // the blocked word being written in the settings
+	dmBlockBox                                                                             ui.Handle
+	dmBadges                                                                               map[dmBadgeKey]*dmBadge // merged comments' count pills, by count and size
+	dmSprites                                                                              dmSpriteCache           // cached GPU canvases for flying bullet comments
+	dmSettingsOpen                                                                         bool                    // the bar's danmaku style popover
 
 	quality             string  // the definition chosen, "" or "智能" for Douyin's pick
 	liveQuality         string  // the live room definition chosen, "" or "智能" for live default
@@ -664,6 +695,15 @@ type app struct {
 	dragAt        float32 // where along it, 0 to 1
 	commentsBelow bool    // 互动面板位置 下方: every mode's comments and live chat open under the video (#207, #325)
 	commentsH     float32 // their height there; 0 until first laid out
+
+	// threeCol is 竖屏宽屏三栏布局 (#152); threeColLeftW the left column's
+	// width as its edge left it, 0 for sideW's; threeColLeft what it shows,
+	// 相关推荐 or 合集; threeColOn whether the last frame laid out three.
+	threeCol      bool
+	threeColLeftW float32
+	threeColDrag  sideDrag
+	threeColLeft  sheetTab
+	threeColOn    bool
 
 	dockAwayMode         dockAwayMode
 	dockFrameRect        dockFrameMetrics
@@ -2164,9 +2204,10 @@ type atomicFloat struct{ bits atomic.Uint64 }
 func (f *atomicFloat) Load() float64   { return math.Float64frombits(f.bits.Load()) }
 func (f *atomicFloat) Store(v float64) { f.bits.Store(math.Float64bits(v)) }
 
-// loudness is the gain the sound plays at: the volume, or none when muted.
+// loudness is the gain the sound plays at: the volume, or none when muted,
+// while 全局静音 is on or over a video muted for itself (#150).
 func (a *app) loudness() float64 {
-	if a.muted {
+	if a.muted || a.globalMute || a.shownVideoMuted() {
 		return 0
 	}
 	return a.volume
@@ -2193,7 +2234,8 @@ func (a *app) muteAtStart() {
 
 // applyVolume puts the sound in place on every player.
 func (a *app) applyVolume(v float64, muted bool) {
-	a.volume, a.muted = max(0, min(1, v)), muted
+	a.volume, a.muted = max(0, min(a.maxVolume(), v)), muted
+	a.videoMuteOn = a.shownVideoMuted()
 	g := a.loudness()
 	volumeNow.Store(g)
 	for _, p := range a.pages {
@@ -2223,7 +2265,7 @@ func (a *app) applyVolume(v float64, muted bool) {
 	a.applyDyMusicVolume()
 	a.hgApplyVolume(a.sound(modeHongguo))
 	a.biliApplyVolume(a.sound(modeBili))
-	a.neteaseApplyVolume(g, muted)
+	a.neteaseApplyVolume(g, muted || a.globalMute)
 	a.fqApplyVolume(a.sound(modeFanqie))
 }
 
@@ -2613,9 +2655,21 @@ func fastestSpeed(goos string) float64 {
 // and the ones to come; the other modes keep their own (#217). What is not a
 // speed plays at 1x.
 func (a *app) setSpeed(m appMode, s float64) {
-	a.speeds[m] = clampSpeed(s)
+	a.recordSpeed(m, s)
 	a.speedDue = time.Time{}
 	a.applyRate()
+}
+
+// recordSpeed sets m's speed, and keeps the one before where it goes to 1x.
+func (a *app) recordSpeed(m appMode, s float64) {
+	cs := clampSpeed(s)
+	if old := a.speedOf(m); cs == 1 && old != 1 {
+		if a.previousSpeeds == nil {
+			a.previousSpeeds = map[appMode]float64{}
+		}
+		a.previousSpeeds[m] = old
+	}
+	a.speeds[m] = cs
 }
 
 // defaultSpeedOf returns m's configured global default speed, or 0 when m
@@ -2664,7 +2718,7 @@ const speedSettle = 120 * time.Millisecond
 // keySpeed records the speed a key chose; settleSpeed plays it once the
 // presses stop.
 func (a *app) keySpeed(s float64) {
-	a.speeds[a.mode] = clampSpeed(s)
+	a.recordSpeed(a.mode, s)
 	a.speedDue = a.clockNow().Add(speedSettle)
 }
 
@@ -3034,7 +3088,7 @@ func (a *app) comments(s *slot) {
 }
 
 func (a *app) toggleVideoSheet(s *slot, tab sheetTab) {
-	if s.v.Live != nil || !a.tabShows(tab, s.v) {
+	if s.v.Live != nil || !a.tabShows(tab, s.v) || a.threeColTab(tab) {
 		return
 	}
 	switch {
@@ -6305,6 +6359,10 @@ func (a *app) shutdownBeforeDestroy() {
 	a.blurResume, a.blurPip = nil, false
 	a.unregisterBossKey()
 	a.unregisterGlobalPlayKey()
+	if a.globalMuteAcc != "" {
+		a.unregisterGlobal(a.globalMuteAcc)
+		a.globalMuteAcc = ""
+	}
 	a.stopStealth()
 	a.stopMainWatch()
 	a.cancelTrayMemoryTrim()
@@ -6501,6 +6559,7 @@ func Run() error {
 			_ = a.syncBossKey()
 			a.applyStealthKey()
 			a.applyGlobalPlayKey()
+			a.applyGlobalMuteKey()
 		}
 		mygo.App.OnBeforeQuit(a.beforeQuit)
 		a.syncTray() // 托盘图标常驻 (#503): loadSettings ran before the window could hold one

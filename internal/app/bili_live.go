@@ -425,7 +425,7 @@ func (a *app) biliOpenLiveLine(lp *biliLivePlayer, first int, audioOnly bool) {
 	lp.loading = true
 	lp.errMsg = ""
 	gen, roomID, qn, svc := lp.loadGen, lp.room.RoomID, lp.wantQN, b.svc
-	pauseOnOpen := a.pauseOnOpen()
+	pauseOnOpen := a.pauseOnStreamOpen(true)
 	native := a.win != nil && media.NativeAvailable
 	openFn := a.openBiliStream
 	if audioOnly {
@@ -1330,6 +1330,7 @@ func (a *app) biliLiveStage(c *ui.Context, b *biliApp, lp *biliLivePlayer, attac
 			})
 		}
 		a.stageIndicator(c)
+		a.drawStageClock(c, a.fullScreen(), alpha)
 		subBottom := onOff(wantControls, float32(64), 24)
 		subAt := time.Since(lp.startedAt)
 		if lp.pl.live != nil {
