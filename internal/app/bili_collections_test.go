@@ -74,7 +74,6 @@ func TestBiliCollectionsWithoutService(t *testing.T) {
 }
 
 func TestBiliCollectionsSwitchAndRefresh(t *testing.T) {
-	t.Parallel()
 	svc := newBiliCollectionsService()
 	a, tt := openBiliCollections(t, svc)
 	waitUntil(t, a, tt, "first season", func() bool { return tt.HasText(svc.season[0].Title) })
@@ -107,7 +106,6 @@ func TestBiliCollectionsSwitchAndRefresh(t *testing.T) {
 }
 
 func TestBiliCollectionPlaylist(t *testing.T) {
-	t.Parallel()
 	svc := newBiliCollectionsService()
 	a, tt := openBiliCollections(t, svc)
 	a.autoNext = true
@@ -151,7 +149,6 @@ func TestBiliCollectionPlaylist(t *testing.T) {
 }
 
 func TestBiliCollectionsRetryAndEmpty(t *testing.T) {
-	t.Parallel()
 	svc := newBiliCollectionsService()
 	svc.foldersErr = errors.New("列表加载失败")
 	a, tt := openBiliCollections(t, svc)
@@ -184,7 +181,6 @@ func (s *stubBiliCollections) SpaceCollectionVideos(_ context.Context, col bili.
 
 // An UP's own page lists their 合集, without a login, and plays one through (#1470).
 func TestBiliSpaceCollections1470(t *testing.T) {
-	t.Parallel()
 	svc := newBiliCollectionsService()
 	svc.loggedIn = false
 	a, tt, _ := newBiliTestApp(t, svc)

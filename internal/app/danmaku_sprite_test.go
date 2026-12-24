@@ -231,7 +231,6 @@ func TestDanmakuSpriteRecoveryRepaintAfterAtlasGrowth(t *testing.T) {
 // Canvases of comments that flew off go though the cache is far from its cap,
 // and those on screen, a pause included, are neither dropped nor baked again.
 func TestDanmakuSpritesGoOnceOffScreen(t *testing.T) {
-	t.Parallel()
 	a := &app{dmMergeOff: true}
 	bullet := func(text string) dmFlying {
 		return dmFlying{d: dy.Danmaku{Text: text}, bullet: dmBullet{Text: text}, x: 10, y: dmTop, n: 1}

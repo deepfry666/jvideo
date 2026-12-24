@@ -44,7 +44,6 @@ func remix1481() dy.Music {
 // and plays on after; saved, it goes to the account, and back if Douyin
 // refuses. 清屏 hides it, and the next video ends it.
 func TestDyMusicOverTheVideo1481(t *testing.T) {
-	t.Parallel()
 	feed := stub("推荐", 2)
 	for i, s := range feed.list {
 		s.v = dy.Video{ID: string(rune('1' + i)), Author: "作者", Desc: "傍晚的海边", Music: remix1481(), Mix: dy.Mix{ID: "m1", Name: "海边日记", Episode: 2, Updated: 8}}
@@ -119,7 +118,6 @@ func TestDyMusicOverTheVideo1481(t *testing.T) {
 // 我的收藏 › 音乐 lists the account's music and plays it on from one to the
 // next, past one taken down, and stops as the page is left.
 func TestDyMusicSavedList1481(t *testing.T) {
-	t.Parallel()
 	client := newDyMockClient(t, func(r *http.Request) string {
 		if r.URL.Path == "/aweme/v1/web/music/listcollection/" {
 			return `{"status_code":0,"cursor":20,"has_more":0,"mc_list":[
@@ -180,7 +178,6 @@ func TestDyMusicSavedList1481(t *testing.T) {
 
 // Signed out, music is kept on this computer, and the sidebar's 我的收藏 opens it.
 func TestDyMusicVisitor1481(t *testing.T) {
-	t.Parallel()
 	file := filepath.Join(t.TempDir(), "settings.json")
 	var tr fakeMusicAudioTracker
 	open := func() (*app, *ui.Tester) {

@@ -12,7 +12,6 @@ import (
 // panel beside the video first, the video staying as large as it was, and
 // leave it only once no panel is open.
 func TestTheater1477BackClosesThePanelFirst(t *testing.T) {
-	t.Parallel()
 	for _, size := range []struct {
 		name  string
 		enter func(*app)
@@ -24,7 +23,6 @@ func TestTheater1477BackClosesThePanelFirst(t *testing.T) {
 		for _, way := range []string{"button", "escape"} {
 			for _, panel := range []string{"TA的作品", "评论"} {
 				t.Run(size.name+"/"+way+"/"+panel, func(t *testing.T) {
-					t.Parallel()
 					p := stub("推荐", 1)
 					p.list[0].v = dy.Video{ID: "v0", Author: "作者", AuthorID: "sec-a", Comments: 1}
 					a := withRoots(&app{pages: []*page{p}})
