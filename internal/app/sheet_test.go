@@ -326,6 +326,10 @@ func idle(t *testing.T, tt *ui.Tester) {
 // the bar under it and no frame asked for after. Only the comments have the
 // composer.
 func TestSheetTabsDissolve(t *testing.T) {
+	// The panel is drawn without the view that sets the palette.
+	old := pal
+	t.Cleanup(func() { pal = old })
+	pal = paletteFor(true, modeDouyin)
 	const composer = "登录后发表评论、表情和图片" // the composer, signed out
 	labels := map[sheetTab]string{sheetTabComments: "评论", sheetTabMix: "合集", sheetTabAuthor: "TA的作品", sheetTabRelated: "相关推荐"}
 	for _, tc := range []struct {
