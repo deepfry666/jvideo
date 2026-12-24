@@ -652,6 +652,10 @@ var upstreamIdle = 15 * time.Second
 // before any response body byte is written to the player (#392).
 const proxyRetryMax = 2
 
+// proxyResumeMax is how many times one player request asks the upstream again
+// for a body that broke off.
+const proxyResumeMax = 3
+
 var (
 	proxyRetryDelay       = 300 * time.Millisecond
 	redirectHopTimeout    = 3 * time.Second
@@ -2502,6 +2506,16 @@ func (p *streamProxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// A netdisk relay can declare a full range, then stall or close without
+	// sending a byte. Keep the status and length private until the first read.
+	if method == http.MethodGet && resp.StatusCode == http.StatusPartialContent {
+		br := bufio.NewReader(body)
+		if _, err := br.Peek(1); err != nil {
+			http.Error(w, "upstream range has no data", http.StatusBadGateway)
+			return
+		}
+		body = br
+	}
 	for _, h := range []string{"Content-Type", "Content-Length", "Content-Range", "Accept-Ranges", "ETag", "Last-Modified"} {
 		if v := resp.Header.Get(h); v != "" {
 			w.Header().Set(h, v)
@@ -2913,7 +2927,7 @@ func (p *streamProxy) serveVODCached(
 			out = pw
 		}
 	}
-	streamAndCache := func(src io.Reader, pos *int64, limitEnd int64, counter *int64) bool {
+	streamAndCache := func(src io.Reader, pos *int64, limitEnd int64, counter *int64) (complete, writeErr bool) {
 		fl, canFlush := w.(http.Flusher)
 		for *pos <= limitEnd {
 			want := min(int64(len(buf)), limitEnd-*pos+1)
@@ -2922,8 +2936,9 @@ func (p *streamProxy) serveVODCached(
 				route.noteBytes(n)
 				chunk := buf[:n]
 				route.vodCache.put(*pos, chunk)
+				ensureHeaders()
 				if _, werr := out.Write(chunk); werr != nil {
-					return false
+					return false, true
 				}
 				if canFlush {
 					fl.Flush()
@@ -2933,14 +2948,33 @@ func (p *streamProxy) serveVODCached(
 			}
 			if err != nil {
 				// A body may hand back its last bytes with io.EOF.
-				return *pos > limitEnd
+				return *pos > limitEnd, false
 			}
 		}
-		return true
+		return true, false
 	}
 
-	pos := start
+	// An upstream body that breaks off mid-hole is asked for again from pos: the
+	// player was promised reqLen bytes (#1198).
+	pos, drops := start, 0
+	brokeOff := func() bool {
+		if r.Context().Err() != nil || route.ctx.Err() != nil {
+			return false
+		}
+		if !headersSent {
+			// No bytes to resume. Let the player retry instead of waiting
+			// another three idle deadlines for the same empty range.
+			http.Error(w, "upstream range has no data", http.StatusBadGateway)
+			return false
+		}
+		drops++
+		VideoDiagf("proxy upstream broke off at %d of %d (drop %d)", pos, end, drops)
+		return drops <= proxyResumeMax && sleepCtx(r.Context(), proxyRetryDelay)
+	}
 	for pos <= end {
+		if r.Context().Err() != nil || route.ctx.Err() != nil {
+			return true
+		}
 		if cached := route.vodCache.readPrefix(pos, end-pos+1); len(cached) > 0 {
 			first := !headersSent
 			ensureHeaders()
@@ -2959,25 +2993,23 @@ func (p *streamProxy) serveVODCached(
 			continue
 		}
 
-		if pos == headLen || route.slowMP4 {
-			if rest := route.resumeHead(pos); rest != nil {
-				*restState, *tailFirst = "used", time.Since(t0)
-				ensureHeaders()
-				stop := context.AfterFunc(r.Context(), func() { rest.Close() })
-				complete := streamAndCache(rest, &pos, end, fromRest)
-				if stop() {
-					if complete && route.slowMP4 {
-						route.keepHead(rest, pos)
-					} else {
-						rest.Close()
-					}
+		// A seek past the prefix also retires its unused upstream response.
+		if rest := route.resumeHead(pos); rest != nil {
+			*restState, *tailFirst = "used", time.Since(t0)
+			stop := context.AfterFunc(r.Context(), func() { rest.Close() })
+			complete, writeErr := streamAndCache(rest, &pos, end, fromRest)
+			if stop() {
+				if complete && route.slowMP4 && r.Context().Err() == nil {
+					route.keepHead(rest, pos)
+				} else {
+					rest.Close()
 				}
-				if pos > end || r.Context().Err() != nil {
-					return true
-				}
-				*restState = "dropped"
-				continue
 			}
+			if writeErr || pos > end || r.Context().Err() != nil {
+				return true
+			}
+			*restState = "dropped"
+			continue
 		}
 
 		holeEnd := route.vodCache.nextHoleEnd(pos, end)
@@ -3042,16 +3074,15 @@ func (p *streamProxy) serveVODCached(
 				}
 				return true
 			}
-			ensureHeaders()
-			ok := streamAndCache(resp.Body, &pos, holeEnd, fromFallback)
-			if stop() && ok && resume {
+			ok, writeErr := streamAndCache(resp.Body, &pos, holeEnd, fromFallback)
+			if stop() && ok && resume && r.Context().Err() == nil {
 				route.keepHead(&continuedBody{resp.Body, cancel}, pos)
 				return true
 			}
 			_ = resp.Body.Close()
 			stop()
 			cancel()
-			if !ok {
+			if !ok && (writeErr || !brokeOff()) {
 				return true
 			}
 		case http.StatusOK:
@@ -3075,12 +3106,11 @@ func (p *streamProxy) serveVODCached(
 					return true
 				}
 			}
-			ensureHeaders()
-			ok := streamAndCache(resp.Body, &pos, holeEnd, fromFallback)
+			ok, writeErr := streamAndCache(resp.Body, &pos, holeEnd, fromFallback)
 			_ = resp.Body.Close()
 			stop()
 			cancel()
-			if !ok {
+			if !ok && (writeErr || !brokeOff()) {
 				return true
 			}
 		default:

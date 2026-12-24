@@ -842,6 +842,7 @@ type app struct {
 	hgSignerURL            string
 	hgSignerToken          string
 	hgSourceReader         bool // Media Engine here rejected 红果's HEVC: open episodes with Source Reader (#52)
+	hgOneEngine            bool // the GPU's driver hangs with a second Media Engine open beside the one playing (#270)
 	hgOpenAhead            bool // open the next episode before this one ends, on Windows, where opening takes long (#1381)
 	hgDenseGrid            bool // 红果's series grids show smaller cards, more to a screen (#199)
 	hgSignerURLBox         ui.Handle
@@ -3086,7 +3087,7 @@ func (a *app) showSheetTab(sh *sheet, t sheetTab) {
 		if len(sh.items) == 0 && sh.next != nil {
 			a.moreComments(sh)
 		}
-		if a.signedIn {
+		if a.commentsOnPage() {
 			a.web.warm()
 		}
 	} else if f := sh.feed(t); f != nil && len(f.items) == 0 && f.page == nil {
@@ -6383,6 +6384,7 @@ func Run() error {
 	}
 	a := &app{
 		hgOpenAhead:     runtime.GOOS == "windows",
+		hgOneEngine:     runtime.GOOS == "windows" && hgOldIntelDriver(gpuNames()),
 		dir:             filepath.Join(cache, "Jvideo", "videos"),
 		cacheDir:        filepath.Join(cache, "Jvideo"),
 		tabPages:        map[int]*page{},

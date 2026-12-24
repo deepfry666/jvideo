@@ -38,11 +38,9 @@ func newTestLiveWithSplit(t *testing.T) (*Live, *stubVideoDecoder, *mp4Split) {
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	s := &mp4Split{
-		playCtx:    ctx,
-		stopSplit:  cancel,
-		blocks:     map[int64]*mp4Block{},
-		audioBlock: -1,
-		videoBlock: -1,
+		playCtx:   ctx,
+		stopSplit: cancel,
+		blocks:    map[int64]*mp4Block{},
 	}
 	l := newLive(vp, nil, true, StreamOptions{})
 	l.paused = false
