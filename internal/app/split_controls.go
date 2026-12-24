@@ -237,10 +237,19 @@ func sideChip(c *ui.Context, key, text, label string, on, open bool) ui.Element 
 }
 
 // sideBarMenu rises k's menu, width wide, from anchor while it is open; a
-// click outside it closes it.
-func (a *app) sideBarMenu(c *ui.Context, k sideMenuKind, anchor ui.Element, width float32, items func()) {
+// click outside it closes it. A picker opens as the pointer comes onto
+// anchor too, as hoverOpen has it.
+func (a *app) sideBarMenu(c *ui.Context, k sideMenuKind, anchor ui.Element, width float32, picker bool, items func()) {
+	key := fmt.Sprintf("split-side-menu-%d", k)
 	open := a.split.menu == k
-	barMenu(c, fmt.Sprintf("split-side-menu-%d", k), anchor, &open, width, items)
+	var rect *ui.Rect
+	if picker {
+		rect = a.hoverOpen(c, key, anchor, &open)
+		if open {
+			a.split.menu = k
+		}
+	}
+	a.barMenuRect(c, key, anchor, &open, width, items, rect)
 	if !open && a.split.menu == k {
 		a.split.menu = sideMenuNone
 	}
@@ -252,10 +261,7 @@ func (a *app) sideSpeedMenu(c *ui.Context) {
 	cur := a.speedOf(side)
 	label := speedLabel(cur)
 	b := sideChip(c, "split-side-speed", label, "副栏倍速："+label, math.Abs(cur-1) >= 0.01, a.split.menu == sideMenuSpeed)
-	if b.Clicked() {
-		a.toggleSideMenu(sideMenuSpeed)
-	}
-	a.sideBarMenu(c, sideMenuSpeed, b, 84, func() {
+	a.sideBarMenu(c, sideMenuSpeed, b, 84, true, func() {
 		for _, s := range sideSpeeds {
 			if choice(c, strconv.FormatFloat(s, 'f', -1, 64)+"x", math.Abs(s-cur) < 0.01).Clicked() {
 				a.split.menu = sideMenuNone
@@ -268,10 +274,7 @@ func (a *app) sideSpeedMenu(c *ui.Context) {
 // sideQualityMenu chooses the side's definition, or its line.
 func (a *app) sideQualityMenu(c *ui.Context, sp sidePlay, w float32) {
 	b := sideChip(c, "split-side-quality", sp.quality, "副栏清晰度："+sp.quality, false, a.split.menu == sideMenuQuality)
-	if b.Clicked() {
-		a.toggleSideMenu(sideMenuQuality)
-	}
-	a.sideBarMenu(c, sideMenuQuality, b, min(172, w-16), func() {
+	a.sideBarMenu(c, sideMenuQuality, b, min(172, w-16), true, func() {
 		for _, o := range sp.qualities() {
 			if choice(c, o.label, o.on).Clicked() {
 				a.split.menu = sideMenuNone
@@ -289,7 +292,7 @@ func (a *app) sideEpisodesMenu(c *ui.Context, sp sidePlay, w float32) {
 	if b.Clicked() {
 		a.toggleSideMenu(sideMenuEpisodes)
 	}
-	a.sideBarMenu(c, sideMenuEpisodes, b, min(240, w-16), func() {
+	a.sideBarMenu(c, sideMenuEpisodes, b, min(240, w-16), false, func() {
 		opts := sp.episodes()
 		ui.Text(c, tl(fmt.Sprintf("选集（%d）", len(opts)))).FontSize(11.5).FontWeight(600).TextColor(vid.muted).Margin(4, 10, 4, 10)
 		ui.Scroll(c.Key("split-side-episode-list")).MaxHeight(300).Shrink(0).Gap(1).Children(func() {
@@ -344,42 +347,16 @@ func (a *app) sideVolumeButton(c *ui.Context) {
 		}
 		a.setSideVolume(v, !silent)
 	}
-
-	hover := b.Hovered() || a.split.volumeHeld
-	if bb := b.Bounds(); bb.W > 0 && a.split.volumeRect.W > 0 {
-		px, py, _ := b.PointerPosition()
-		hover = hover || nearby(a.split.volumeRect, bb.X+px, bb.Y+py, 12)
-	}
-	switch {
-	case hover:
-		a.split.menu = sideMenuVolume
-	case a.split.menu == sideMenuVolume:
-		a.split.menu = sideMenuNone
-	}
-	if !hover {
-		a.split.volumeRect, a.split.volumeHeld = ui.Rect{}, false
-	}
 	open := a.split.menu == sideMenuVolume
-	barMenuRect(c, "split-side-volume-menu", b, &open, 48, func() {
-		v := onOff(a.split.sideMuted, 0, a.sideVolume())
-		ui.Text(c, strconv.Itoa(int(math.Round(v*100)))).FontSize(12).TextColor(vid.text).AlignSelf(ui.Center).Margin(4, 0)
-		const knob, track = 14, 4
-		sl := ui.SliderBase(c.Key("split-side-volume-slider"), &v, 0, 1).Vertical().Size(knob+12, 110).PaddingY(knob / 2).Step(0.01).
-			AlignSelf(ui.Center).FocusRing(false).Label(tl("副栏音量大小"))
-		_, a.split.volumeHeld = sl.PressedButton()
-		if sl.Changed() {
+	a.volumeMenu(c, "split-side-volume-menu", b, &open, a.nudgeSideVolume, func() {
+		if v, ok := a.volumeControl(c, "split-side-volume", "副栏音量大小", onOff(a.split.sideMuted, 0, a.sideVolume()), &a.bar().held); ok {
 			a.setSideVolume(v, false)
 		}
-		sl.Draw(func(p *ui.Painter, r ui.Rect) {
-			top, foot := r.Y+knob/2, r.Y+r.H-knob/2
-			x := r.X + (r.W-track)/2
-			y := foot - (foot-top)*float32(v)
-			p.Fill(ui.Rect{X: x, Y: top - track/2, W: track, H: foot - top + track}, ui.RGBA(255, 255, 255, 0.2), track/2)
-			p.Fill(ui.Rect{X: x, Y: y, W: track, H: foot - y + track/2}, vid.accent, track/2)
-			p.Fill(ui.Rect{X: r.X + (r.W-knob)/2, Y: y - knob/2, W: knob, H: knob}, white, knob/2)
-		})
-	}, &a.split.volumeRect)
-	if !open && a.split.menu == sideMenuVolume {
+	})
+	switch {
+	case open:
+		a.split.menu = sideMenuVolume
+	case a.split.menu == sideMenuVolume:
 		a.split.menu = sideMenuNone
 	}
 }

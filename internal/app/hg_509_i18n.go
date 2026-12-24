@@ -3,6 +3,7 @@ package app
 // Register English translations for MyHongguo multi-season grouping and
 // waterfall layout controls (#509) without modifying i18n_en.go.
 func init() {
+	enText["已看完：%d 部，共 %d 集"] = "Watched: %d dramas, %d episodes"
 	entries := map[string]string{
 		"列表视图":                "List view",
 		"瀑布流":                 "Waterfall",

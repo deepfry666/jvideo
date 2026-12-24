@@ -2,6 +2,7 @@ package app
 
 import (
 	"bytes"
+	"cmp"
 	_ "embed"
 	"errors"
 	"fmt"
@@ -705,7 +706,7 @@ func (a *app) releaseAllDouyinSlots() {
 	for _, p := range a.pages {
 		releasePage(p)
 	}
-	for _, p := range []*page{a.feed, a.picks, a.follow, a.friends, a.live, a.drama, a.lv.page} {
+	for _, p := range []*page{a.feed, a.appFeed, a.picks, a.follow, a.friends, a.live, a.drama, a.lv.page} {
 		releasePage(p)
 	}
 	for _, p := range a.tabPages {
@@ -903,15 +904,78 @@ func (a *app) scheduleTrayMemoryTrim() {
 type trayHandle interface {
 	OnClick(fn func()) func()
 	OnRightClick(fn func()) func()
+	OnVisibleChange(fn func(bool)) func()
 	SetMenu(m *mygo.Menu)
 	SetIcon([]byte, bool) error
 	SetToolTip(tip string)
+	Visible() bool
+	Occluded() bool
+	SetVisible(bool)
 	PopUpMenu()
 	Destroy()
 }
 
 func defaultNewTray() (trayHandle, error) {
-	return mygo.NewTray(mygo.TrayOptions{Icon: trayPNG, ToolTip: tl("Jvideo（后台运行）")})
+	opts := mygo.TrayOptions{Icon: trayPNG, ToolTip: tl("Jvideo（后台运行）")}
+	if runtime.GOOS == "darwin" {
+		// A stable name lets macOS keep the icon's place and visibility
+		// across launches (upstream #1214).
+		opts.ID = "main"
+	}
+	return mygo.NewTray(opts)
+}
+
+func (a *app) setDockVisible(visible bool) {
+	switch {
+	case a.setDockVisFn != nil:
+		a.setDockVisFn(visible)
+	case a.win == nil:
+	case visible:
+		mygo.App.Dock.Show()
+	default:
+		mygo.App.Dock.Hide()
+	}
+}
+
+// trayReachable reports whether the tray icon can be clicked: macOS's menu
+// bar settings may suppress it, and a MacBook's notch cover it (#200).
+func (a *app) trayReachable() bool {
+	return a.tray != nil && a.tray.Visible() && !a.tray.Occluded()
+}
+
+// hideDock hides the Dock icon with the window, unless it is then the only
+// way back: the tray icon out of reach, and no 老板键 having hidden the
+// window. A new icon is looked at again once the menu bar has laid it out.
+func (a *app) hideDock() {
+	if !a.bossHidden && !a.trayReachable() {
+		log.Printf("jvideo: tray icon out of reach; keeping the Dock icon")
+		return
+	}
+	a.setDockVisible(false)
+	if !a.bossHidden && (runtime.GOOS == "darwin" && a.win != nil || a.trayCheckWait > 0) {
+		a.cancelTrayVisCheck()
+		a.trayVisTimer = time.AfterFunc(cmp.Or(a.trayCheckWait, 400*time.Millisecond), func() {
+			a.post(func() {
+				a.trayVisTimer = nil
+				a.restoreDockIfTrayLost()
+			})
+		})
+	}
+}
+
+func (a *app) restoreDockIfTrayLost() {
+	if a.inTray && !a.bossHidden && !a.quitting && !a.trayReachable() {
+		log.Printf("jvideo: tray icon went out of reach; showing the Dock icon")
+		a.cancelTrayVisCheck()
+		a.setDockVisible(true)
+	}
+}
+
+func (a *app) cancelTrayVisCheck() {
+	if a.trayVisTimer != nil {
+		a.trayVisTimer.Stop()
+		a.trayVisTimer = nil
+	}
 }
 
 func (a *app) dmUnread() int {
@@ -933,6 +997,9 @@ func (a *app) trayToolTip() string {
 
 func (a *app) ensureTray() error {
 	if a.tray != nil {
+		if !a.tray.Visible() {
+			a.tray.SetVisible(true)
+		}
 		a.tray.SetToolTip(a.trayToolTip())
 		return nil
 	}
@@ -948,8 +1015,12 @@ func (a *app) ensureTray() error {
 		return err
 	}
 	a.tray = tray
+	if !tray.Visible() {
+		tray.SetVisible(true)
+	}
 	tray.SetToolTip(a.trayToolTip())
 	tray.OnClick(a.showFromTray)
+	tray.OnVisibleChange(func(bool) { a.post(a.restoreDockIfTrayLost) })
 	tray.OnRightClick(func() {
 		tray.SetMenu(mygo.NewMenu(a.trayMenuItems()))
 		defer tray.SetMenu(nil)
@@ -1011,9 +1082,13 @@ func (a *app) setAlwaysShowTray(on bool) {
 		}
 	}
 	a.syncTray()
+	if on && a.tray != nil && !a.trayReachable() {
+		a.toast = "菜单栏没有显示托盘图标，请在「系统设置 → 菜单栏」里允许 Jvideo，或减少刘海旁的图标"
+	}
 }
 
 func (a *app) destroyTray() {
+	a.cancelTrayVisCheck()
 	if a.tray == nil {
 		return
 	}
@@ -1176,8 +1251,8 @@ func (a *app) hideToTrayWithMode(keepPlaying, requireTray bool) bool {
 		a.setPip(false)
 		if a.win != nil {
 			a.win.Hide()
-			mygo.App.Dock.Hide()
 		}
+		a.hideDock()
 		a.syncNowPlaying()
 		a.syncFollowAway()
 		return true
@@ -1187,8 +1262,8 @@ func (a *app) hideToTrayWithMode(keepPlaying, requireTray bool) bool {
 	a.syncFollowAway()
 	if a.win != nil {
 		a.win.Hide()
-		mygo.App.Dock.Hide()
 	}
+	a.hideDock()
 	a.scheduleTrayMemoryTrim()
 	return true
 }
@@ -1203,9 +1278,8 @@ func (a *app) restoreExternalTray() {
 	a.setInTray(false)
 	a.trayHibernated = false
 	a.cancelTrayMemoryTrim()
-	if a.win != nil {
-		mygo.App.Dock.Show()
-	}
+	a.cancelTrayVisCheck()
+	a.setDockVisible(true)
 	a.awayMainOff = false
 	a.awayMainMin = a.win != nil && a.win.IsMinimized()
 	a.syncFollowAway()
@@ -1235,8 +1309,9 @@ func (a *app) showFromTray() {
 	a.setInTray(false)
 	a.trayHibernated = false
 	a.cancelTrayMemoryTrim()
+	a.cancelTrayVisCheck()
+	a.setDockVisible(true)
 	if a.win != nil {
-		mygo.App.Dock.Show()
 		a.win.Show()
 		a.win.Restore()
 		a.win.Focus()

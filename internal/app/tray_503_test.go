@@ -19,6 +19,9 @@ type fakeTray struct {
 	tip          string
 	popUps       int
 	destroyed    bool
+
+	onVisible                func(bool)
+	hidden, blocked, covered bool // as macOS may leave it, for good when blocked
 }
 
 func (f *fakeTray) OnClick(fn func()) func() {
@@ -34,8 +37,15 @@ func (f *fakeTray) OnRightClick(fn func()) func() {
 func (f *fakeTray) SetIcon(icon []byte, _ bool) error { f.icon = icon; return nil }
 func (f *fakeTray) SetMenu(m *mygo.Menu)              { f.menu = m }
 func (f *fakeTray) SetToolTip(tip string)             { f.tip = tip }
-func (f *fakeTray) PopUpMenu()                        { f.popUps++ }
-func (f *fakeTray) Destroy()                          { f.destroyed = true }
+func (f *fakeTray) OnVisibleChange(fn func(bool)) func() {
+	f.onVisible = fn
+	return func() { f.onVisible = nil }
+}
+func (f *fakeTray) Visible() bool      { return !f.hidden && !f.destroyed }
+func (f *fakeTray) Occluded() bool     { return f.covered || !f.Visible() }
+func (f *fakeTray) SetVisible(on bool) { f.hidden = !on || f.blocked }
+func (f *fakeTray) PopUpMenu()         { f.popUps++ }
+func (f *fakeTray) Destroy()           { f.destroyed = true }
 
 func fakeTrayFactory() (func() (trayHandle, error), *[]*fakeTray) {
 	var created []*fakeTray

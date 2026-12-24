@@ -20,6 +20,7 @@ import sys
 import time
 import urllib.error
 import urllib.request
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 API = "https://api.github.com"
@@ -31,7 +32,7 @@ BASELINE = {
     "hg_config_rev": 2,
 }
 STATE_FILE = Path(os.environ.get("JVIDEO_RADAR_STATE") or Path.home() / ".config/jvideo/upstream-radar.json")
-HG_CONFIG_URL = "https://dl.imclawd.tech/mydouyin/hg-playback.json"
+HG_CONFIG_URL = "https://mydouyin.pages.dev/mydouyin/hg-playback.json"
 DEPS = {
     "openhongguo": ("github.com/beilunyang/openhongguo", "P0"),
     "mygo": ("github.com/egoist/mygo", "P1"),
@@ -136,6 +137,7 @@ def modules_for(files: list[str], scopes: set[str]) -> list[str]:
         ("弹幕", r"danmaku|\bdanmaku\b"),
         ("网易云", r"netease"),
         ("番茄", r"internal/fq/|internal/sign/fq/|internal/app/fq_|\bfq\b|\bfanqie\b"),
+        ("微信读书", r"builtin/weread/|\bweread\b"),
         ("更新/安装", r"\bupdate\b|installer|internal/app/update"),
     ]
     for name, pattern in rules:
@@ -263,8 +265,10 @@ def main() -> int:
             if len(cmp["commits"]) < 100:
                 break
             page += 1
-    for c in commits:
-        detail = gh.get(f"/repos/{UPSTREAM}/commits/{c['sha']}")
+    # 逐个提交取改动文件：并行请求，结果仍按提交顺序处理
+    with ThreadPoolExecutor(max_workers=8) as pool:
+        details = list(pool.map(lambda c: gh.get(f"/repos/{UPSTREAM}/commits/{c['sha']}"), commits))
+    for detail in details:
         files = [f["filename"] for f in detail.get("files", [])]
         res = classify_commit(detail, files)
         if res:

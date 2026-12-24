@@ -170,47 +170,25 @@ func (w *WarmVideo) OpenContext(ctx context.Context, _ bool) (*Live, error) {
 	return trackLive(openWithReaderFallback(ctx, w.source, pu, rel, true, w.opts))
 }
 
-// A preload stops at 256 KiB even halfway through moov. Finish the index
-// only when opening the video, before either player sees the route. Otherwise
-// MF plays both tracks and stalls the picture on every rate change (#716).
+// A preload on a slow link stops short of a long video's moov. Finish the
+// index only when opening the video, before either player sees the route.
+// Otherwise MF plays both tracks and stalls the picture on every rate change
+// (#716).
 func (r *proxyRoute) finishPreloadedMP4(ctx context.Context) {
 	if r == nil || r.mp4 != nil || r.slowMP4 || r.passthrough || r.plan != nil ||
-		!r.headRanges || len(r.headData) != vodHeadCacheSize || r.headTotal <= vodHeadCacheSize {
+		!r.headRanges || int64(len(r.headData)) >= r.headTotal {
 		return
 	}
 	ctx, cancel := context.WithTimeout(ctx, vodPreflightIdle)
 	defer cancel()
-	tail := &mp4IndexTail{ctx: ctx, route: r}
+	tail := &mp4IndexTail{ctx: ctx, route: r, from: int64(len(r.headData))}
 	moov, head := mp4ProgressiveMoov(r.headData, uint64(r.headTotal), tail, mp4SplitMaxHead)
-	if tail.body == nil {
+	if !tail.close() {
 		return
 	}
-	tail.body.Close()
 	if moov.size != 0 {
 		r.mp4 = newMP4Split(r, head, r.headTotal, r.openMP4Range)
 	}
-}
-
-// Open one range lazily. A complete but unsupported index or a trailing
-// moov needs no extra request.
-type mp4IndexTail struct {
-	ctx   context.Context
-	route *proxyRoute
-	body  io.ReadCloser
-}
-
-func (t *mp4IndexTail) Read(p []byte) (int, error) {
-	if t.body == nil {
-		r := t.route
-		body, err := r.openMP4Range(t.ctx, int64(len(r.headData)), min(r.headTotal, mp4SplitMaxHead)-1)
-		if err != nil {
-			return 0, err
-		}
-		t.body = body
-	}
-	n, err := t.body.Read(p)
-	t.route.noteBytes(n)
-	return n, err
 }
 
 // Both presenters share Live's seek, rate, audio and shutdown protocol.
@@ -781,7 +759,7 @@ func (l *Live) Play() {
 	vol := l.volumeLocked()
 	vp := l.unlockPinned()
 	defer l.unpin()
-	vp.SetMuted(muted)
+	vp.SetMuted(false)
 	vp.SetVolume(vol)
 	vp.SetRate(speed)
 	if !waiting {
@@ -849,7 +827,7 @@ func (l *Live) SetSpeed(speed float64) {
 		l.split.onSpeedChange(speed)
 		l.split.pacedDiag = false
 		if l.split.p != nil {
-			l.split.setSpeed(speed)
+			l.split.setSpeed(speed, speed)
 		}
 	}
 	// A paused player takes the speed when it plays: the preloaded ones
@@ -879,7 +857,7 @@ func (l *Live) SetMuted(muted bool) {
 	vol := l.volumeLocked()
 	vp := l.unlockPinned()
 	defer l.unpin()
-	vp.SetMuted(muted)
+	vp.SetMuted(false)
 	vp.SetVolume(vol)
 }
 
@@ -1267,34 +1245,51 @@ func (l *Live) Close() error {
 		restoreVP = l.restore.vp
 		l.restore = nil
 	}
-	// The engine shuts down on the thread of the last call on it: this one,
-	// the UI thread for a player it showed, unless a call is still under way
-	// (unlockPinned). mygo's VideoPlayer has no lock, and the frame after this
-	// still sweeps the old player (unseen -> Pause), so closing it from
-	// another goroutine could free the engine under that Pause.
+	// Detach engine-backed players synchronously on the caller's thread so
+	// mygo's next UI frame sweep never touches them, then run Media Foundation
+	// shutdown on a background COM worker (#1087). l.group.done(l) runs after
+	// teardown finishes so ShutdownPlayback drains every detached engine.
 	l.afterPins = append(l.afterPins, func() {
-		if split != nil {
-			split.close()
+		var releaseVP, releaseRestored func()
+		if d, ok := engineOf(vp); ok {
+			releaseVP = d.Detach()
+			vp = nil
 		}
-		if fallback != nil {
-			fallback.close()
+		if d, ok := engineOf(restoreVP); ok {
+			releaseRestored = d.Detach()
+			restoreVP = nil
 		}
-		if restoreVP != nil {
-			closeWindowsPlayer(restoreVP)
-		}
-		// Release an idle reader immediately. A busy reader closes after Next.
-		if p, ok := vp.(*SourcePlayer); ok {
-			if v, ok := p.dec.VideoSeeker.(*VideoDecoder); ok && v.mu.TryLock() {
-				v.closeLocked()
-				v.mu.Unlock()
+		finish := func() {
+			if split != nil {
+				split.close()
+			}
+			if fallback != nil {
+				fallback.close()
+			}
+			if restoreVP != nil {
+				closeWindowsPlayer(restoreVP)
+			}
+			// Release an idle reader immediately. A busy reader closes after Next.
+			if p, ok := vp.(*SourcePlayer); ok {
+				if v, ok := p.dec.VideoSeeker.(*VideoDecoder); ok && v.mu.TryLock() {
+					v.closeLocked()
+					v.mu.Unlock()
+				}
+			}
+			if vp != nil {
+				closeWindowsPlayer(vp)
+			}
+			closeDetachedWindowsPlayer(releaseRestored)
+			closeDetachedWindowsPlayer(releaseVP)
+			if l.group != nil {
+				l.group.done(l)
 			}
 		}
-		if vp != nil {
-			closeWindowsPlayer(vp)
+		if releaseVP != nil || releaseRestored != nil {
+			go finish()
+			return
 		}
-		if l.group != nil {
-			l.group.done(l)
-		}
+		finish()
 	})
 	l.pins++
 	l.mu.Unlock()
@@ -1353,6 +1348,7 @@ var (
 
 	mfMediaTypeVideo   = mfGUID{0x73646976, 0x0000, 0x0010, [8]byte{0x80, 0x00, 0x00, 0xaa, 0x00, 0x38, 0x9b, 0x71}}
 	mfMediaTypeAudio   = mfGUID{0x73647561, 0x0000, 0x0010, [8]byte{0x80, 0x00, 0x00, 0xaa, 0x00, 0x38, 0x9b, 0x71}}
+	mfVideoFormatNV12  = mfGUID{0x3231564e, 0x0000, 0x0010, [8]byte{0x80, 0x00, 0x00, 0xaa, 0x00, 0x38, 0x9b, 0x71}}
 	mfVideoFormatRGB32 = mfGUID{0x00000016, 0x0000, 0x0010, [8]byte{0x80, 0x00, 0x00, 0xaa, 0x00, 0x38, 0x9b, 0x71}}
 	mfAudioFormatFloat = mfGUID{0x00000003, 0x0000, 0x0010, [8]byte{0x80, 0x00, 0x00, 0xaa, 0x00, 0x38, 0x9b, 0x71}}
 )
@@ -1450,6 +1446,21 @@ func ensureMF() error {
 	return g.mfErr
 }
 
+type detachablePlayer interface {
+	Detach() func()
+}
+
+// engineOf is vp as a player whose shutdown can leave the UI thread. A
+// SourcePlayer only embeds one to draw with: its reader closes by itself and
+// removes its files as it does.
+func engineOf(vp windowsPlayer) (detachablePlayer, bool) {
+	if _, ok := vp.(*SourcePlayer); ok {
+		return nil, false
+	}
+	d, ok := vp.(detachablePlayer)
+	return d, ok
+}
+
 // A canceled open or shutdown can release an engine on a Go worker
 // that never entered COM. Keep the UI thread's existing STA intact.
 func closeWindowsPlayer(vp windowsPlayer) {
@@ -1459,6 +1470,45 @@ func closeWindowsPlayer(vp windowsPlayer) {
 		VideoDiagf("player close: %v", err)
 	}
 	vp.Close()
+}
+
+func closeDetachedWindowsPlayer(release func()) {
+	if release == nil {
+		return
+	}
+	if leave, err := enterMediaCOM(); err == nil {
+		defer leave()
+	} else {
+		VideoDiagf("player close: %v", err)
+	}
+	release()
+}
+
+// closeWindowsPlayerAsync detaches vp synchronously on the caller's thread so
+// the UI loop never touches its engine again, and finishes Media Foundation
+// teardown on a background COM worker tracked by playbackGroup (#1087).
+func closeWindowsPlayerAsync(vp windowsPlayer) {
+	if vp == nil {
+		return
+	}
+	d, ok := engineOf(vp)
+	if !ok {
+		closeWindowsPlayer(vp)
+		return
+	}
+	release := d.Detach()
+	if release == nil {
+		return
+	}
+	done := playback.beginJob()
+	if done == nil {
+		closeDetachedWindowsPlayer(release)
+		return
+	}
+	go func() {
+		defer done()
+		closeDetachedWindowsPlayer(release)
+	}()
 }
 
 // Media calls move between Go workers. Balance S_OK and S_FALSE
@@ -1603,6 +1653,7 @@ type VideoDecoder struct {
 	w, h    int // the size of the pictures the reader puts out now
 	rows    int // the rows of each in its buffer, the decoder's padding with them
 	stride  int32
+	nv12    bool // the reader puts out NV12, else RGB32
 	at      time.Duration
 	queued  ui.VideoFrame
 	closed  bool
@@ -1628,18 +1679,15 @@ func (v *VideoDecoder) openLocked() error {
 	mfCall(reader, vtSRSetStreamSelection, mfAllStreams, 0)
 	mfCall(reader, vtSRSetStreamSelection, mfFirstVideoStream, 1)
 
-	var mt uintptr
-	if hr, _, _ := procMFCreateMediaType.Call(uintptr(unsafe.Pointer(&mt))); mfFailed(hr) {
-		mfRelease(&reader)
-		return fmt.Errorf("media: MFCreateMediaType failed (%#x)", uint32(hr))
-	}
-	mfCall(mt, vtAttrSetGUID, uintptr(unsafe.Pointer(&mfMTMajorType)), uintptr(unsafe.Pointer(&mfMediaTypeVideo)))
-	mfCall(mt, vtAttrSetGUID, uintptr(unsafe.Pointer(&mfMTSubtype)), uintptr(unsafe.Pointer(&mfVideoFormatRGB32)))
-	hr := mfCall(reader, vtSRSetCurrentMediaType, mfFirstVideoStream, 0, mt)
-	mfRelease(&mt)
-	if mfFailed(hr) {
-		mfRelease(&reader)
-		return fmt.Errorf("media: set RGB32 output failed (%#x)", uint32(hr))
+	// Media Foundation turns pictures into RGB32 on one core, 21 to 48 of
+	// them a second at 1080p, which held a video under its speed (#1419).
+	// NV12 is what the decoder makes; yuvPicture converts it.
+	v.nv12 = setVideoOutput(reader, &mfVideoFormatNV12) == nil
+	if !v.nv12 {
+		if err := setVideoOutput(reader, &mfVideoFormatRGB32); err != nil {
+			mfRelease(&reader)
+			return err
+		}
 	}
 
 	v.reader = reader
@@ -1650,10 +1698,28 @@ func (v *VideoDecoder) openLocked() error {
 	return nil
 }
 
+func setVideoOutput(reader uintptr, format *mfGUID) error {
+	var mt uintptr
+	if hr, _, _ := procMFCreateMediaType.Call(uintptr(unsafe.Pointer(&mt))); mfFailed(hr) {
+		return fmt.Errorf("media: MFCreateMediaType failed (%#x)", uint32(hr))
+	}
+	defer mfRelease(&mt)
+	mfCall(mt, vtAttrSetGUID, uintptr(unsafe.Pointer(&mfMTMajorType)), uintptr(unsafe.Pointer(&mfMediaTypeVideo)))
+	mfCall(mt, vtAttrSetGUID, uintptr(unsafe.Pointer(&mfMTSubtype)), uintptr(unsafe.Pointer(format)))
+	if hr := mfCall(reader, vtSRSetCurrentMediaType, mfFirstVideoStream, 0, mt); mfFailed(hr) {
+		return fmt.Errorf("media: set video output failed (%#x)", uint32(hr))
+	}
+	return nil
+}
+
 // refreshFormatLocked reads the size and stride of the pictures the reader
 // puts out, which change with the stream's resolution.
 func (v *VideoDecoder) refreshFormatLocked() {
-	v.w, v.h, v.rows, v.stride = v.f.W, v.f.H, v.f.H, int32(v.f.W*4)
+	pixel := 4 // bytes
+	if v.nv12 {
+		pixel = 1
+	}
+	v.w, v.h, v.rows, v.stride = v.f.W, v.f.H, v.f.H, int32(v.f.W*pixel)
 	var cur uintptr
 	if mfFailed(mfCall(v.reader, vtSRGetCurrentMediaType, mfFirstVideoStream, uintptr(unsafe.Pointer(&cur)))) || cur == 0 {
 		return
@@ -1662,7 +1728,7 @@ func (v *VideoDecoder) refreshFormatLocked() {
 	var sz uint64
 	if !mfFailed(mfCall(cur, vtAttrGetUINT64, uintptr(unsafe.Pointer(&mfMTFrameSize)), uintptr(unsafe.Pointer(&sz)))) {
 		if w, h := int(sz>>32), int(uint32(sz)); w > 0 && h > 0 && w <= 8192 && h <= 8192 {
-			v.w, v.h, v.rows, v.stride = w, h, h, int32(w*4)
+			v.w, v.h, v.rows, v.stride = w, h, h, int32(w*pixel)
 		}
 	}
 	// The frame size counts the padding: 640x368 for a 640x360 video. Its
@@ -1840,6 +1906,26 @@ func (v *VideoDecoder) readFrameLocked(target time.Duration) (ui.VideoFrame, tim
 		}
 
 		w, h := v.w, v.h
+		srcBytes := unsafe.Slice((*byte)(mfCPtr(dataPtr)), int(curLen))
+		if v.nv12 {
+			stride := int(v.stride)
+			luma := stride * v.rows
+			if stride < w || len(srcBytes) < luma+stride*((h+1)/2) {
+				mfCall(buf, vtBufUnlock)
+				mfRelease(&buf)
+				return ui.VideoFrame{}, 0, errors.New("media: the decoder gave a short picture")
+			}
+			// As Media Foundation's own RGB32 does, whatever the file is
+			// marked as: the same pixels at every size tried on Windows 11.
+			colors := bt709
+			if h <= 576 {
+				colors = bt601
+			}
+			img := yuvPicture{y: srcBytes, u: srcBytes[luma:], v: srcBytes[luma+1:], strideY: stride, strideC: stride, stepC: 2, w: w, h: h}.rgba(colors)
+			mfCall(buf, vtBufUnlock)
+			mfRelease(&buf)
+			return ui.VideoFrame{Image: img, Duration: dur}, at, nil
+		}
 		img := image.NewRGBA(image.Rect(0, 0, w, h))
 		stride := int(v.stride)
 		absStride := stride
@@ -1849,7 +1935,6 @@ func (v *VideoDecoder) readFrameLocked(target time.Duration) (ui.VideoFrame, tim
 		if absStride < w*4 {
 			absStride = w * 4
 		}
-		srcBytes := unsafe.Slice((*byte)(mfCPtr(dataPtr)), int(curLen))
 		for y := 0; y < h; y++ {
 			srcY := y
 			if stride < 0 { // bottom-up: the buffer's first row is the padded picture's last
@@ -1906,7 +1991,8 @@ type AudioDecoder struct {
 	f       *File
 	reader  uintptr
 	at      time.Duration
-	pending []float32
+	pcm     []float32 // the last sample decoded
+	pending []float32 // what Read has not given of pcm
 	eos     bool
 	closed  bool
 	finish  func()
@@ -1957,7 +2043,11 @@ func (a *AudioDecoder) openLocked() error {
 func configureAudioReader(reader uintptr) error {
 	mfCall(reader, vtSRSetStreamSelection, mfAllStreams, 0)
 	mfCall(reader, vtSRSetStreamSelection, mfFirstAudioStream, 1)
+	return setAudioOutput(reader)
+}
 
+// setAudioOutput asks reader for float32 stereo PCM at sampleRate.
+func setAudioOutput(reader uintptr) error {
 	var mt uintptr
 	if hr, _, _ := procMFCreateMediaType.Call(uintptr(unsafe.Pointer(&mt))); mfFailed(hr) {
 		return fmt.Errorf("media: MFCreateMediaType failed (%#x)", uint32(hr))
@@ -1973,6 +2063,60 @@ func configureAudioReader(reader uintptr) error {
 		return fmt.Errorf("media: set float32 audio output failed (%#x)", uint32(hr))
 	}
 	return nil
+}
+
+// audioOutputChanged answers mfStreamFlagCurrentTypeChanged: the sound turned
+// out to be in another format than its header said, or changed on the way (an
+// AAC-LC track of 24 kHz, HE-AAC's SBR and PS coming and going), and reader
+// gives it unconverted from the sample that carries the flag on. It returns
+// that sample's channels and rate, and asks for ours again for the next ones.
+// The channels are 0 where that sample is not float32, to be left out: 16-bit
+// PCM read as float32 is a loud burst.
+func audioOutputChanged(reader uintptr) (channels, rate int, err error) {
+	var mt uintptr
+	if hr := mfCall(reader, vtSRGetCurrentMediaType, mfFirstAudioStream, uintptr(unsafe.Pointer(&mt))); mfFailed(hr) || mt == 0 {
+		return 0, 0, fmt.Errorf("media: read the changed audio format failed (%#x)", uint32(hr))
+	}
+	var ch, hz, bits uint32
+	mfCall(mt, vtAttrGetUINT32, uintptr(unsafe.Pointer(&mfMTAudioNumChannels)), uintptr(unsafe.Pointer(&ch)))
+	mfCall(mt, vtAttrGetUINT32, uintptr(unsafe.Pointer(&mfMTAudioSamplesPerSec)), uintptr(unsafe.Pointer(&hz)))
+	mfCall(mt, vtAttrGetUINT32, uintptr(unsafe.Pointer(&mfMTAudioBitsPerSample)), uintptr(unsafe.Pointer(&bits)))
+	mfRelease(&mt)
+	if ch == 0 || hz == 0 {
+		return 0, 0, errors.New("media: the changed audio format has no channels or rate")
+	}
+	if bits != 32 {
+		ch = 0
+	}
+	return int(ch), int(hz), setAudioOutput(reader)
+}
+
+// audioSamples reads the float32 PCM in raw as stereo at sampleRate. Only the
+// one sample a change of format comes with is not that already, too short for
+// more than linear interpolation to be heard.
+func audioSamples(dst []float32, raw []byte, channels, rate int) []float32 {
+	if channels == 0 {
+		return dst
+	}
+	at := func(i int) float32 { return math.Float32frombits(binary.LittleEndian.Uint32(raw[i*4:])) }
+	if channels == 2 && rate == sampleRate {
+		for i := range len(raw) / 8 * 2 {
+			dst = append(dst, at(i))
+		}
+		return dst
+	}
+	in := len(raw) / 4 / channels
+	right := min(1, channels-1)
+	for i := range in * sampleRate / rate {
+		pos := float64(i) * float64(rate) / sampleRate
+		k := int(pos)
+		next, t := min(k+1, in-1), float32(pos-float64(k))
+		for _, c := range [2]int{0, right} {
+			a := at(k*channels + c)
+			dst = append(dst, a+(at(next*channels+c)-a)*t)
+		}
+	}
+	return dst
 }
 
 func (a *AudioDecoder) seekLocked(at time.Duration) error {
@@ -2051,6 +2195,14 @@ func (a *AudioDecoder) Read(samples []float32) (int, error) {
 			mfRelease(&sample)
 			return 0, errors.New("media: the audio stream failed to decode")
 		}
+		channels, rate := 2, sampleRate
+		if flags&mfStreamFlagCurrentTypeChanged != 0 {
+			var err error
+			if channels, rate, err = audioOutputChanged(a.reader); err != nil {
+				mfRelease(&sample)
+				return 0, err
+			}
+		}
 		if flags&mfStreamFlagEOS != 0 {
 			if sample == 0 {
 				return 0, io.EOF
@@ -2073,30 +2225,14 @@ func (a *AudioDecoder) Read(samples []float32) (int, error) {
 			mfRelease(&buf)
 			continue
 		}
-		raw := unsafe.Slice((*byte)(mfCPtr(dataPtr)), int(curLen))
-		total := (len(raw) / 4) &^ 1
-		if total == 0 {
-			mfCall(buf, vtBufUnlock)
-			mfRelease(&buf)
-			continue
-		}
-		n := min(total, len(samples))
-		for i := 0; i < n; i++ {
-			samples[i] = math.Float32frombits(binary.LittleEndian.Uint32(raw[i*4:]))
-		}
-		if total > n {
-			rem := total - n
-			if cap(a.pending) < rem {
-				a.pending = make([]float32, rem)
-			} else {
-				a.pending = a.pending[:rem]
-			}
-			for i := 0; i < rem; i++ {
-				a.pending[i] = math.Float32frombits(binary.LittleEndian.Uint32(raw[(n+i)*4:]))
-			}
-		}
+		a.pcm = audioSamples(a.pcm[:0], unsafe.Slice((*byte)(mfCPtr(dataPtr)), int(curLen)), channels, rate)
 		mfCall(buf, vtBufUnlock)
 		mfRelease(&buf)
+		if len(a.pcm) == 0 {
+			continue
+		}
+		n := copy(samples, a.pcm)
+		a.pending = a.pcm[n:]
 		return n, nil
 	}
 }

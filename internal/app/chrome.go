@@ -183,7 +183,7 @@ func (a *app) pinButton(c *ui.Context) ui.Element {
 			}
 		}
 	})
-	return b.Children(func() { pressedIcon(c, b, icon, 16) }).Tooltip(tl(label + " (" + pinKeyName + ")，右键调透明度"))
+	return b.Children(func() { pressedIcon(c, b, icon, 16) }).Tooltip(tl(a.pinTip(label)))
 }
 
 // accountCardW is the card's width, and accountCardPad its own padding: the

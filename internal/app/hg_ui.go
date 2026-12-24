@@ -536,7 +536,7 @@ func (a *app) hgRankRow(c *ui.Context, h *hgApp, idx int, it hg.RankItem) {
 			} else {
 				ui.Box(c).Size(54, 72).Radius(8).Clip().Background(pal.well).Children(func() {
 					if bmp := h.img.getSized(it.CoverURL, thumbEdge); bmp != nil {
-						ui.Image(c, bmp).Absolute().Top(0).Left(0).Right(0).Bottom(0).Fit(ui.Cover).Transition(coverFade)
+						ui.Image(c, bmp).Absolute().Top(0).Left(0).Right(0).Bottom(0).Fit(ui.Cover).Transition(coverFadeFor(bmp))
 					}
 				})
 			}
@@ -721,6 +721,59 @@ type hgTrackCache struct {
 	unread              int
 }
 
+// hgWatchedSummary counts finished dramas/seasons and their total episodes
+// from the already-filtered 已看完 slice so the header matches the 已看完 pill (#1238),
+// deduplicating by SeriesID so the same season is never counted twice (#1277).
+func hgWatchedSummary(done []hgTrackEntry) (dramas, episodes int) {
+	seen := make(map[string]struct{}, len(done))
+	for _, e := range done {
+		if e.SeriesID != "" {
+			if _, dup := seen[e.SeriesID]; dup {
+				continue
+			}
+			seen[e.SeriesID] = struct{}{}
+		}
+		dramas++
+		if n := max(e.EpisodeCount, e.EpisodeIndex); n > 0 {
+			episodes += n
+		}
+	}
+	return dramas, episodes
+}
+
+// hgEnrichRecentEntries fills missing metadata (EpisodeCount when 0, AlbumID,
+// Title, CoverURL and ContentType) on 最近观看 rows from
+// 我的追剧, update snapshots, and detail cache so a drama whose cloud history
+// row omitted episode_cnt or album_id evaluates hgSeriesDone and multi-season
+// grouping consistently with 我的追剧 (#1277).
+func hgEnrichRecentEntries(seen, allFavs []hgTrackEntry, updates map[string]hgTrackSnapshot, details map[string]*hgDetailCacheEntry) {
+	favByID := make(map[string]hgTrackEntry, len(allFavs))
+	for _, f := range allFavs {
+		if f.SeriesID != "" {
+			favByID[f.SeriesID] = f
+		}
+	}
+	for i := range seen {
+		e := &seen[i]
+		if fav, ok := favByID[e.SeriesID]; ok {
+			e.fill(fav.series())
+			e.EpisodeCount = max(e.EpisodeCount, fav.EpisodeCount)
+		}
+		if s, ok := updates[e.SeriesID]; ok {
+			e.EpisodeCount = max(e.EpisodeCount, s.LatestEpisodes)
+		}
+		if d := details[e.SeriesID]; d != nil {
+			e.fill(d.series)
+			e.EpisodeCount = max(e.EpisodeCount, d.series.EpisodeCount, len(d.episodes))
+		}
+	}
+}
+
+func hgWatchedSummaryText(done []hgTrackEntry) string {
+	dramas, episodes := hgWatchedSummary(done)
+	return fmt.Sprintf("已看完：%d 部，共 %d 集", dramas, episodes)
+}
+
 // hgSplitPills draws the available filters with their counts.
 func hgSplitPills[T any](a *app, c *ui.Context, key string, names []string, split [][]T, picked int) int {
 	for i, items := range split {
@@ -756,6 +809,10 @@ func (a *app) hgTrackView(c *ui.Context, h *hgApp) {
 			s := h.updates.byID[e.SeriesID]
 			allFavs[i].EpisodeCount = max(e.EpisodeCount, s.LatestEpisodes)
 			allFavs[i].update = s.badge()
+			if d := h.detailCache[e.SeriesID]; d != nil {
+				allFavs[i].fill(d.series)
+				allFavs[i].EpisodeCount = max(allFavs[i].EpisodeCount, d.series.EpisodeCount, len(d.episodes))
+			}
 		}
 		var counts [3]int
 		counts[hgFavSourceAll] = len(allFavs)
@@ -774,7 +831,10 @@ func (a *app) hgTrackView(c *ui.Context, h *hgApp) {
 			watch.fqSourceFilter = hgFavSourceAll
 		}
 		cache.favs, cache.favGroups = hgSplitTrack(hgFilterFavoritesBySource(allFavs, h.trackSourceFilter))
-		recent, recentGroups := hgSplitTrack(hgMergedHistory(h))
+		cache.favGroups[0] = hgOrderTrackUnwatchedFirst(cache.favGroups[0])
+		seen := hgMergedHistory(h)
+		hgEnrichRecentEntries(seen, allFavs, h.updates.byID, h.detailCache)
+		recent, recentGroups := hgSplitTrack(seen)
 		copy(cache.recent[:], recent[:])
 		copy(cache.recentGroups[:], recentGroups[:])
 		cache.watch = watch
@@ -885,8 +945,10 @@ func (a *app) hgTrackView(c *ui.Context, h *hgApp) {
 				h.trackList = ui.ListState{}
 				h.trackWaterfallList = ui.ListState{}
 			}
+			ui.Text(c, tl(hgWatchedSummaryText(split[2]))).FontSize(12.5).TextColor(pal.muted).SingleLine().Grow(1).Shrink(1).MinWidth(0).PaddingX(4)
+		} else {
+			ui.Spacer(c)
 		}
-		ui.Spacer(c)
 		if tab == 0 && favTotal > 0 {
 			if ui.Button(c.Key("hg-track-check"), tl(onOff(h.updates.busy, "检查中…", "检查更新"))).Disabled(h.updates.busy).Clicked() {
 				a.hgUpdateTick(c, true)
@@ -1020,7 +1082,7 @@ func (a *app) hgListCard(c *ui.Context, h *hgApp, key string, s hg.Series, title
 			openBtn.Children(func() {
 				ui.Box(c).Size(56, 76).Radius(8).Clip().Background(pal.well).Children(func() {
 					if bmp := h.img.getSized(s.CoverURL, thumbEdge); bmp != nil {
-						ui.Image(c, bmp).Absolute().Top(0).Left(0).Right(0).Bottom(0).Fit(ui.Cover).Transition(coverFade)
+						ui.Image(c, bmp).Absolute().Top(0).Left(0).Right(0).Bottom(0).Fit(ui.Cover).Transition(coverFadeFor(bmp))
 					}
 				})
 				ui.Column(c).Gap(6).Grow(1).Shrink(1).MinWidth(0).Children(func() {
@@ -1081,7 +1143,8 @@ func hgSoftTag(c *ui.Context, tag string) {
 // hgInfoDrawerBody is the player drawer's 简介 (#356), the 基本信息 of
 // Hongguo's detail page: score, 追剧 count and episodes, then the synopsis
 // in full, wrapping and scrolling, the tags and the cast.
-func hgInfoDrawerBody(c *ui.Context, s hg.Series) {
+func (a *app) hgInfoDrawerBody(c *ui.Context, h *hgApp, hp *hgPlayer) {
+	s := hp.series
 	ui.Scroll(c.Key("hg-drawer-info")).Grow(1).Padding(14, 14, 16, 14).Gap(14).Children(func() {
 		ui.Row(c).Gap(8).Children(func() {
 			stat := func(value, label string) {
@@ -1106,6 +1169,7 @@ func hgInfoDrawerBody(c *ui.Context, s hg.Series) {
 		if len(s.Actors) > 0 {
 			ui.Text(c, tl("主演："+strings.Join(s.Actors, "、"))).FontSize(12.5).TextColor(pal.muted)
 		}
+		a.hgInfoAuthorSection(c, h, hp)
 	})
 }
 
@@ -1163,7 +1227,7 @@ func (a *app) hgDetailView(c *ui.Context, h *hgApp, p *hgPage) {
 			Background(pal.raised).Border(1, pal.cardBorder).Children(func() {
 			ui.Box(c).Size(172, 230).Radius(12).Clip().Background(pal.well).Children(func() {
 				if bmp := h.img.getSized(s.CoverURL, coverEdge); bmp != nil {
-					ui.Image(c, bmp).Absolute().Top(0).Left(0).Right(0).Bottom(0).Fit(ui.Cover).Transition(coverFade)
+					ui.Image(c, bmp).Absolute().Top(0).Left(0).Right(0).Bottom(0).Fit(ui.Cover).Transition(coverFadeFor(bmp))
 				}
 			})
 
@@ -1197,6 +1261,9 @@ func (a *app) hgDetailView(c *ui.Context, h *hgApp, p *hgPage) {
 						hgSoftTag(c, tag)
 					}
 				})
+
+				// Clickable author pill -> expandable 同作者其他剧集 (#1268)
+				a.hgDetailAuthorPill(c, h, p)
 
 				// Clickable actor pills -> hgPagePerson
 				if len(s.Actors) > 0 {
@@ -1363,6 +1430,9 @@ func (a *app) hgDetailView(c *ui.Context, h *hgApp, p *hgPage) {
 			}
 		})
 
+		// The author's other dramas, asked for only when opened (#208).
+		a.hgDetailAuthorSection(c, h, p)
+
 		// Series reviews section
 		a.hgDetailReviewsSection(c, h, p)
 
@@ -1516,7 +1586,7 @@ func (a *app) hgSeriesCard(c *ui.Context, h *hgApp, s hg.Series) ui.Element {
 			Border(1, onOff(b.Hovered(), pal.cardHoverBd, pal.cardBorder))
 		cover.Children(func() {
 			if bmp := h.img.getSized(s.CoverURL, coverEdge); bmp != nil {
-				ui.Image(c, bmp).Absolute().Top(0).Left(0).Right(0).Bottom(0).Fit(ui.Cover).Transition(coverFade)
+				ui.Image(c, bmp).Absolute().Top(0).Left(0).Right(0).Bottom(0).Fit(ui.Cover).Transition(coverFadeFor(bmp))
 			}
 			if b.Hovered() {
 				ui.Box(c).Absolute().Top(0).Left(0).Right(0).Bottom(0).Background(ui.RGBA(255, 255, 255, 0.06))

@@ -198,19 +198,23 @@ func TestCommentMovingPicturesPlay(t *testing.T) {
 	for i, m := range mids {
 		before[i] = at(m[0], m[1])
 	}
-	// The frames decode in the background: wait for them, the clock held.
-	eventually := func(ok func() bool) {
-		for end := time.Now().Add(5 * time.Second); !ok() && time.Now().Before(end); {
-			time.Sleep(time.Millisecond)
+	// The players decode in the background: keep on until their next frames.
+	next := func(shown func() bool) {
+		for deadline := time.Now().Add(waitLimit); !shown() && time.Now().Before(deadline); time.Sleep(time.Millisecond) {
+			tt.Advance(10 * time.Millisecond)
 			tt.Frame()
 		}
 	}
-	tt.Advance(150 * time.Millisecond)
-	tt.Frame()
-	eventually(func() bool { return green(at(mids[0][0], mids[0][1])) && green(at(mids[2][0], mids[2][1])) })
+	var seen [3]bool // the green frame, which each moving one comes to
+	for _, i := range []int{0, 2} {
+		next(func() bool {
+			seen[i] = seen[i] || green(at(mids[i][0], mids[i][1]))
+			return seen[i]
+		})
+	}
 	for i, name := range []string{"animated WebP", "still PNG", "GIF sticker"} {
 		now := at(mids[i][0], mids[i][1])
-		if moves := i != 1; moves != (now != before[i]) || moves && !green(now) {
+		if moves := i != 1; !moves && now != before[i] || moves && !seen[i] {
 			t.Errorf("%s in the list: %v then %v", name, before[i], now)
 		}
 	}
@@ -225,9 +229,7 @@ func TestCommentMovingPicturesPlay(t *testing.T) {
 	}
 	cx, cy := canvas.X+canvas.W/2, canvas.Y+canvas.H/2
 	was := at(cx, cy)
-	tt.Advance(100 * time.Millisecond)
-	tt.Frame()
-	eventually(func() bool { return at(cx, cy) != was })
+	next(func() bool { return at(cx, cy) != was })
 	if now := at(cx, cy); now == was {
 		t.Errorf("the lightbox's animated WebP stays at %v", now)
 	}

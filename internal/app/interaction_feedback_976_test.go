@@ -45,7 +45,6 @@ func TestTurnToastsShowByDefault976(t *testing.T) {
 		want string
 	}{{ui.KeyZ, "已点赞"}, {ui.KeyZ, "已取消点赞"}, {ui.KeyC, "已收藏"}, {ui.KeyC, "已取消收藏"}} {
 		tt.Key(0, step.key)
-		// Settled too: a second 收藏 is dropped while the first is on its way.
 		waitFor(t, a, tt, func() bool { return tt.HasText(step.want) && !s.liking && !s.saving })
 		tt.Advance(5 * time.Second)
 	}

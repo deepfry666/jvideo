@@ -18,6 +18,10 @@ import (
 // LockedNotice is what a chapter the reader has not bought says.
 const LockedNotice = "这一章需要在微信读书里购买或开通会员后才能读"
 
+// SoldOutNotice is what it says in a book taken off sale, which a membership
+// does not open.
+const SoldOutNotice = "这本书已在微信读书下架，没买过的章节开通会员也不能读，只能看试读"
+
 // ChapterMeta is a chapter in a book's table of contents.
 type ChapterMeta struct {
 	UID   int
@@ -35,6 +39,7 @@ type Chapter struct {
 	Paragraphs []string
 	Images     []Image
 	Locked     bool
+	Notice     string // why it is locked
 	offsets    []int
 }
 
@@ -42,6 +47,7 @@ type Chapter struct {
 type Position struct {
 	ChapterUID int
 	Offset     int // into the chapter, in WeRead's units
+	Progress   int // percent of the book, 0 for a txt book
 	At         time.Time
 }
 
@@ -175,13 +181,14 @@ func (c *Client) Chapter(ctx context.Context, bookID string, uid int) (*Chapter,
 	if err != nil {
 		return nil, err
 	}
-	if _, err := c.BookInfo(ctx, bookID); err != nil { // for its format
+	info, err := c.BookInfo(ctx, bookID) // for its format too
+	if err != nil {
 		return nil, err
 	}
 	c.mu.Lock()
 	txt := c.book(bookID).format == "txt"
 	c.mu.Unlock()
-	ch, err := c.loadText(ctx, bookID, uid, txt)
+	ch, err := c.loadText(ctx, bookID, toc[at], txt)
 	if err != nil {
 		return nil, err
 	}
@@ -192,7 +199,12 @@ func (c *Client) Chapter(ctx context.Context, bookID string, uid int) (*Chapter,
 	if at+1 < len(toc) {
 		ch.Next = toc[at+1].UID
 	}
-	if !ch.Locked {
+	if ch.Locked {
+		ch.Notice = LockedNotice
+		if info.SoldOut {
+			ch.Notice = SoldOutNotice
+		}
+	} else {
 		c.mu.Lock()
 		defer c.mu.Unlock()
 		b := c.book(bookID)
@@ -207,22 +219,27 @@ func (c *Client) Chapter(ctx context.Context, bookID string, uid int) (*Chapter,
 	return ch, nil
 }
 
+// chapterWaits is how long to wait before each further try of a chapter:
+// about a quarter of WeRead's answers come back empty, free chapters too, in
+// runs that asking again at once does not get past (upstream 1334f54).
+var chapterWaits = []time.Duration{300 * time.Millisecond, 700 * time.Millisecond, 1500 * time.Millisecond}
+
 // loadText fetches a chapter's fragments and puts its text together.
-func (c *Client) loadText(ctx context.Context, bookID string, uid int, txt bool) (*Chapter, error) {
+func (c *Client) loadText(ctx context.Context, bookID string, meta ChapterMeta, txt bool) (*Chapter, error) {
 	parts := []string{"e_0", "e_1", "e_3"} // e_2 is the stylesheet
 	if txt {
 		parts = []string{"t_0", "t_1"}
 	}
 	page := "/web/reader/" + encodeE(bookID)
 	var source string
-	for attempt := 0; ; attempt++ {
+	for renewed, tries := false, 0; ; {
 		key := c.sessionKey()
 		bodies := make([]string, len(parts))
 		errs := make([]error, len(parts))
 		var wg sync.WaitGroup
 		for i, part := range parts {
 			wg.Go(func() {
-				bodies[i], errs[i] = c.do(ctx, http.MethodPost, "/web/book/chapter/"+part, fragmentParams(bookID, uid, c.now().Unix()), site+page)
+				bodies[i], errs[i] = c.do(ctx, http.MethodPost, "/web/book/chapter/"+part, fragmentParams(bookID, meta.UID, c.serverNow().Unix()), site+page)
 			})
 		}
 		wg.Wait()
@@ -231,16 +248,25 @@ func (c *Client) loadText(ctx context.Context, bookID string, uid int, txt bool)
 				return nil, err
 			}
 		}
-		joined, code := "", 0
+		joined, code, missing := "", 0, false
 		for _, b := range bodies {
 			text, ec, err := fragment(b)
 			if err != nil {
 				return nil, err
 			}
 			joined += text
+			missing = missing || text == ""
 			if code == 0 {
 				code = ec
 			}
+		}
+		if code == 0 && missing && tries < len(chapterWaits) {
+			// Without one part the rest is half a chapter or garbage.
+			if err := c.wait(ctx, chapterWaits[tries]); err != nil {
+				return nil, err
+			}
+			tries++
+			continue
 		}
 		if code == 0 {
 			source = unscramble(joined)
@@ -249,9 +275,10 @@ func (c *Client) loadText(ctx context.Context, bookID string, uid int, txt bool)
 		if !expired(code) {
 			return nil, &APIError{Code: code}
 		}
-		if attempt > 0 {
+		if renewed {
 			return nil, ErrSignedOut
 		}
+		renewed = true
 		if err := c.renew(ctx, page, key); err != nil {
 			return nil, err
 		}
@@ -261,6 +288,9 @@ func (c *Client) loadText(ctx context.Context, bookID string, uid int, txt bool)
 	switch {
 	case source == "": // nothing at all: not bought
 		ch.Locked = true
+	case txt && strings.HasSuffix(trim(source), "...") && utf16Len(source) < meta.Words/2:
+		// An unbought txt chapter is a few lines of it (176 words of 3078).
+		ch.Locked, ch.Paragraphs = true, splitLines(source)
 	case txt:
 		ch.Paragraphs = splitLines(source)
 	case !strings.Contains(source, "<"): // a few lines of plain text: the preview
@@ -270,6 +300,9 @@ func (c *Client) loadText(ctx context.Context, bookID string, uid int, txt bool)
 	}
 	if len(ch.Paragraphs) == 0 && !ch.Locked {
 		ch.Paragraphs = []string{"（本章没有文字）"}
+		if meta.Words <= 20 && meta.Title != "" { // a part's title page
+			ch.Paragraphs[0] = meta.Title
+		}
 	}
 	ch.offsets = paragraphOffsets(source, ch.Paragraphs, ch.Images)
 	return ch, nil
@@ -299,9 +332,10 @@ func fragment(raw string) (body string, code int, err error) {
 func (c *Client) LastPosition(ctx context.Context, bookID string) (*Position, error) {
 	var out struct {
 		Book *struct {
-			UID    int   `json:"chapterUid"`
-			Offset int   `json:"chapterOffset"`
-			At     int64 `json:"updateTime"`
+			UID      int     `json:"chapterUid"`
+			Offset   int     `json:"chapterOffset"`
+			Progress float64 `json:"progress"`
+			At       int64   `json:"updateTime"`
 		} `json:"book"`
 	}
 	if err := c.get(ctx, "/web/book/getProgress", url.Values{"bookId": {bookID}}, &out); err != nil {
@@ -310,7 +344,7 @@ func (c *Client) LastPosition(ctx context.Context, bookID string) (*Position, er
 	if out.Book == nil || out.Book.UID == 0 {
 		return nil, nil
 	}
-	p := &Position{ChapterUID: out.Book.UID, Offset: out.Book.Offset}
+	p := &Position{ChapterUID: out.Book.UID, Offset: out.Book.Offset, Progress: int(out.Book.Progress)}
 	if out.Book.At > 0 {
 		p.At = time.Unix(out.Book.At, 0)
 	}
@@ -371,13 +405,14 @@ func (c *Client) SavePosition(ctx context.Context, bookID string, uid, paragraph
 	if len(ch.Paragraphs) > 1 {
 		within = float64(p) / float64(len(ch.Paragraphs)-1)
 	}
-	ms, ts, rn := now.UnixMilli(), strconv.FormatInt(now.Unix(), 10), rand.IntN(1000)
+	signedAt := c.serverNow()
+	ms, ts, rn := signedAt.UnixMilli(), strconv.FormatInt(signedAt.Unix(), 10), rand.IntN(1000)
 	body := map[string]any{
 		"appId": appID(userAgent), "b": encodeE(bookID), "c": encodeE(strconv.Itoa(uid)),
 		"ci": toc[at].Index, "co": ch.offsets[p], "sm": utf16Prefix(strings.Join(ch.Paragraphs[p:], ""), 20),
 		"pr": int(math.Round(100 * (float64(at) + within) / float64(len(toc)))),
 		"rt": int(read.Seconds()), "ts": ms, "rn": rn, "sg": sha256hex(fmt.Sprint(ms) + strconv.Itoa(rn) + token),
-		"ct": now.Unix(), "ps": encodeE(ts), "pc": encodeE(ts),
+		"ct": signedAt.Unix(), "ps": encodeE(ts), "pc": encodeE(ts),
 	}
 	signed := make(map[string]string, len(body))
 	for k, v := range body {

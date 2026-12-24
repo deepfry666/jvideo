@@ -28,7 +28,7 @@ func TestAuthorWorksOpenedBrowsesTheAuthor(t *testing.T) {
 			tt := newTester(a)
 			pump := func(what string, want func() bool) {
 				t.Helper()
-				for deadline := time.Now().Add(5 * time.Second); !want(); {
+				for deadline := time.Now().Add(waitLimit); !want(); {
 					if time.Now().After(deadline) {
 						t.Fatalf("timed out waiting for %s", what)
 					}
@@ -37,7 +37,7 @@ func TestAuthorWorksOpenedBrowsesTheAuthor(t *testing.T) {
 						fn()
 					default:
 						tt.Advance(16 * time.Millisecond)
-						time.Sleep(time.Millisecond) // lets the fetch answer on a single core
+						time.Sleep(time.Millisecond) // for what loads in the background
 					}
 				}
 			}

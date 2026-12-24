@@ -18,6 +18,8 @@ type Profile[Enhance, TTS, Subtitle any] struct {
 	IsolatedSearch         map[hub.Source]bool `json:"isolatedSearch,omitempty"`
 	SkipLive               bool                `json:"skipLive,omitempty"`
 	SkipAds                bool                `json:"skipAds,omitempty"`        // 推荐 skips what Douyin marks an ad, 带货 among them (#183)
+	AppFeed                bool                `json:"appFeed,omitempty"`        // App 推荐 in 抖音's dock
+	AppFeedLogin           bool                `json:"appFeedLogin,omitempty"`   // App 推荐 asks as the login in use, not as a guest
 	DouyinFilter           DouyinFilter        `json:"douyinFilter,omitzero"`    // how far SkipAds goes, and 推荐流过滤与屏蔽 (#908, #909)
 	HideDouyinHot          bool                `json:"hideDouyinHot,omitempty"`  // 隐藏抖音热搜: no 热搜 under the search box (#753)
 	QuietLikes             bool                `json:"quietLikes,omitempty"`     // 点赞不计入通知红点 (#766)
@@ -188,6 +190,8 @@ type DMNotifications struct {
 	Quiet   bool   `json:"quiet"`
 	Start   string `json:"start"`
 	End     string `json:"end"`
+	// MarkRead tells Douyin of the chats read here, which their senders may see.
+	MarkRead bool `json:"markRead,omitempty"`
 }
 
 type DouyinFilter struct {

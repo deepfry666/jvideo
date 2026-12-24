@@ -166,7 +166,7 @@ func (s *wrBookSource) content(bookID string, ch *weread.Chapter) *fq.ChapterCon
 		Paragraphs: ch.Paragraphs, Locked: ch.Locked,
 	}
 	if ch.Locked {
-		out.LockReason = weread.LockedNotice
+		out.LockReason = ch.Notice
 	}
 	for _, im := range ch.Images {
 		pic := fq.ChapterImage{URL: im.URL, Ratio: im.Ratio}
@@ -229,6 +229,34 @@ func (s *wrBookSource) start(ctx context.Context, bookID string, saved fq.ShelfI
 	s.ready = content
 	s.mu.Unlock()
 	return wrStart{item: content.ItemID, order: content.Order, paragraph: ch.ParagraphAt(pos.Offset)}, nil
+}
+
+// wrSyncOpenBook moves the open book on to where it was read since on another
+// device, as opening it would.
+func (a *app) wrSyncOpenBook(x *wrApp) {
+	f, bookID, now := a.fq, a.fq.reader.bookID, a.clockNow()
+	if bookID == "" || !x.authInfo.SignedIn || x.sync.bookBusy || now.Sub(x.sync.bookAt) < wrSyncEvery {
+		return
+	}
+	x.sync.bookBusy, x.sync.bookAt = true, now
+	saved, ok := f.shelfLookup(wrSourceID, bookID)
+	if !ok {
+		x.sync.bookBusy = false
+		return
+	}
+	wrRun(a, x, func(ctx context.Context) (wrStart, error) {
+		return x.source.start(ctx, bookID, saved)
+	}, func(at wrStart, err error) {
+		x.sync.bookBusy = false
+		if err != nil || at.paragraph < 0 || !a.fqHosted() || f.reader.bookID != bookID {
+			return
+		}
+		if still, _ := f.shelfLookup(wrSourceID, bookID); fq.LocalReadTime(still).After(fq.LocalReadTime(saved)) {
+			return // read on here meanwhile
+		}
+		a.fqOpenChapterAt(wrSourceID, bookID, at.item, at.order, at.paragraph, false, false)
+		a.toast = "已跳到其他设备读到的位置"
+	})
 }
 
 // wrOpenBook opens a book where it was last read.

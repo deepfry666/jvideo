@@ -1,16 +1,16 @@
 <p align="center">
   <a href="https://jvideo.imfourj.cn/">
     <picture>
-      <source media="(prefers-color-scheme: dark)" srcset="docs/banner-dark.webp">
-      <img src="docs/banner.webp" width="100%" alt="Jvideo：五个平台，一个窗口">
+      <source media="(prefers-color-scheme: dark)" srcset="docs/banner-multi-dark.webp">
+      <img src="docs/banner-multi.webp" width="100%" alt="Jvideo：多个平台，一个窗口">
     </picture>
   </a>
 </p>
 
 <p align="center">
   <a href="https://jvideo.imfourj.cn/"><b>官网</b></a> ·
-  <a href="https://download.imfourj.cn/jvideo/releases/v0.13.1/jvideo-setup-0.13.1-amd64.exe"><b>下载 Windows 版</b></a> ·
-  <a href="https://download.imfourj.cn/jvideo/releases/v0.13.1/jvideo-0.13.1-arm64.dmg"><b>下载 macOS 版</b></a> ·
+  <a href="https://download.imfourj.cn/jvideo/releases/v0.15.0/jvideo-setup-0.15.0-amd64.exe"><b>下载 Windows 版</b></a> ·
+  <a href="https://download.imfourj.cn/jvideo/releases/v0.15.0/jvideo-0.15.0-arm64.dmg"><b>下载 macOS 版</b></a> ·
   <a href="CHANGELOG.md">更新说明</a> ·
   <a href="https://github.com/deepfry666/jvideo/issues">反馈问题</a>
 </p>
@@ -36,10 +36,15 @@
     <td><img src="website/assets/netease.webp" alt="网易云双语歌词"><br><b>网易云音乐</b></td>
   </tr>
   <tr>
-    <td><img src="website/assets/fanqie.webp" alt="番茄小说书城页"><br><b>番茄小说 · 书城</b></td>
-    <td><img src="website/assets/fanqie-reader.webp" alt="番茄小说双页阅读与段评"><br><b>番茄小说 · 双页阅读</b></td>
+    <td><img src="website/assets/fanqie.webp" alt="番茄小说书城页"><br><b>番茄小说</b></td>
+    <td><img src="website/assets/weread.webp" alt="微信读书首页：猜你喜欢与榜单"><br><b>微信读书</b></td>
   </tr>
 </table>
+
+<p align="center">
+  <img src="website/assets/fanqie-reader.webp" alt="双页阅读与段评"><br>
+  <b>双页阅读，段评就在旁边</b>
+</p>
 
 <p align="center">
   <img src="website/assets/search.webp" alt="跨平台搜索：红果、B 站、网易云的结果分组显示"><br>
@@ -65,17 +70,17 @@
 
 | 平台 | 国内直连镜像（不用代理） | GitHub Release |
 | --- | --- | --- |
-| **Windows (x64 安装包)** | [jvideo-setup-0.13.1-amd64.exe](https://download.imfourj.cn/jvideo/releases/v0.13.1/jvideo-setup-0.13.1-amd64.exe) | [GitHub 下载](https://github.com/deepfry666/jvideo/releases/download/v0.13.1/jvideo-setup-0.13.1-amd64.exe) |
-| **macOS (Apple Silicon / M 系列)** | [jvideo-0.13.1-arm64.dmg](https://download.imfourj.cn/jvideo/releases/v0.13.1/jvideo-0.13.1-arm64.dmg) | [GitHub 下载](https://github.com/deepfry666/jvideo/releases/download/v0.13.1/jvideo-0.13.1-arm64.dmg) |
-| **macOS (Intel)** | [jvideo-0.13.1-amd64.dmg](https://download.imfourj.cn/jvideo/releases/v0.13.1/jvideo-0.13.1-amd64.dmg) | [GitHub 下载](https://github.com/deepfry666/jvideo/releases/download/v0.13.1/jvideo-0.13.1-amd64.dmg) |
-| **校验文件 / 版本清单** | [SHA256SUMS.txt](https://download.imfourj.cn/jvideo/releases/v0.13.1/SHA256SUMS.txt) · [latest.json](https://download.imfourj.cn/jvideo/latest.json) | [全部版本](https://github.com/deepfry666/jvideo/releases/latest) |
+| **Windows (x64 安装包)** | [jvideo-setup-0.15.0-amd64.exe](https://download.imfourj.cn/jvideo/releases/v0.15.0/jvideo-setup-0.15.0-amd64.exe) | [GitHub 下载](https://github.com/deepfry666/jvideo/releases/download/v0.15.0/jvideo-setup-0.15.0-amd64.exe) |
+| **macOS (Apple Silicon / M 系列)** | [jvideo-0.15.0-arm64.dmg](https://download.imfourj.cn/jvideo/releases/v0.15.0/jvideo-0.15.0-arm64.dmg) | [GitHub 下载](https://github.com/deepfry666/jvideo/releases/download/v0.15.0/jvideo-0.15.0-arm64.dmg) |
+| **macOS (Intel)** | [jvideo-0.15.0-amd64.dmg](https://download.imfourj.cn/jvideo/releases/v0.15.0/jvideo-0.15.0-amd64.dmg) | [GitHub 下载](https://github.com/deepfry666/jvideo/releases/download/v0.15.0/jvideo-0.15.0-amd64.dmg) |
+| **校验文件 / 版本清单** | [SHA256SUMS.txt](https://download.imfourj.cn/jvideo/releases/v0.15.0/SHA256SUMS.txt) · [latest.json](https://download.imfourj.cn/jvideo/latest.json) | [全部版本](https://github.com/deepfry666/jvideo/releases/latest) |
 
 - **macOS 系统要求与首次打开**：需要 macOS 13 Ventura 及以上（macOS 12 Monterey 及更早版本暂不支持）。安装包目前为 ad-hoc 签名，打开 DMG 拖入「应用程序」后，如遇系统提示「无法验证开发者」或「已损坏」，可在终端执行 `xattr -dr com.apple.quarantine /Applications/Jvideo.app` 或在「系统设置 → 隐私与安全性」中点击「仍要打开」。
 - **Windows SmartScreen 提示**：安装包暂无商业代码签名，若提示「Windows 已保护你的电脑」，点击「更多信息 → 仍要运行」即可。
 - **从 0.2.0 升级**：退出 Jvideo 后运行新版安装器，保留原安装目录即可覆盖安装。从 0.2.1 起可在「设置 → 更新」检查后续版本。
 - **SHA-256 校验**：
-  - macOS：`shasum -a 256 jvideo-0.13.1-arm64.dmg`
-  - Windows PowerShell：`Get-FileHash .\jvideo-setup-0.13.1-amd64.exe -Algorithm SHA256`
+  - macOS：`shasum -a 256 jvideo-0.15.0-arm64.dmg`
+  - Windows PowerShell：`Get-FileHash .\jvideo-setup-0.15.0-amd64.exe -Algorithm SHA256`
 
 ## 内置模式
 
@@ -167,4 +172,4 @@ go test ./internal/...
 
 特别感谢 [MyDouyin](https://github.com/margbug01/MyDouyin) 项目及原作者 [@margbug01](https://github.com/margbug01)。Jvideo 基于 MyDouyin 演进而来，其原生客户端架构、播放引擎与多平台适配工作为本项目奠定了重要基础，衷心感谢原作者的开源贡献与持续维护。
 
-Windows 上的 Opus 音频由 [darui3018823/opus](https://github.com/darui3018823/opus)（BSD-2-Clause，Copyright (c) 2026, darui3018823）解码。
+Windows 上番茄听书的 Opus 音频格式，由开源库 [darui3018823/opus](https://github.com/darui3018823/opus)（BSD-2-Clause，Copyright (c) 2026, darui3018823）解码。

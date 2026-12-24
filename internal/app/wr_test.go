@@ -60,6 +60,8 @@ func wrScramble(text string) string {
 type wrSite struct {
 	mu      sync.Mutex
 	at      int64 // when it was last read there
+	chapter int   // where
+	recent  bool  // 最近阅读 has a book off the shelf
 	reports []map[string]any
 }
 
@@ -80,7 +82,7 @@ func wrChapterText(n int) string {
 
 func newWRTestApp(t *testing.T) (*app, *ui.Tester, *wrSite) {
 	t.Helper()
-	site := &wrSite{at: time.Now().Add(-time.Hour).Unix()}
+	site := &wrSite{at: time.Now().Add(-time.Hour).Unix(), chapter: 2}
 	answer := func(w http.ResponseWriter, v any) { _ = json.NewEncoder(w).Encode(v) }
 	book := map[string]any{"bookId": "42", "title": "测试之书", "author": "某作者", "format": "epub"}
 	mux := http.NewServeMux()
@@ -114,6 +116,8 @@ func newWRTestApp(t *testing.T) (*app, *ui.Tester, *wrSite) {
 	}
 	authed("GET /web/user", func(w http.ResponseWriter, r *http.Request) { answer(w, map[string]any{"name": "读书人"}) })
 	authed("GET /web/shelf/sync", func(w http.ResponseWriter, r *http.Request) {
+		site.mu.Lock()
+		defer site.mu.Unlock()
 		answer(w, map[string]any{"books": []any{book}, "bookProgress": []any{map[string]any{"bookId": "42", "progress": 40, "updateTime": site.at}}})
 	})
 	authed("GET /web/book/info", func(w http.ResponseWriter, r *http.Request) { answer(w, book) })
@@ -125,24 +129,36 @@ func newWRTestApp(t *testing.T) (*app, *ui.Tester, *wrSite) {
 		answer(w, map[string]any{"data": []any{map[string]any{"bookId": "42", "updated": toc}}})
 	})
 	authed("GET /web/book/getProgress", func(w http.ResponseWriter, r *http.Request) {
-		text := wrChapterText(2)
-		off := len([]rune(text[:strings.Index(text, "第2章的第12段")]))
-		answer(w, map[string]any{"book": map[string]any{"chapterUid": 2, "chapterOffset": off, "updateTime": site.at}})
+		site.mu.Lock()
+		defer site.mu.Unlock()
+		text := wrChapterText(site.chapter)
+		off := len([]rune(text[:strings.Index(text, fmt.Sprintf("第%d章的第12段", site.chapter))]))
+		answer(w, map[string]any{"book": map[string]any{"chapterUid": site.chapter, "chapterOffset": off, "progress": 30, "updateTime": site.at}})
+	})
+	authed("GET /api/storyfeed/getRecentBooks", func(w http.ResponseWriter, r *http.Request) {
+		site.mu.Lock()
+		defer site.mu.Unlock()
+		var items []any
+		if site.recent {
+			items = append(items, map[string]any{"reason": "最近阅读", "book": map[string]any{"bookId": "77", "title": "手机上读的书"}})
+		}
+		answer(w, map[string]any{"items": items})
 	})
 	authed("POST /web/book/chapter/{part}", func(w http.ResponseWriter, r *http.Request) {
 		var p map[string]string
 		_ = json.NewDecoder(r.Body).Decode(&p)
-		if r.PathValue("part") != "e_0" {
-			fmt.Fprint(w, "{}")
-			return
-		}
 		// c is e(chapterUid): for one digit, its MD5's head, "32", tail, "01" and the digit.
 		n, _ := strconv.Atoi(p["c"][9:10])
 		text := wrChapterText(n)
 		if n == 3 {
 			text = "只能试读这几行文字，后面的内容需要购买之后才能接着往下看……"
 		}
-		fmt.Fprint(w, wrScramble(text))
+		// Each part leads with the MD5 of what follows.
+		body := wrScramble(text)[32:]
+		k := len(body) / 3
+		part := map[string]string{"e_0": body[:k], "e_1": body[k : 2*k], "e_3": body[2*k:]}[r.PathValue("part")]
+		sum := md5.Sum([]byte(part))
+		fmt.Fprint(w, strings.ToUpper(hex.EncodeToString(sum[:]))+part)
 	})
 	authed("GET /web/getConfig", func(w http.ResponseWriter, r *http.Request) { answer(w, map[string]any{"token": "tok"}) })
 	authed("POST /web/book/read", func(w http.ResponseWriter, r *http.Request) {
@@ -269,6 +285,44 @@ func TestWeReadSignInReadAndReport(t *testing.T) {
 	if a.wr.authInfo.SignedIn || weread.New(weread.Config{SessionFile: filepath.Join(a.wrDir(), "session.json")}).SignedIn() {
 		t.Error("still signed in")
 	}
+}
+
+// What is read on a phone meanwhile shows on coming back: a book off the shelf
+// in 继续阅读, and the open book at the later place.
+func TestWeReadCatchesUpWithPhone(t *testing.T) {
+	a, tt, site := newWRTestApp(t)
+	a.wrOpenBook(weread.Book{ID: "42", Title: "测试之书"})
+	waitFQ(t, a, tt, a.fqHosted, "the book, after signing in")
+	rd := &a.fq.reader
+	waitFQ(t, a, tt, func() bool { return rd.chapter != nil && rd.pendingPara < 0 && rd.itemID == "2" }, "its text")
+
+	a.toast = ""
+	a.wrCameBack()
+	waitFQ(t, a, tt, func() bool { return !a.wr.sync.bookBusy }, "a look at the account")
+	if rd.itemID != "2" || a.toast != "" {
+		t.Fatalf("moved to %s with nothing read elsewhere, toast %q", rd.itemID, a.toast)
+	}
+
+	site.mu.Lock()
+	site.at, site.chapter, site.recent = time.Now().Add(time.Hour).Unix(), 1, true
+	site.mu.Unlock()
+	a.wrCameBack() // too soon to ask again
+	if a.wr.sync.bookBusy {
+		t.Fatal("asked again at once")
+	}
+	a.wr.sync.bookAt = time.Time{}
+	a.wrCameBack()
+	waitFQ(t, a, tt, func() bool {
+		return rd.itemID == "1" && rd.chapter != nil && rd.chapter.ItemID == "1" && rd.pendingPara < 0
+	}, "the phone's place")
+	if got := rd.currentParagraphIndex(); got != 13 {
+		t.Errorf("at paragraph %d, want 13", got)
+	}
+
+	a.wr.sync.at = time.Time{}
+	a.escape()
+	tt.Frame()
+	waitFQ(t, a, tt, func() bool { return tt.HasText("手机上读的书") }, "the phone's book in 继续阅读")
 }
 
 func TestWeReadBrowse(t *testing.T) {

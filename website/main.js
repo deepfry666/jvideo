@@ -91,8 +91,8 @@ const themes = $(".themes"), day = $(".day");
 const pipe = $(".pipe");
 const floats = $$("[data-speed]");
 const final = $(".final");
-// 五个图标的起点（屏宽、屏高比例）、转角、远近
-const spots = [[-.34, -.26, -14, 1.08], [.34, -.26, 10, .88], [-.35, .26, 9, .94], [.34, .26, -11, 1.12], [0, -.36, 6, .96]];
+// 各个图标的起点（屏宽、屏高比例）、转角、远近
+const spots = [[-.34, -.26, -14, 1.08], [.34, -.26, 10, .88], [-.35, .26, 9, .94], [.34, .26, -11, 1.12], [0, -.36, 6, .96], [0, .37, -7, 1]];
 const menu = $(".menu"), toggle = $(".toggle"), totop = $(".totop");
 let box = {}, w = 0, h = 0, narrow = false;
 
@@ -108,7 +108,7 @@ const through = (b, y) => clamp((y - b.top) / (b.height - h || 1));
 
 let frame = 0;
 const tick = () => { frame ||= requestAnimationFrame(() => { frame = 0; update(); }); };
-// 四合一的时间线：四句话依次出现 → 停一下 → 合成一个。滚到就自己放完
+// 多合一的时间线：几句话依次出现 → 停一下 → 合成一个。滚到就自己放完
 const SAY = 1400, HOLD = 800, JOIN = 2200;
 let playing = 0, clock = 0, waiting = false;
 const settled = () => scrollY > box.merge.top - h * .15;

@@ -366,7 +366,7 @@ func (a *app) exitPortrait() {
 		if a.portraitPrevBounds.Width > 0 && a.portraitPrevBounds.Height > 0 {
 			a.win.SetBounds(a.portraitPrevBounds)
 		} else if a.regularSize[0] > 0 && a.regularSize[1] > 0 {
-			a.win.SetSize(
+			a.win.SetContentSize(
 				int(math.Ceil(float64(float32(max(a.regularSize[0], minWinW))*z))),
 				int(math.Ceil(float64(float32(max(a.regularSize[1], minWinH))*z))),
 			)
@@ -483,7 +483,7 @@ func (a *app) portraitPinButton(c *ui.Context, key string, accent ui.Color) ui.E
 			}
 		}
 	})
-	return b.Children(func() { pressedIcon(c, b, icon, 15) }).Tooltip(tl(label + " (" + pinKeyName + ")，右键调透明度"))
+	return b.Children(func() { pressedIcon(c, b, icon, 15) }).Tooltip(tl(a.pinTip(label)))
 }
 
 // portraitTopOverlay draws a compact draggable hover bar along the top of the

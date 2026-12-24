@@ -163,7 +163,7 @@ func (a *app) wrCover(c *ui.Context, x *wrApp, b weread.Book, w, h, radius float
 	ui.Box(c).Size(w, h).Radius(radius).Clip().Shrink(0).Background(pal.well).Border(1, pal.cardBorder).Children(func() {
 		if b.Cover != "" {
 			if bmp := x.img.getSized(b.Cover, edge); bmp != nil {
-				ui.Image(c, bmp).Absolute().Top(0).Left(0).Right(0).Bottom(0).Fit(ui.Cover).Transition(coverFade)
+				ui.Image(c, bmp).Absolute().Top(0).Left(0).Right(0).Bottom(0).Fit(ui.Cover).Transition(coverFadeFor(bmp))
 				return
 			}
 		}

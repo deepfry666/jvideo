@@ -22,10 +22,10 @@ func openVolumePopup(t *testing.T, a *app, tt *ui.Tester) ui.Rect {
 	tt.Move(b.X+b.W/2, b.Y+b.H/2)
 	tt.Frame()
 	tt.Frame()
-	if _, ok := tt.Find("音量大小"); !ok || !a.volumeOpen || a.volumeRect.W == 0 {
+	if _, ok := tt.Find("音量大小"); !ok || !a.volumeOpen || a.menus.panel.W == 0 {
 		t.Fatalf("hovering the speaker did not open its slider: %q", tt.Texts())
 	}
-	return a.volumeRect
+	return a.menus.panel
 }
 
 // #1000: anywhere over the speaker's open slider panel, the reading, the

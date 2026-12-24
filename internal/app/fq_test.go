@@ -41,7 +41,19 @@ func newOfflineFQService(cfg fq.Config) (*fq.Service, error) {
 
 func newFQTestApp(t *testing.T, srv *httptest.Server) (*app, *ui.Tester) {
 	t.Helper()
-	dir := t.TempDir()
+	// Not t.TempDir: a directory still loading in the background may be cached
+	// as the test ends, which TempDir's own clean-up fails the test over.
+	dir, err := os.MkdirTemp("", "jvideo-test-")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		for deadline := time.Now().Add(waitLimit); time.Now().Before(deadline); time.Sleep(10 * time.Millisecond) {
+			if os.RemoveAll(dir) == nil {
+				break
+			}
+		}
+	})
 	a := withRoots(&app{
 		pages:  []*page{stub("推荐", 1)},
 		posted: make(chan func(), 128),
@@ -69,7 +81,7 @@ func newFQTestApp(t *testing.T, srv *httptest.Server) (*app, *ui.Tester) {
 
 func waitFQ(t *testing.T, a *app, tt *ui.Tester, cond func() bool, desc string) {
 	t.Helper()
-	deadline := time.After(3 * time.Second)
+	deadline := time.After(waitLimit)
 	for !cond() {
 		select {
 		case fn := <-a.posted:

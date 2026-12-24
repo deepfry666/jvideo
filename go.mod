@@ -33,8 +33,8 @@ tool github.com/egoist/mygo/cmd/mygo
 // Jvideo 自己维护的两个 fork（见 docs/MAINTAINING.md「依赖 fork」）：
 //   - deepfry666/openhongguo 的 jvideo 分支 = beilunyang/openhongguo v0.4.1
 //     + 红果协议补丁（x-medusa、剧集封面、搜索过滤），同步自 margbug01/openhongguo@mydouyin。
-//   - deepfry666/mygo 的 jvideo 分支 = egoist/mygo v0.11.1 + 2 个补丁，同步自 margbug01/mygo。
+//   - deepfry666/mygo 的 jvideo 分支 = egoist/mygo v0.11.1 + 若干补丁，同步自 margbug01/mygo。
 // 更新方式：scripts/sync-dep.sh <openhongguo|mygo>。
 replace github.com/beilunyang/openhongguo => github.com/deepfry666/openhongguo v0.4.2-0.20261203031615-37a904767800
 
-replace github.com/egoist/mygo => github.com/deepfry666/mygo v0.11.2-0.20261215104506-1c354b0262ef
+replace github.com/egoist/mygo => github.com/deepfry666/mygo v0.11.2-0.20261223102513-491fcf09493b

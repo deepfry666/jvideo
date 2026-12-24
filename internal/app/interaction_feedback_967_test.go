@@ -37,10 +37,7 @@ func TestInteractionsSayWhatTheyDidInClearAndFullScreen(t *testing.T) {
 			says := func(key ui.Key, want string) {
 				t.Helper()
 				tt.Key(0, key)
-				// Settled too: a second press is dropped while the first is on its way.
-				waitFor(t, a, tt, func() bool {
-					return tt.HasText(want) && !s.liking && !s.saving && !a.followBusy["sec-author"]
-				})
+				waitFor(t, a, tt, func() bool { return tt.HasText(want) && !s.liking && !s.saving && len(a.followBusy) == 0 })
 				tt.Advance(5 * time.Second) // the toast gone before the next one
 			}
 			says(ui.KeyZ, "已点赞")

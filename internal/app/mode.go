@@ -886,6 +886,7 @@ func (a *app) changeMainMode(next appMode, returning bool) {
 		a.win.SetTitle(a.windowTitle())
 	}
 	a.resumeMainMode(next, returning)
+	a.wrCameBack()
 	if a.isShortVideo() && len(a.pages) > 0 {
 		a.paused = a.cur().paused
 		a.fill()

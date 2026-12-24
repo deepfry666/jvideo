@@ -10,6 +10,7 @@ Jvideo 由本仓库独立维护。它在 2026-12-03 从 [margbug01/MyDouyin](htt
 | --- | --- | --- |
 | `internal/sign` | 抖音 `a_bogus` 签名 | 与上游保持一致，最值得跟 |
 | `internal/dy` / `internal/hg` / `internal/bili` | 抖音 / 红果 / B 站接口客户端 | 尽量保持上游的文件和函数结构，方便移植 |
+| `internal/opendy`、`internal/dy/appfeed.go` | 抖音手机 App 的推荐流（App 推荐）：设备注册、签名、解码 | 从上游 `opendy/` 裁剪而来，只留推荐流；移植时把导入路径 `github.com/margbug01/opendy` 换成 `douyin/internal/opendy` |
 | `internal/media` | 播放引擎（DASH/HLS 混流、解密、本地代理） | 只跟和这三个平台有关的修复，YouTube 相关的跳过 |
 | `internal/netease` | 网易云音乐 | Jvideo 独有，上游没有 |
 | `internal/fq`、`internal/fq/tts`、`internal/sign/fq` | 番茄小说（书城、搜索、阅读、字体解混淆、云书架、评论、听书）与它的 App 签名 | 2026-12-11 从上游 `05a5eb6` 整包移植，**保持与上游逐字一致**，方便继续套补丁 |
@@ -87,7 +88,7 @@ fork 和原作者、margbug01 的仓库在同一个 GitHub fork 网络里，提�
 ## 红果播放热配置
 
 `internal/hg/playback_config.go` 每 6 小时从上游作者的服务器读取一份 Ed25519 签名的播放配置
-（`https://dl.imclawd.tech/mydouyin/hg-playback.json`，控制红果播放走哪些接口路由、版本号和设备标志），
+（`https://mydouyin.pages.dev/mydouyin/hg-playback.json`，控制红果播放走哪些接口路由、版本号和设备标志），
 验签失败或拿不到时用代码里的内置默认值。这是目前唯一还在运行时访问上游设施的地方。
 
 **决定（2026-12-04）：继续使用上游这份配置，不自托管。** 上游修红果播放路由时，Jvideo 用户无需发版就能自动受益；
@@ -97,9 +98,15 @@ fork 和原作者、margbug01 的仓库在同一个 GitHub fork 网络里，提�
 ## 发版
 
 1. 同步三处版本号：`mygo.json`、`CHANGELOG.md`（新增 `## [X.Y.Z]`）、`README.md` 下载链接。`release.yml` 会校验三处一致。
-2. 合并到 `main`，打 tag `vX.Y.Z` 并推送。
-3. GitHub Actions 自动构建 macOS 双架构 DMG 和 Windows 安装包，发 GitHub Release，再通过 SSH 推到国内镜像
-   `download.imfourj.cn`，应用内更新随即可见。
+2. 合并到 `main`，打 tag `vX.Y.Z` 并推送。推送标签本身不会触发发布。
+3. 在 Mac 上运行 `./scripts/release.sh vX.Y.Z`：
+   - 从 GitHub 上的标签取干净的源码，在本机跑测试、构建 macOS 双架构 DMG，并检查版本、架构、签名、对应的提交，以及安装包里没有本机路径；
+   - DMG 上传到只有仓库成员可见的草稿 Release，再带着 SHA-256 启动 `release.yml`；
+   - GitHub Actions 构建 Windows 安装包，核对 DMG 的 SHA-256，签名并发布 GitHub Release，再通过 SSH 推到国内镜像
+     `download.imfourj.cn`，应用内更新随即可见。
+
+   先加 `--build-only` 可以只在本机构建和检查。手边没有 Mac 时用 `--github-macos`，改由 GitHub 的 macOS 机器构建（可能要排很久的队）。
+   签名私钥和服务器密钥只放在 GitHub Secrets。**不要给本仓库注册自托管 runner**：仓库是公开的，外部 PR 可能借此在你的电脑上运行代码。
 4. 官网自动更新：发版完成、`website/` 或 `CHANGELOG.md` 合并到 `main`、以及每天定时，`pages.yml` 都会同时发布
    GitHub Pages 和国内官网 `jvideo.imfourj.cn`，并核对线上版本号。`./scripts/deploy-website.sh` 只作手动兜底。
    更新记录里的新字由 `website/extra_font.py` 在构建时自动补进字体，本机手动发布需先装 `fonttools` 和 `brotli`。

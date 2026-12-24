@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"slices"
+	"strconv"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -138,6 +139,9 @@ type fakeSite struct {
 	key      atomic.Value // the session key it accepts
 	renewals atomic.Int32
 	read     atomic.Value // the last progress report
+	ahead    atomic.Int64 // how far its clock is ahead of this computer's, in seconds
+	empty    atomic.Int32 // how many more chapter answers hold nothing
+	soldOut  atomic.Int32
 }
 
 func newFakeSite(t *testing.T) (*fakeSite, *Client) {
@@ -165,13 +169,14 @@ func newFakeSite(t *testing.T) (*fakeSite, *Client) {
 		answer(w, map[string]any{"succ": 1})
 	})
 	mux.HandleFunc("GET /web/book/info", authed(func(w http.ResponseWriter, r *http.Request) {
-		answer(w, map[string]any{"bookId": "42", "title": "测试书", "author": "某人", "cover": "//cdn.weread.qq.com/a/s_x.jpg", "format": "epub"})
+		answer(w, map[string]any{"bookId": "42", "title": "测试书", "author": "某人", "cover": "//cdn.weread.qq.com/a/s_x.jpg", "format": "epub", "soldout": f.soldOut.Load()})
 	}))
 	mux.HandleFunc("POST /web/book/chapterInfos", authed(func(w http.ResponseWriter, r *http.Request) {
 		answer(w, map[string]any{"data": []any{map[string]any{"bookId": "42", "updated": []any{
 			map[string]any{"chapterUid": 11, "chapterIdx": 1, "title": "序"},
 			map[string]any{"chapterUid": 12, "chapterIdx": 2, "title": "一"},
 			map[string]any{"chapterUid": 13, "chapterIdx": 3, "title": "二"},
+			map[string]any{"chapterUid": 14, "chapterIdx": 4, "title": "第二部", "wordCount": 3},
 		}}}})
 	}))
 	mux.HandleFunc("POST /web/book/chapter/{part}", authed(func(w http.ResponseWriter, r *http.Request) {
@@ -183,18 +188,25 @@ func newFakeSite(t *testing.T) (*fakeSite, *Client) {
 			answer(w, map[string]any{"errCode": -1})
 			return
 		}
+		if ct, _ := strconv.ParseInt(p["ct"], 10, 64); ct > time.Now().Unix()+f.ahead.Load() || f.empty.Add(-1) >= 0 {
+			fmt.Fprint(w, "{}")
+			return
+		}
 		text := scramble(chapterXHTML)
 		if p["c"] == encodeE("13") {
 			text = scramble("只有开头的几行...")
+		}
+		if p["c"] == encodeE("14") {
+			text = scramble("<html><body><div></div></body></html>")
 		}
 		n := len(text) / 3
 		switch r.PathValue("part") {
 		case "e_0":
 			fmt.Fprint(w, checked(text[:n]))
 		case "e_1":
-			fmt.Fprint(w, checked(text[n:]))
+			fmt.Fprint(w, checked(text[n:2*n]))
 		default:
-			fmt.Fprint(w, "{}")
+			fmt.Fprint(w, checked(text[2*n:]))
 		}
 	}))
 	mux.HandleFunc("GET /web/getConfig", authed(func(w http.ResponseWriter, r *http.Request) { answer(w, map[string]any{"token": "tok"}) }))
@@ -220,7 +232,12 @@ func newFakeSite(t *testing.T) (*fakeSite, *Client) {
 	})
 	f.Server = httptest.NewServer(mux)
 	t.Cleanup(f.Close)
+	f.Config.Handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Date", time.Now().Add(time.Duration(f.ahead.Load())*time.Second).UTC().Format(http.TimeFormat))
+		mux.ServeHTTP(w, r)
+	})
 	c := New(Config{BaseURL: f.URL, SessionFile: filepath.Join(t.TempDir(), "weread", "session.json")})
+	c.wait = func(ctx context.Context, _ time.Duration) error { return ctx.Err() }
 	return f, c
 }
 
@@ -301,7 +318,7 @@ func TestReadAndReport(t *testing.T) {
 	}
 	p := f.read.Load().(map[string]any)
 	num := func(k string) string { return fmt.Sprint(p[k]) }
-	if num("ci") != "2" || num("rt") != "90" || num("pr") != "67" || num("co") != fmt.Sprint(ch.offsets[3]) || p["sm"] != "最后一段&完" {
+	if num("ci") != "2" || num("rt") != "90" || num("pr") != "50" || num("co") != fmt.Sprint(ch.offsets[3]) || p["sm"] != "最后一段&完" {
 		t.Errorf("report %v", p)
 	}
 	if num("sg") != sha256hex(num("ts")+num("rn")+"tok") {
@@ -315,6 +332,115 @@ func TestReadAndReport(t *testing.T) {
 	}
 	if p["s"] != sign(sortedQS(signed)) {
 		t.Error("report's signature is off")
+	}
+}
+
+// WeRead answers every chapter empty when the time signed is ahead of its own
+// clock: a computer whose clock is fast must not see them all as unbought.
+func TestChapterOnAFastClock(t *testing.T) {
+	for _, off := range []time.Duration{time.Hour, 10 * time.Second, 0, -time.Hour} {
+		_, c := newFakeSite(t)
+		if err := c.signIn("777", "key-1"); err != nil {
+			t.Fatal(err)
+		}
+		c.now = func() time.Time { return time.Now().Add(off) }
+		ch, err := c.Chapter(t.Context(), "42", 12)
+		if err != nil || ch.Locked || len(ch.Paragraphs) != 4 {
+			t.Errorf("clock %v off: %+v, %v", off, ch, err)
+		}
+	}
+}
+
+// A chapter that comes back empty, whole or in part, is asked for again, and
+// only then taken for an unbought one.
+func TestChapterAsksAgain(t *testing.T) {
+	f, c := newFakeSite(t)
+	if err := c.signIn("777", "key-1"); err != nil {
+		t.Fatal(err)
+	}
+	for _, empty := range []int32{1, 3, 9} {
+		f.empty.Store(empty)
+		if ch, err := c.Chapter(t.Context(), "42", 12); err != nil || ch.Locked || len(ch.Paragraphs) != 4 {
+			t.Errorf("%d empty answers: %+v, %v", empty, ch, err)
+		}
+	}
+	f.empty.Store(1000)
+	if ch, err := c.Chapter(t.Context(), "42", 12); err != nil || !ch.Locked || ch.Notice != LockedNotice {
+		t.Errorf("always empty: %+v, %v", ch, err)
+	}
+	if n := 1000 - f.empty.Load(); n != 12 {
+		t.Errorf("%d requests, want 4 tries of 3", n)
+	}
+	f.empty.Store(1000)
+	ctx, cancel := context.WithCancel(t.Context())
+	c.wait = func(ctx context.Context, _ time.Duration) error { cancel(); return ctx.Err() }
+	if _, err := c.Chapter(ctx, "42", 12); !errors.Is(err, context.Canceled) {
+		t.Errorf("closed while waiting: %v", err)
+	}
+}
+
+func TestSoldOutAndTitlePage(t *testing.T) {
+	f, c := newFakeSite(t)
+	f.soldOut.Store(1)
+	if err := c.signIn("777", "key-1"); err != nil {
+		t.Fatal(err)
+	}
+	if ch, err := c.Chapter(t.Context(), "42", 13); err != nil || !ch.Locked || ch.Notice != SoldOutNotice {
+		t.Errorf("sold out: %+v, %v", ch, err)
+	}
+	if ch, err := c.Chapter(t.Context(), "42", 14); err != nil || ch.Locked || !slices.Equal(ch.Paragraphs, []string{"第二部"}) {
+		t.Errorf("title page: %+v, %v", ch, err)
+	}
+}
+
+// An unbought txt chapter is a few lines ending in "...", far short of its
+// words; a whole one may end so too.
+func TestTxtTrial(t *testing.T) {
+	text := scramble("开头的几行。\n然后就没有了...")
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasSuffix(r.URL.Path, "t_0") {
+			fmt.Fprint(w, checked(text[:9]))
+		} else {
+			fmt.Fprint(w, checked(text[9:]))
+		}
+	}))
+	defer srv.Close()
+	c := New(Config{BaseURL: srv.URL})
+	for words, locked := range map[int]bool{3000: true, 16: false, 0: false} {
+		ch, err := c.loadText(t.Context(), "42", ChapterMeta{UID: 1, Words: words}, true)
+		if err != nil || ch.Locked != locked || len(ch.Paragraphs) != 2 {
+			t.Errorf("%d words: %+v, %v", words, ch, err)
+		}
+	}
+}
+
+// Recent is the site's 最近阅读 and the books read here, off the shelf, each at
+// its latest progress; what only fills the site's row stays out.
+func TestRecent(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/api/storyfeed/getRecentBooks":
+			fmt.Fprint(w, `{"items":[{"reason":"最近阅读","book":{"bookId":"p1","title":"手机读的"}},{"reason":"书架","book":{"bookId":"s1"}},{"reason":"","book":{"bookId":"x1","title":"推荐"}}]}`)
+		case "/web/book/getProgress":
+			switch id := r.URL.Query().Get("bookId"); id {
+			case "p1", "h1":
+				fmt.Fprint(w, `{"book":{"chapterUid":3,"progress":12,"updateTime":2000}}`)
+			case "never":
+				fmt.Fprint(w, `{}`)
+			default:
+				t.Errorf("asked for the progress of %s", id)
+			}
+		}
+	}))
+	defer srv.Close()
+	got, err := New(Config{BaseURL: srv.URL}).Recent(t.Context(), []Book{{ID: "s1"}}, []string{"h1", "s1", "p1", "never"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	at := time.Unix(2000, 0)
+	want := []Book{{ID: "p1", Title: "手机读的", Note: "已读 12%", Progress: 12, ReadAt: at}, {ID: "h1", Note: "已读 12%", Progress: 12, ReadAt: at}}
+	if !slices.Equal(got, want) {
+		t.Errorf("got %+v, want %+v", got, want)
 	}
 }
 
