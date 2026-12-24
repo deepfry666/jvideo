@@ -670,15 +670,10 @@ const (
 	captchaUnknown captchaState = "" // the page did not answer
 )
 
-const captchaFrameSelector = "iframe[src*='/verifycenter/captcha/']"
-const captchaSelector = captchaFrameSelector + ", #vc_captcha_wrapper, .captcha_verify_container, .vc-captcha-verify-container, #secsdk-captcha-drag-wrapper"
-const secondVerifySelector = "#uc-second-verify *, .second-verify-mask, [class*='second_verify_mask'], [class*='face_auth_mask'], .vc-second-valid-container, .vc-second-valid-mask"
-const visibleJS = `
-const vis = e => {
-  if (!e) return false;
-  const r = e.getBoundingClientRect();
-  return r.width > 0 && r.height > 0 && getComputedStyle(e).visibility === "visible";
-};`
+const captchaFrameSelector = dy.CaptchaFrameSelector
+const captchaSelector = dy.CaptchaSelector
+const secondVerifySelector = dy.SecondVerifySelector
+const visibleJS = dy.VisibleJS
 
 // captchaStateJS counts a captcha the page holds even without a box, as
 // one whose frame has not loaded yet. The second verification has no
@@ -744,6 +739,7 @@ const (
 	passportVerifyPassed      passportVerifyState = "passed"
 	passportVerifyFailed      passportVerifyState = "failed"
 	passportVerifyUnavailable passportVerifyState = "unavailable"
+	passportVerifyStalled     passportVerifyState = "stalled" // its overlay did not show
 )
 
 type passportVerifyResult struct {
