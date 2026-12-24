@@ -154,9 +154,9 @@ func TestDouyinDockCustomizationAndPersistence(t *testing.T) {
 	// and never allow every root page to be hidden.
 	parsed := parseDyDockLayout(
 		[]string{"likes", "bogus", "likes", "saves"},
-		[]string{"bogus", dyDockFeed, dyDockPicks, dyDockFollow, dyDockFriends, dyDockLive, dyDockDrama, dyDockLikes, dyDockSaves, dyDockLocal},
+		[]string{"bogus", dyDockFeed, dyDockApp, dyDockPicks, dyDockFollow, dyDockFriends, dyDockLive, dyDockDrama, dyDockLikes, dyDockSaves, dyDockLocal},
 	)
-	wantOrder := []string{dyDockLikes, dyDockSaves, dyDockHist, dyDockDownloads, dyDockFeed, dyDockPicks, dyDockFollow, dyDockFriends, dyDockLive, dyDockDrama, dyDockLocal, dyDockDM, dyDockBell}
+	wantOrder := []string{dyDockLikes, dyDockSaves, dyDockHist, dyDockDownloads, dyDockFeed, dyDockApp, dyDockPicks, dyDockFollow, dyDockFriends, dyDockLive, dyDockDrama, dyDockLocal, dyDockDM, dyDockBell}
 	if got := parsed.ordered(); !slices.Equal(got, wantOrder) {
 		t.Fatalf("normalized order = %v, want %v", got, wantOrder)
 	}
@@ -200,7 +200,7 @@ func TestDouyinDockCustomizationAndPersistence(t *testing.T) {
 	// Move 我的喜欢 up, and hide 历史, 下载列表, 私信, 通知.
 	clickScrolled("我的喜欢 上移")
 	tt.Frame()
-	if ord := a.dyDock.ordered(); ord[7] != dyDockLikes || ord[8] != dyDockDrama {
+	if ord := a.dyDock.ordered(); ord[8] != dyDockLikes || ord[9] != dyDockDrama {
 		t.Fatalf("expected 我的喜欢 moved above 短剧, got %v", ord)
 	}
 	if !tt.HasText("重置侧栏") {

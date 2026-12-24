@@ -11,6 +11,7 @@ const (
 	dyDockHist      = "hist"
 	dyDockDownloads = "downloads"
 	dyDockFeed      = "feed"
+	dyDockApp       = "app"
 	dyDockPicks     = "picks"
 	dyDockFollow    = "follow"
 	dyDockFriends   = "friends"
@@ -49,6 +50,7 @@ var dyDockCatalog = newDockCatalog([]dockSpec{
 	{id: dyDockHist, label: "历史", note: "观看历史记录浮窗", icon: iconHistory, group: dyDockGroupUtil},
 	{id: dyDockDownloads, label: "下载列表", note: "离线缓存与下载队列", icon: iconDownload, group: dyDockGroupUtil},
 	{id: dyDockFeed, label: "推荐", note: "个性化推荐视频流", icon: iconSpark, group: dyDockGroupExplore, isPage: true},
+	{id: dyDockApp, label: "App 推荐", note: "抖音手机 App 的推荐流，视频与图文混排", icon: iconAppFeed, group: dyDockGroupExplore, isPage: true},
 	{id: dyDockPicks, label: "精选", note: "分类精选视频网格", icon: iconCompass, group: dyDockGroupExplore, isPage: true},
 	{id: dyDockFollow, label: "关注", note: "已关注账号的最新动态", icon: iconFollow, group: dyDockGroupSocial, isPage: true},
 	{id: dyDockFriends, label: "朋友", note: "朋友分享与互动视频", icon: iconFriends, group: dyDockGroupSocial, isPage: true},
@@ -289,6 +291,11 @@ func (a *app) dyDockPage(id string) *page {
 	switch id {
 	case dyDockFeed:
 		return a.feed
+	case dyDockApp:
+		if !a.appFeedOn {
+			return nil
+		}
+		return a.appFeed
 	case dyDockPicks:
 		return a.picks
 	case dyDockFollow:
@@ -475,6 +482,9 @@ func (l *dockLayout) settings(c *ui.Context, group func(string, func()), row fun
 		lastPageShown := l.visiblePageCount(availPages) <= 1
 		for i, id := range ord {
 			sp := l.defaults().byID[id]
+			if id == dyDockApp && !slices.Contains(availPages, id) {
+				continue // off in 抖音's settings (dy_app_feed.go)
+			}
 			row(sp.label, sp.note, func() {
 				ui.Row(c).Gap(6).AlignItems(ui.Center).Children(func() {
 					if dockMoveButton(c, key+"-up:"+id, iconChevronUp, sp.label+" 上移", i == 0) {

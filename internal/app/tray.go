@@ -706,7 +706,7 @@ func (a *app) releaseAllDouyinSlots() {
 	for _, p := range a.pages {
 		releasePage(p)
 	}
-	for _, p := range []*page{a.feed, a.picks, a.follow, a.friends, a.live, a.drama, a.lv.page} {
+	for _, p := range []*page{a.feed, a.appFeed, a.picks, a.follow, a.friends, a.live, a.drama, a.lv.page} {
 		releasePage(p)
 	}
 	for _, p := range a.tabPages {

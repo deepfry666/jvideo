@@ -74,6 +74,7 @@ func (s settings) equal(other settings) bool {
 		maps.Equal(s.IsolatedSearch, other.IsolatedSearch) &&
 		s.SkipLive == other.SkipLive &&
 		s.SkipAds == other.SkipAds &&
+		s.AppFeed == other.AppFeed && s.AppFeedLogin == other.AppFeedLogin &&
 		dyFilter(s.DouyinFilter).equal(dyFilter(other.DouyinFilter)) &&
 		s.HideDouyinHot == other.HideDouyinHot &&
 		s.QuietLikes == other.QuietLikes &&
@@ -404,6 +405,8 @@ func (a *app) loadSettings(file string) {
 	a.setSkipLive(s.SkipLive)
 	a.dyf.rules = dyFilter(s.DouyinFilter).normalized()
 	a.setSkipAds(s.SkipAds)
+	a.setAppFeed(s.AppFeed)
+	a.setAppFeedLogin(s.AppFeedLogin)
 	a.hideDouyinHot = s.HideDouyinHot
 	a.quietLikes = s.QuietLikes
 	a.setDanmakuStyle(danmakuStyle{
@@ -625,6 +628,8 @@ func (a *app) current() settings {
 		IsolatedSearch:         maps.Clone(a.isolatedSearch),
 		SkipLive:               a.skipLive,
 		SkipAds:                a.skipAds,
+		AppFeed:                a.appFeedOn,
+		AppFeedLogin:           a.appFeedLogin,
 		DouyinFilter:           settingsfile.DouyinFilter(a.dyf.rules),
 		HideDouyinHot:          a.hideDouyinHot,
 		QuietLikes:             a.quietLikes,
@@ -2512,6 +2517,7 @@ func (a *app) settingsBody(c *ui.Context) {
 							a.setHideDouyinHot(on)
 						}
 					})
+					a.appFeedRows(sui)
 					a.gridLayoutRows(sui)
 					startPageRow("startPage", "抖音启动默认页", "打开抖音时默认进入的页面，选「推荐」直接播放第一个视频", "启动默认页选择", douyinStartPages, &a.startPage)
 					qualityRow := func(key, title, label, cur string, choices []string, set func(string)) {
