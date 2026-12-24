@@ -111,14 +111,16 @@ func (c *Client) clearLoginLocked() {
 // SaveStartupCookies saves startup-discovered cookies only if no logout has
 // occurred since seq was captured and the client is not logged out.
 func (c *Client) SaveStartupCookies(cs []Cookie, seq uint64) (bool, error) {
-	return c.saveSyncedCookies(cs, seq)
+	return c.saveSyncedCookies(cs, seq, nil)
 }
 
-func (c *Client) saveSyncedCookies(cs []Cookie, seq uint64) (bool, error) {
+// saveSyncedCookies saves cs unless a logout came after seq or, with session,
+// the login is no longer session's.
+func (c *Client) saveSyncedCookies(cs []Cookie, seq uint64, session *string) (bool, error) {
 	b, _ := json.Marshal(cs)
 	c.cookieSaveMu.Lock()
 	defer c.cookieSaveMu.Unlock()
-	if c.loggedOut || c.logoutSeq.Load() != seq {
+	if c.loggedOut || c.logoutSeq.Load() != seq || session != nil && imSession(c.cookies()) != *session {
 		return false, nil
 	}
 	if bytes.Equal(b, c.savedCookies) && c.login.Load() != nil {
@@ -516,18 +518,19 @@ func (c *Client) SyncCookies() {
 }
 
 // syncCookies saves the page's cookies, which it renews as it goes, while
-// they hold the login.
+// they hold the login. A new login or a logout that finished while the page
+// was read stays: what was read is the login before's (#1440).
 func (c *Client) syncCookies() {
 	c.cookieSaveMu.Lock()
 	if c.loggedOut {
 		c.cookieSaveMu.Unlock()
 		return
 	}
-	seq := c.logoutSeq.Load()
+	seq, before := c.logoutSeq.Load(), imSession(c.cookies())
 	c.cookieSaveMu.Unlock()
 
 	if cs, err := c.web.Cookies(); err == nil && LoggedIn(cs) {
-		_, _ = c.saveSyncedCookies(cs, seq)
+		_, _ = c.saveSyncedCookies(cs, seq, &before)
 	}
 }
 

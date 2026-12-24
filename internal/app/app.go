@@ -3,6 +3,7 @@
 package app
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -1767,7 +1768,7 @@ func (a *app) verifyPassport(err error, landed func([]byte)) bool {
 	gen := a.loginGen
 	go func() {
 		defer cancel()
-		b, err := a.passPassport(ctx, pe)
+		b, err := a.passPassport(ctx, gen, pe)
 		if err == nil && a.c != nil {
 			_ = a.c.RefreshGuard()
 		}
@@ -1793,7 +1794,7 @@ func (a *app) verifyPassport(err error, landed func([]byte)) bool {
 // using pe.Decision, then resends pe's write until Douyin accepts it (three
 // rounds at most). If Douyin's bundled verification dispatcher cannot be found,
 // it falls back to resending and watching the page DOM for verification UI.
-func (a *app) passPassport(ctx context.Context, pe *dy.PassportError) ([]byte, error) {
+func (a *app) passPassport(ctx context.Context, gen int, pe *dy.PassportError) ([]byte, error) {
 	if _, err := a.web.Eval(ctx, `while (!(innerWidth > 0 && innerHeight > 0)) await new Promise(r => setTimeout(r, 100));
 while (document.readyState !== "complete") await new Promise(r => setTimeout(r, 100));
 return true;`); err != nil {
@@ -1808,7 +1809,20 @@ return true;`); err != nil {
 	return runPassportVerifyLoop(
 		ctx,
 		pe,
-		a.web.runPassportVerify,
+		func(ctx context.Context, decision string) (passportVerifyResult, error) {
+			return showPassportVerify(ctx, decision, a.web.runPassportVerify, func() {
+				a.call(func() {
+					if a.loginGen == gen {
+						_ = a.web.open(douyinHome)
+					}
+				})
+				a.post(func() {
+					if a.loginGen == gen {
+						a.login.hint = verifyReloadHint
+					}
+				})
+			})
+		},
 		resend,
 		func(ctx context.Context) bool {
 			return a.web.waitCaptcha(ctx, true, passportWaitTimeout)
@@ -1817,6 +1831,36 @@ return true;`); err != nil {
 			return a.web.waitCaptcha(ctx, false, 0)
 		},
 	)
+}
+
+var errPassportNotShown = errors.New("抖音的身份验证没有出现，可在抖音 App 里完成验证后再试")
+
+// passportRetries is how many more times the verification is brought up when
+// its overlay did not show or its page was loaded anew.
+const passportRetries = 2
+
+// showPassportVerify is trigger, brought up again on a fresh page while the
+// overlay does not show, and on the page 重新载入 loaded in place of the one
+// that had it: the panel stayed open over nothing before (#1360).
+func showPassportVerify(
+	ctx context.Context,
+	decision string,
+	trigger func(context.Context, string) (passportVerifyResult, error),
+	reload func(),
+) (passportVerifyResult, error) {
+	for try := 0; ; try++ {
+		res, err := trigger(ctx, decision)
+		stalled := err == nil && res.State == passportVerifyStalled
+		if !stalled && (err == nil || ctx.Err() != nil) {
+			return res, err
+		}
+		if try == passportRetries {
+			return passportVerifyResult{}, cmp.Or(err, errPassportNotShown)
+		}
+		if stalled {
+			reload()
+		}
+	}
 }
 
 func runPassportVerifyLoop(
@@ -1855,7 +1899,7 @@ func runPassportVerifyLoop(
 		}
 
 		if resend == nil {
-			return nil, errors.New("抖音的身份验证没有出现，可在抖音 App 里完成验证后再试")
+			return nil, errPassportNotShown
 		}
 		b, err := resend(ctx, cur)
 		var next *dy.PassportError
@@ -1867,7 +1911,7 @@ func runPassportVerifyLoop(
 			continue
 		}
 		if !waitShown(ctx) {
-			return nil, errors.New("抖音的身份验证没有出现，可在抖音 App 里完成验证后再试")
+			return nil, errPassportNotShown
 		}
 		if !waitGone(ctx) {
 			return nil, ctx.Err()
@@ -4399,9 +4443,31 @@ func (a *app) play(p *page, i int) {
 	a.fill()
 }
 
+// needsLogin tells whether p's list stopped at Douyin saying the user is not
+// signed in.
+func (p *page) needsLogin() bool { return p.msg == dy.ErrNeedLogin.Error() }
+
+// resumeSignedOutPages has the open pages that stopped for want of the login
+// that just came go on from where they stopped (#1093).
+func (a *app) resumeSignedOutPages() {
+	for _, p := range a.pages {
+		if !p.needsLogin() {
+			continue
+		}
+		p.msg = ""
+		if p.query != "" {
+			a.loadSearchUsers(p)
+		}
+		if p == a.cur() {
+			a.fill()
+		}
+	}
+}
+
 // loadAccount fetches the account logged in and all it follows, for the dock and 关注.
 // shortcut: loads every account followed at once; page it on scroll if lists of thousands matter.
 func (a *app) loadAccount() {
+	a.resumeSignedOutPages()
 	gen := a.accountGen
 	acctGen := a.acctGen
 	seenSnap := maps.Clone(a.ensureNoticeSeen())
