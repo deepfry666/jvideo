@@ -978,6 +978,8 @@ type app struct {
 	dyMixes    dyMixStore                 // 合集 progress (dy_mix_1189.go); by dyMixStore()
 
 	diskWriters map[string]*atomicfile.Writer // by file, the writers of saveInBackground (disk_writers.go)
+
+	epPick episodePick // 选集下载 (#1430)
 }
 
 // notes is the notifications, loaded a page at a time.

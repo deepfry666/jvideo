@@ -758,6 +758,7 @@ func (a *app) view(c *ui.Context) {
 		a.whatsNewDialog(c)
 		a.picViewerDialog(c) // comment pictures, of whichever mode
 		a.downloadsDialog(c) // 抖音 and 红果's (#315)
+		a.episodePickDialog(c)
 		if a.isShortVideo() {
 			a.commentGroupDialog(c)
 			a.relationsDialog(c)
