@@ -129,6 +129,9 @@ func wheelZoom(ev ui.InputEvent, z float32) (float32, bool) {
 // over the Douyin video stage so they zoom the video instead of stepping
 // to the previous/next feed item (#484).
 func (a *app) handleVideoZoomInput(ev ui.InputEvent) bool {
+	if a.zoomWheel(ev) { // the whole window's, where that is on (#155)
+		return true
+	}
 	z := a.effectiveVideoZoom()
 	next, ok := wheelZoom(ev, z)
 	if ok && next != z {

@@ -515,43 +515,61 @@ type app struct {
 	liveOwnVolume                bool                // live streams keep a volume of their own: liveVolume, or a.volume
 	liveVolume, vodVolume        float64             // while liveVolumeOn, when vodVolume keeps the videos'
 	liveVolumeOn                 bool
-	biliPauseOnSwitch            bool               // a B 站 window pauses as another window of the app takes over (#260)
-	bookOverlap                  bool               // 听书时允许其他平台同时出声 (#288)
-	blurAction                   string             // 切走窗口时, one of blurActions (#220)
-	biliRight                    [2]biliRightAction // a right click and a right double click on Bilibili's picture (#361)
-	biliRightGen                 int                // a right click waiting to see whether a second follows
-	blurAutoPause                bool               // streams opening while away must also start paused
-	blurResume                   func()             // plays on what leaving the app paused, as it comes back
-	blurClick                    blurResumeClick    // absorbs the window-activating click after cameBack auto-resumes (#510)
-	blurPip                      bool               // 小窗 opened as the app was left, closed as it comes back
-	skipLive                     bool               // 跳过直播: skip live rooms in mixed feeds (not 直播 tab)
-	appFeed                      *page              // App 推荐: the Douyin App's own recommendations (dy_app_feed.go)
-	appFeedOn                    bool               // App 推荐 has its entry in the dock
-	appFeedLogin                 bool               // 使用当前账号: it asks as the login in use, not as a guest
-	skipAds                      bool               // 跳过广告带货: skip Douyin's ads in 推荐 (#183)
-	dyf                          dyFilterState      // how far 跳过广告带货 goes, and 推荐流过滤与屏蔽 (#908, #909; dy_filter.go)
-	hideDouyinHot                bool               // 隐藏抖音热搜: no 热搜 under the search box (#753)
-	quietLikes                   bool               // 点赞不计入通知红点: the bell counts no likes (#766)
-	autoHideHUD                  bool               // 自动隐藏界面: auto-hide Douyin stage controls/caption/rail when pointer is idle
-	revealOnSwitch               bool               // 切换视频时显示文案: in 自动隐藏界面 a switch shows the caption and bar until they idle out again (#765)
-	turnToastsOff                bool
-	feedRatio                    string
-	worksStepOff                 bool
-	keepIdleCaption              bool            // 空闲时保留标题: in 自动隐藏界面 keep a single unshaded author + title line after controls hide (#795)
-	loudnessNorm                 bool            // 音量均衡: level every stream's loudness
-	dmOff                        bool            // bullet comments hidden in a mode whose 弹 was never toggled: the one 弹 of before #771
-	dmOffBy                      map[string]bool // each mode's own 弹, by appMode.String (#771)
-	dmStyle                      danmakuStyle    // bullet-comment speed, font size, stroke, opacity
-	dmMergeOff                   bool            // repeats each shown, rather than folded into one as 来了×12
-	dmMergeText                  bool            // a folded one's count as 来了(12) in its own white, not a pill (#349)
-	dmOverBars                   bool            // comments fly from the stage's top, over the black bar above a wide picture (#349)
-	dmHoverHold                  bool            // hovering a bullet comment holds it still with a highlight pill
-	dmBlock                      []string        // words whose bullet comments are not shown, kept on this computer
-	dmBlockText                  string          // the blocked word being written in the settings
-	dmBlockBox                   ui.Handle
-	dmBadges                     map[dmBadgeKey]*dmBadge // merged comments' count pills, by count and size
-	dmSprites                    dmSpriteCache           // cached GPU canvases for flying bullet comments
-	dmSettingsOpen               bool                    // the bar's danmaku style popover
+	biliPauseOnSwitch            bool          // a B 站 window pauses as another window of the app takes over (#260)
+	stageWheel                   stageWheel    // what the wheel does over 抖音's picture (#151)
+	rightClick, middleClick      pictureAction // what those buttons do over a playing picture, in place of its menu
+	biliWheelVolumeOff           bool          // the wheel over B 站's picture scrolls 简介 and 评论, not the volume
+	// 按住 Ctrl/⌘ 滚动缩放界面 (#155): its step and range in percent, each 0 for
+	// its default; wheelZoomAcc gathers a trackpad's small moves into steps.
+	// zoomBadgeNew is a zoom changed since the last frame, which the corner shows.
+	wheelZoom                                 bool
+	wheelZoomStep, wheelZoomMin, wheelZoomMax int
+	wheelZoomAcc                              float32
+	zoomBadgeNew                              bool
+	zoomBadgeAt                               time.Time
+	// 快捷键提示 (#157): off, ? only opens 设置 → 快捷键.
+	keyHintsOff                                                                            bool
+	keyHintTrigger                                                                         keyHintTrigger
+	keyHint                                                                                keyHint
+	stageClock                                                                             stageClock // 播放画面时间显示 (#225)
+	stageClockLeft, stageClockFixed, stageClockSeconds, stageClockDate, stageClockHideYear bool
+	stageClockTZ                                                                           string
+	bookOverlap                                                                            bool               // 听书时允许其他平台同时出声 (#288)
+	blurAction                                                                             string             // 切走窗口时, one of blurActions (#220)
+	biliRight                                                                              [2]biliRightAction // a right click and a right double click on Bilibili's picture (#361)
+	biliRightGen                                                                           int                // a right click waiting to see whether a second follows
+	blurAutoPause                                                                          bool               // streams opening while away must also start paused
+	blurResume                                                                             func()             // plays on what leaving the app paused, as it comes back
+	blurClick                                                                              blurResumeClick    // absorbs the window-activating click after cameBack auto-resumes (#510)
+	blurPip                                                                                bool               // 小窗 opened as the app was left, closed as it comes back
+	skipLive                                                                               bool               // 跳过直播: skip live rooms in mixed feeds (not 直播 tab)
+	appFeed                                                                                *page              // App 推荐: the Douyin App's own recommendations (dy_app_feed.go)
+	appFeedOn                                                                              bool               // App 推荐 has its entry in the dock
+	appFeedLogin                                                                           bool               // 使用当前账号: it asks as the login in use, not as a guest
+	skipAds                                                                                bool               // 跳过广告带货: skip Douyin's ads in 推荐 (#183)
+	dyf                                                                                    dyFilterState      // how far 跳过广告带货 goes, and 推荐流过滤与屏蔽 (#908, #909; dy_filter.go)
+	hideDouyinHot                                                                          bool               // 隐藏抖音热搜: no 热搜 under the search box (#753)
+	quietLikes                                                                             bool               // 点赞不计入通知红点: the bell counts no likes (#766)
+	autoHideHUD                                                                            bool               // 自动隐藏界面: auto-hide Douyin stage controls/caption/rail when pointer is idle
+	revealOnSwitch                                                                         bool               // 切换视频时显示文案: in 自动隐藏界面 a switch shows the caption and bar until they idle out again (#765)
+	turnToastsOff                                                                          bool
+	feedRatio                                                                              string
+	worksStepOff                                                                           bool
+	keepIdleCaption                                                                        bool            // 空闲时保留标题: in 自动隐藏界面 keep a single unshaded author + title line after controls hide (#795)
+	loudnessNorm                                                                           bool            // 音量均衡: level every stream's loudness
+	dmOff                                                                                  bool            // bullet comments hidden in a mode whose 弹 was never toggled: the one 弹 of before #771
+	dmOffBy                                                                                map[string]bool // each mode's own 弹, by appMode.String (#771)
+	dmStyle                                                                                danmakuStyle    // bullet-comment speed, font size, stroke, opacity
+	dmMergeOff                                                                             bool            // repeats each shown, rather than folded into one as 来了×12
+	dmMergeText                                                                            bool            // a folded one's count as 来了(12) in its own white, not a pill (#349)
+	dmOverBars                                                                             bool            // comments fly from the stage's top, over the black bar above a wide picture (#349)
+	dmHoverHold                                                                            bool            // hovering a bullet comment holds it still with a highlight pill
+	dmBlock                                                                                []string        // words whose bullet comments are not shown, kept on this computer
+	dmBlockText                                                                            string          // the blocked word being written in the settings
+	dmBlockBox                                                                             ui.Handle
+	dmBadges                                                                               map[dmBadgeKey]*dmBadge // merged comments' count pills, by count and size
+	dmSprites                                                                              dmSpriteCache           // cached GPU canvases for flying bullet comments
+	dmSettingsOpen                                                                         bool                    // the bar's danmaku style popover
 
 	quality             string  // the definition chosen, "" or "智能" for Douyin's pick
 	liveQuality         string  // the live room definition chosen, "" or "智能" for live default

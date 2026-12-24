@@ -1039,7 +1039,7 @@ func (bw *biliWindow) pictureInput(bp *biliPlayer) func(ui.InputEvent) bool {
 	a := bw.app
 	click := a.handleVideoInput(&bw.videoClick, &bw.blurClick, func() { a.biliTogglePlayFor(bp) }, bw.toggleFullScreen)
 	return func(ev ui.InputEvent) bool {
-		if bw.menus.pictureInput(ev) || click(ev) {
+		if bw.menus.pictureInput(ev) || a.pictureClickInput(ev, bw.toggleFullScreen, bw.toggleTheater) || click(ev) {
 			return true
 		}
 		if d, ok := bw.app.wheelVolume(ev); ok {

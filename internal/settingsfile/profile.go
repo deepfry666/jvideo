@@ -169,6 +169,23 @@ type Profile[Enhance, TTS, Subtitle any] struct {
 	LiveOwnVolume        bool      `json:"liveOwnVolume,omitempty"`       // 直播单独记住音量 (#259)
 	LiveVolume           float64   `json:"liveVolume,omitempty"`          // 直播的音量 (#259)
 	BiliPauseOnSwitch    bool      `json:"biliPauseOnSwitch,omitempty"`   // B 站切换窗口时暂停其他窗口 (#260)
+	StageWheel           string    `json:"stageWheel,omitempty"`          // 抖音播放画面滚轮: 切换视频/音量/左右分区 (#151)
+	RightClickAction     string    `json:"rightClickAction,omitempty"`    // 播放画面右键单击 (#151)
+	MiddleClickAction    string    `json:"middleClickAction,omitempty"`   // 播放画面中键单击 (#151)
+	BiliWheelVolumeOff   bool      `json:"biliWheelVolumeOff,omitempty"`  // B 站画面滚轮改为滚动简介和评论 (#151)
+	WheelZoom            bool      `json:"wheelZoom,omitempty"`           // Ctrl/⌘+滚轮缩放界面 (#155)
+	WheelZoomStep        int       `json:"wheelZoomStep,omitempty"`       // 每格百分比, 0 为 10
+	WheelZoomMin         int       `json:"wheelZoomMin,omitempty"`        // 最小百分比, 0 为 80
+	WheelZoomMax         int       `json:"wheelZoomMax,omitempty"`        // 最大百分比, 0 为 150
+	KeyHintsOff          bool      `json:"keyHintsOff,omitempty"`         // 快捷键提示浮层关 (#157)
+	KeyHintKey           string    `json:"keyHintKey,omitempty"`          // 触发键
+	StageClock           string    `json:"stageClock,omitempty"`          // 播放画面时间显示 (#225)
+	StageClockLeft       bool      `json:"stageClockLeft,omitempty"`      // 在左上角
+	StageClockFixed      bool      `json:"stageClockFixed,omitempty"`     // 固定时间位置
+	StageClockSeconds    bool      `json:"stageClockSeconds,omitempty"`   // 精确到秒
+	StageClockDate       bool      `json:"stageClockDate,omitempty"`      // 显示日期
+	StageClockHideYear   bool      `json:"stageClockHideYear,omitempty"`  // 隐藏年份
+	StageClockTZ         string    `json:"stageClockTZ,omitempty"`        // 时区
 	BlurAction           string    `json:"blurAction,omitempty"`          // 切走窗口时: "", "pause" or "pip" (#220)
 	ClearScreen          bool      `json:"clearScreen,omitempty"`         // 清屏模式: video alone, no title/rail/danmaku or bar flash on switch (#247)
 	ClearDanmaku         bool      `json:"clearDanmaku,omitempty"`        // 清屏时保留弹幕 (#902)

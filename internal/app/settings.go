@@ -190,6 +190,23 @@ func (s settings) equal(other settings) bool {
 		s.CommentsBelow == other.CommentsBelow &&
 		s.CommentsHeight == other.CommentsHeight &&
 		s.BlurAction == other.BlurAction &&
+		s.StageClockTZ == other.StageClockTZ &&
+		s.StageClockHideYear == other.StageClockHideYear &&
+		s.StageClockDate == other.StageClockDate &&
+		s.StageClockSeconds == other.StageClockSeconds &&
+		s.StageClockFixed == other.StageClockFixed &&
+		s.StageClockLeft == other.StageClockLeft &&
+		s.StageClock == other.StageClock &&
+		s.KeyHintKey == other.KeyHintKey &&
+		s.KeyHintsOff == other.KeyHintsOff &&
+		s.WheelZoomMax == other.WheelZoomMax &&
+		s.WheelZoomMin == other.WheelZoomMin &&
+		s.WheelZoomStep == other.WheelZoomStep &&
+		s.WheelZoom == other.WheelZoom &&
+		s.BiliWheelVolumeOff == other.BiliWheelVolumeOff &&
+		s.MiddleClickAction == other.MiddleClickAction &&
+		s.RightClickAction == other.RightClickAction &&
+		s.StageWheel == other.StageWheel &&
 		s.BiliPauseOnSwitch == other.BiliPauseOnSwitch &&
 		s.LiveVolume == other.LiveVolume &&
 		s.LiveOwnVolume == other.LiveOwnVolume &&
@@ -584,6 +601,23 @@ func (a *app) loadSettings(file string) {
 	a.commentsBelow = s.CommentsBelow
 	a.commentsH = max(0, s.CommentsHeight)
 	a.bookOverlap = s.BookOverlap
+	a.stageClockTZ = parseStageClockTZ(s.StageClockTZ)
+	a.stageClockHideYear = s.StageClockHideYear
+	a.stageClockDate = s.StageClockDate
+	a.stageClockSeconds = s.StageClockSeconds
+	a.stageClockFixed = s.StageClockFixed
+	a.stageClockLeft = s.StageClockLeft
+	a.stageClock = parseStageClock(s.StageClock)
+	a.keyHintTrigger = parseKeyHintTrigger(s.KeyHintKey)
+	a.keyHintsOff = s.KeyHintsOff
+	a.wheelZoomMax = s.WheelZoomMax
+	a.wheelZoomMin = s.WheelZoomMin
+	a.wheelZoomStep = s.WheelZoomStep
+	a.wheelZoom = s.WheelZoom
+	a.biliWheelVolumeOff = s.BiliWheelVolumeOff
+	a.middleClick = parsePictureAction(s.MiddleClickAction)
+	a.rightClick = parsePictureAction(s.RightClickAction)
+	a.stageWheel = parseStageWheel(s.StageWheel)
 	a.biliPauseOnSwitch = s.BiliPauseOnSwitch
 	a.liveVolume = s.LiveVolume
 	a.liveOwnVolume = s.LiveOwnVolume
@@ -598,7 +632,7 @@ func (a *app) loadSettings(file string) {
 	a.dockAwayMode = dockAwayMode(normalizeDockAwayMode(s.DockAwayMode, s.DockAway))
 	a.softwareRender = s.SoftwareRender
 	a.fullScreenMaximized = s.FullScreenMaximized
-	if slices.Contains(uiScales, s.UIScale) {
+	if validUIScale(s.UIScale) {
 		a.uiScale = s.UIScale
 	}
 	a.setUIFont(s.UIFont)
@@ -772,6 +806,23 @@ func (a *app) current() settings {
 		LiveOwnVolume:          a.liveOwnVolume,
 		LiveVolume:             onOff(a.liveVolumeOn, a.volume, a.liveVolume),
 		BiliPauseOnSwitch:      a.biliPauseOnSwitch,
+		StageWheel:             string(a.stageWheel),
+		RightClickAction:       string(a.rightClick),
+		MiddleClickAction:      string(a.middleClick),
+		BiliWheelVolumeOff:     a.biliWheelVolumeOff,
+		WheelZoom:              a.wheelZoom,
+		WheelZoomStep:          a.wheelZoomStep,
+		WheelZoomMin:           a.wheelZoomMin,
+		WheelZoomMax:           a.wheelZoomMax,
+		KeyHintsOff:            a.keyHintsOff,
+		KeyHintKey:             keyHintTriggerIDs[a.keyHintTrigger],
+		StageClock:             string(a.stageClock),
+		StageClockLeft:         a.stageClockLeft,
+		StageClockFixed:        a.stageClockFixed,
+		StageClockSeconds:      a.stageClockSeconds,
+		StageClockDate:         a.stageClockDate,
+		StageClockHideYear:     a.stageClockHideYear,
+		StageClockTZ:           onOff(a.stageClockTZ == stageClockTZDefault, "", a.stageClockTZ),
 		BlurAction:             a.blurAction,
 		BookOverlap:            a.bookOverlap,
 		ClearScreen:            a.clear,
@@ -1936,6 +1987,7 @@ func (a *app) settingsBody(c *ui.Context) {
 					ui.Text(c, fmt.Sprintf("%d%%", a.volumeStep())).FontSize(13).TextColor(pal.muted).Width(36)
 				})
 			})
+			a.pictureRows(c, row, seg)
 			row("滚轮音量步进", "鼠标滚轮在喇叭、音量弹窗和播放画面上每格增减的百分比", func() {
 				step := float64(a.wheelVolumeStep())
 				ui.Row(c).Gap(10).AlignItems(ui.Center).Children(func() {
@@ -2085,6 +2137,7 @@ func (a *app) settingsBody(c *ui.Context) {
 					a.uiScale = uiScales[slices.Index(labels, v)]
 				})
 			})
+			a.wheelZoomRows(c, row, seg)
 			fontDesc := "优化文字显示清晰度，支持选择常用字体或输入系统已安装的自定义字体"
 			if res := a.resolveCurrentUIFont(); res.missing {
 				fontDesc = "未安装所选字体，暂用系统字体。安装后重启应用即可使用"
@@ -2843,6 +2896,9 @@ func (a *app) settingsBody(c *ui.Context) {
 			return false
 		}
 		matchedAny := false
+		if q == "" {
+			group("", func() { a.keySchemeRows(c, row, seg) })
+		}
 		for _, g := range keyGroups {
 			showBoss := g.title == "窗口" && matches(g.title, "老板键", "全局快捷键，按下立即暂停并隐藏到托盘，再按恢复", bossKeyLabel(a.currentBossKey()))
 			var fixed []fixedKey

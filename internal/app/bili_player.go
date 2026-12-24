@@ -115,6 +115,7 @@ func (th *biliReplyThread) appendUnique(items []bili.Comment) {
 }
 
 type biliCommentFeed struct {
+	scroll       ui.ScrollState // the list's, for a wheel turned over the picture (#151)
 	oid          int64
 	commentType  int
 	sending      bool
@@ -2785,6 +2786,7 @@ func (a *app) biliStage(c *ui.Context, b *biliApp, bp *biliPlayer, attachFooter 
 				a.boostBadge(c)
 				a.stageIndicator(c)
 			}
+			a.drawStageClock(c, full, alpha)
 			a.biliSponsorOverlay(c, bp, at, wantControls)
 			a.biliResumeHintOverlay(c, bp, wantControls)
 			subBottom := onOff(wantControls, float32(78), 28)
@@ -4174,7 +4176,7 @@ func (a *app) biliCommentsDrawerBody(c *ui.Context, b *biliApp, bp biliCommentPa
 			return
 		}
 		a.biliCommentItem(c, b, bp, f.items[row])
-	}).Grow(1)
+	}).Grow(1).TrackScroll(&f.scroll)
 	composer()
 }
 
@@ -4599,11 +4601,19 @@ func (a *app) biliPictureInput(bp *biliPlayer) func(ui.InputEvent) bool {
 		base = bw.pictureInput(bp)
 	}
 	return func(ev ui.InputEvent) bool {
+		if ev.Kind == ui.InputScroll {
+			if bp.owner == nil && a.zoomWheel(ev) || a.biliPictureWheel(bp, ev) {
+				return true
+			}
+		}
 		if ev.Button != 1 || (ev.Kind != ui.InputPointerDown && ev.Kind != ui.InputPointerUp) {
 			return base(ev)
 		}
 		single, double := a.biliRight[0], a.biliRight[1]
 		if single == biliRightNone && double == biliRightNone {
+			if a.rightClick != pictureNone {
+				return base(ev)
+			}
 			return false
 		}
 		if ev.Kind == ui.InputPointerUp && !ev.Canceled {
