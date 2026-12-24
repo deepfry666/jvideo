@@ -692,6 +692,7 @@ type app struct {
 	shareLoading bool
 	shareMsg     string
 	shared       map[string]string
+	shareFail    map[string]string // why a share failed, by shareKey, under its row
 	// friendsToShare, prepareShare and sendShare are dy's ShareFriends,
 	// PrepareShare and ShareTo; a test puts its own.
 	friendsToShare func() ([]dy.Sharee, error)
@@ -1133,31 +1134,38 @@ func (a *app) dmSendFailed(d *dms, ch dy.Chat, err error) {
 			a.toast = msg
 		}
 	}
+	a.imSendFailed(d, err, "发送", showErr)
+}
+
+// imSendFailed shows why Douyin turned down a direct message or a share, and
+// opens what it asks for: signing in, or its verification. again names the
+// button to press after that. key keeps one verification for one asker.
+func (a *app) imSendFailed(key any, err error, again string, showErr func(string)) {
 	switch {
 	case errors.Is(err, dy.ErrNeedLogin):
 		a.signedIn = false
 		a.openLogin()
 		showErr(err.Error())
 	case errors.Is(err, dy.ErrVerifyPassport):
-		showErr("需要完成身份验证，验证后请再点发送")
+		showErr("需要完成身份验证，验证后请再点" + again)
 		a.verifyPassport(err, func([]byte) {
-			showErr("验证已完成，请再点发送")
+			showErr("验证已完成，请再点" + again)
 		})
 	case errors.Is(err, dy.ErrVerify):
-		showErr("需要完成验证，验证后请再点发送")
-		passed := func() { showErr("验证已完成，请再点发送") }
+		showErr("需要完成验证，验证后请再点" + again)
+		passed := func() { showErr("验证已完成，请再点" + again) }
 		const path = "/aweme/v1/web/im/spotlight/relation/?device_platform=webapp&aid=6383&channel=channel_pc_web&count=1&source=coldup"
 		var challenge *dy.IMVerifyError
 		if errors.As(err, &challenge) {
 			failed := func() { showErr("私信验证未完成，请在抖音 App 查看提示后再试") }
-			if a.loginOpen || !a.verifyPanel(d, path, passed, failed, func(ctx context.Context, _ int) bool {
+			if a.loginOpen || !a.verifyPanel(key, path, passed, failed, func(ctx context.Context, _ int) bool {
 				result, err := a.web.Eval(ctx, challenge.Script())
 				return err == nil && string(result) == "true"
 			}) {
 				failed()
 			}
 		} else {
-			a.verifyFor(d, path, passed, nil)
+			a.verifyFor(key, path, passed, nil)
 		}
 	default:
 		showErr(err.Error())
@@ -1746,12 +1754,17 @@ func (a *app) toggleCommentLike(sh *sheet, id string, reply bool) {
 }
 
 func (a *app) recheckLogin(what string) {
+	// A rejection from the write host alone does not invalidate the page.
+	a.toast = "正在确认登录…"
+	gen := a.acctGen
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 		st := a.web.checkSignedIn(ctx)
 		cancel()
 		a.post(func() {
-			a.applyLoginRecheck(what, st)
+			if a.acctGen == gen {
+				a.applyLoginRecheck(what, st)
+			}
 		})
 	}()
 }
@@ -1761,6 +1774,7 @@ func (a *app) applyLoginRecheck(what string, st loginCheck) {
 		a.toast = what + "没成功：抖音没接受，登录还在，请稍后再试"
 		return
 	}
+	a.toast = dy.ErrNeedLogin.Error()
 	a.signedIn = false
 	a.accountGen++
 	a.openLogin()
@@ -3807,8 +3821,8 @@ func (a *app) escape() {
 		a.exitPortrait()
 		return
 	}
-	if a.theater { // out of 网页全屏 or full screen first
-		a.setFullScreen(false)
+	if a.theater {
+		a.theaterBack()
 		return
 	}
 	if a.dms != nil && !a.dms.emojiOpen && a.cur().dmShares {
@@ -3832,6 +3846,17 @@ func (a *app) escape() {
 		return
 	}
 	a.back()
+}
+
+// theaterBack goes back a step in a short video's 网页全屏 or 全屏: the panel
+// beside the video closes first, and only without one does the video leave
+// it (#1477).
+func (a *app) theaterBack() {
+	if a.sheet != nil {
+		a.sheet = nil
+		return
+	}
+	a.setFullScreen(false)
 }
 
 func (a *app) cur() *page { return a.pages[len(a.pages)-1] }

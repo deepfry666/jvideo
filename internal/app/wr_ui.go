@@ -96,7 +96,7 @@ func (a *app) wrTopBar(c *ui.Context, x *wrApp) {
 		x.searchFieldEl.Children(func() {
 			in := ui.TextInputBase(c.Key("wr-search"), &a.query).Bind(&x.searchBox).Grow(1).MinWidth(0).
 				Placeholder(tl("搜索书名或作者")).FontSize(13.5).Label(tl("搜索微信读书"))
-			if in.Submitted() && !in.Composing() {
+			if searchEntered(c, in, a.query) {
 				a.wrSearch(a.query)
 			}
 			if a.query != "" && iconButton(c.Key("wr-search-clear"), iconClose, 12, pal.muted, "清空搜索").Clicked() {

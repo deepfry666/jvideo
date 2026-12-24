@@ -3,6 +3,7 @@ package app
 import (
 	"errors"
 	"fmt"
+	"strconv"
 	"strings"
 	"sync"
 
@@ -67,6 +68,7 @@ func (a *app) shareTo(v dy.Video, u dy.Sharee) {
 	}
 	key := shareKey(v, u)
 	a.shared[key] = "sending"
+	delete(a.shareFail, key)
 	send := a.sendShare
 	auth, account := a.web.authGen.Load(), a.acctGen
 	a.outbox.add(func() {
@@ -85,10 +87,54 @@ func (a *app) shareTo(v dy.Video, u dy.Sharee) {
 			}
 			if err != nil {
 				delete(a.shared, key)
-				a.toast = "没分享给" + u.Name + "：" + err.Error()
+				a.imSendFailed("share", err, "分享", func(msg string) { a.shareFailed(key, u, msg) })
 				return
 			}
 			a.shared[key] = "done"
+		})
+	})
+}
+
+// shareFailed keeps why u got nothing under their row in the panel, and says
+// so in a toast when the panel is not there to show it.
+func (a *app) shareFailed(key string, u dy.Sharee, msg string) {
+	if a.shareFail == nil {
+		a.shareFail = map[string]string{}
+	}
+	a.shareFail[key] = "没分享给" + u.Name + "：" + msg
+	if !a.shareOpen {
+		a.toast = a.shareFail[key]
+	}
+}
+
+// shareLinkTo sends u the link of v as a text message, for a share Douyin's
+// panel did not take: messages go another way than its share panel (#1493).
+func (a *app) shareLinkTo(v dy.Video, u dy.Sharee) {
+	sendDM, chats := a.sendDM, a.fetchDMs
+	if a.c != nil {
+		if sendDM == nil {
+			sendDM = a.c.SendDirectMessage
+		}
+		if chats == nil {
+			chats = a.c.Chats
+		}
+	}
+	if a.shared == nil {
+		a.shared = map[string]string{}
+	}
+	key, text := shareKey(v, u), strings.TrimSpace(v.Desc+"\n"+a.videoURL(v))
+	a.shared[key] = "sending"
+	delete(a.shareFail, key)
+	a.outbox.add(func() {
+		err := sendNoteTo(chats, sendDM, u, text)
+		a.post(func() {
+			if err != nil {
+				delete(a.shared, key)
+				a.imSendFailed("share", err, "发链接", func(msg string) { a.shareFailed(key, u, msg) })
+				return
+			}
+			a.shared[key] = "done"
+			a.toast = "已把链接私信发给" + u.Name
 		})
 	})
 }
@@ -166,4 +212,31 @@ func (a *app) dmOutgoingBubbles(c *ui.Context, d *dms, chat string) {
 			})
 		})
 	}
+}
+
+// sendNoteTo sends text to the chat with u, found among chats.
+func sendNoteTo(chats func() ([]dy.Chat, error), send func(dy.Chat, string) (dy.Message, error), u dy.Sharee, text string) error {
+	if chats == nil || send == nil {
+		return errors.New("私信还不能发")
+	}
+	list, err := chats()
+	if err != nil {
+		return err
+	}
+	for _, ch := range list {
+		if chatIs(ch, u) {
+			_, err := send(ch, text)
+			return err
+		}
+	}
+	return errors.New("私信里没找到和 " + u.Name + " 的会话")
+}
+
+// chatIs reports whether ch is the chat with u: a group by its short ID, an
+// account by its sec_uid.
+func chatIs(ch dy.Chat, u dy.Sharee) bool {
+	if u.Group {
+		return ch.Group && strconv.FormatUint(ch.ShortID, 10) == u.ID
+	}
+	return !ch.Group && ch.Peer.ID == u.ID
 }
