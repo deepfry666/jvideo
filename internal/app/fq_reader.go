@@ -543,7 +543,7 @@ func (a *app) fqOpenChapterAt(sourceID, bookID, itemID string, order, targetPara
 	rd.loading = true
 	svc := f.svc
 	go func() {
-		ctx, cancel := context.WithTimeout(context.Background(), fqRequestTimeout)
+		ctx, cancel := context.WithTimeout(context.Background(), fqChapterTimeout(srcID))
 		defer cancel()
 		activeItemID := itemID
 		activeOrder := order
@@ -887,7 +887,7 @@ func (a *app) fqReaderEnsureTOC(refresh bool) {
 	srcID, bookID := toc.sourceID, toc.bookID
 	svc := f.svc
 	go func() {
-		ctx, cancel := context.WithTimeout(context.Background(), fqRequestTimeout)
+		ctx, cancel := context.WithTimeout(context.Background(), fqDirectoryTimeout(srcID))
 		defer cancel()
 		dir, err := svc.Directory(ctx, srcID, bookID, refresh)
 		a.post(func() {
@@ -1010,10 +1010,27 @@ func (a *app) fqReaderPrefetchNext(f *fqApp, ch *fq.ChapterContent) {
 	svc := f.svc
 	nextID := nb.nextID
 	go func() {
-		ctx, cancel := context.WithTimeout(context.Background(), fqRequestTimeout)
+		ctx, cancel := context.WithTimeout(context.Background(), fqChapterTimeout(srcID))
 		defer cancel()
 		_, _ = svc.Chapter(ctx, srcID, bookID, nextID, false)
 	}()
+}
+
+// fqChapterTimeout is how long reading a chapter may take. A custom source's
+// can be several pages, on sites that take seconds over each (#1482).
+func fqChapterTimeout(srcID string) time.Duration {
+	return onOff(fqCustomSource(srcID), time.Minute, fqRequestTimeout)
+}
+
+// fqDirectoryTimeout is how long reading a book's directory may take: a long
+// book's from a custom source has a dozen pages or more (#1482).
+func fqDirectoryTimeout(srcID string) time.Duration {
+	return onOff(fqCustomSource(srcID), 3*time.Minute, fqRequestTimeout)
+}
+
+// fqCustomSource reports whether srcID is a source of the user's own rules.
+func fqCustomSource(srcID string) bool {
+	return srcID != fq.BuiltinSourceID && srcID != fq.LocalSourceID && !fq.IsExternalSource(srcID)
 }
 
 type fqNeighborInfo struct {
