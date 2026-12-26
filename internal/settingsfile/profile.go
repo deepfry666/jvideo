@@ -146,6 +146,7 @@ type Profile[Enhance, TTS, Subtitle any] struct {
 	HGNewKind            int       `json:"hgNewKind,omitempty"`
 	HGRankContent        string    `json:"hgRankContent,omitempty"`
 	HGSourceReader       bool      `json:"hgSourceReader,omitempty"`      // Media Engine here rejected 红果's HEVC (#52)
+	HGOneEngine          *bool     `json:"hgOneEngine,omitempty"`         // 单解码引擎 as chosen here; nil, as the GPU needs (#305)
 	HGDenseGrid          bool      `json:"hgDenseGrid,omitempty"`         // 红果's series grids show smaller cards, more to a screen (#199)
 	HGTrackWaterfall     bool      `json:"hgTrackWaterfall,omitempty"`    // 红果追剧/最近观看/预约瀑布流视图 (#509)
 	SubtitleSize         float32   `json:"subtitleSize,omitempty"`        // 字幕大小, a scale of subSizes; 0 for 标准
