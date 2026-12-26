@@ -238,6 +238,8 @@ dd { color: #433d36; text-wrap: pretty; }
 .rel-old-body { padding: 0 28px 24px 0; }
 .rel-old-body .rel-intro { margin-top: 0; margin-bottom: 12px; }
 .rel-old-body .rel-list { margin-top: 0; }
+.rel-more { display: none; }
+.rel-list li:focus { outline: none; }
 
 /* 常见问题 */
 .faq { padding-block: clamp(130px, 17vw, 220px); display: grid; grid-template-columns: 5fr 7fr; gap: 48px; align-items: start; }
@@ -270,7 +272,7 @@ summary svg { flex: none; transition: rotate .4s var(--ease); }
 .dl-tip code { color: var(--shell); }
 .ways { display: flex; flex-wrap: wrap; gap: 14px; margin: 22px 0 18px; }
 .btn.line { background: none; color: var(--shell); box-shadow: inset 0 0 0 1.5px rgb(245 241 233 / .5); }
-.btn.line:hover { background: var(--shell); color: var(--ink); }
+@media (hover: hover) { .btn.line:hover { background: var(--shell); color: var(--ink); } }   /* 触屏滑过不留色 */
 .sha { display: flex; flex-wrap: wrap; gap: 2px 14px; align-items: baseline; margin-top: 26px; font-size: .875rem; color: #a79d90; }
 code { font: 400 .75rem/1.8 ui-monospace, "Cascadia Mono", Consolas, monospace; overflow-wrap: anywhere; }
 .copy { border: 0; background: none; font: inherit; color: #ff8a75; cursor: pointer; text-decoration: underline; text-underline-offset: .25em; text-decoration-thickness: 1px; padding: 0 2px; min-width: 4em; text-align: left; }
@@ -287,7 +289,8 @@ footer p:first-child { max-width: 46em; }
   .nav .opt::after, .nav .gh::after { bottom: 8px; right: auto; width: 2em; }
   .open .menu { display: flex; animation: unfold .35s var(--ease); transform-origin: 100% 0; }
   .js .toggle { display: grid; }
-  .split, .boss .wrap, .pair, .flip, .changelog, .faq, .final > .wrap:first-child { grid-template-columns: 1fr; }
+  /* 要写 minmax(0, …)：只写 1fr 会被不换行的下载按钮撑破屏幕 */
+  .split, .boss .wrap, .pair, .flip, .changelog, .faq, .final > .wrap:first-child { grid-template-columns: minmax(0, 1fr); }
   .flip .txt { order: 0; }
   .details ul { grid-template-columns: 1fr 1fr; }
   .chap { grid-template-columns: 1fr; gap: 28px; }
@@ -316,8 +319,30 @@ footer p:first-child { max-width: 46em; }
   .pipe ol::before { left: 8px; right: auto; top: 0; bottom: 0; width: 4px; height: auto; transform-origin: 50% 0; }
   .pipe ol::after { left: 10px; top: 100%; margin: -10px 0 0 -10px; }
   .wide img, .pic img, .shot, .side img { border-radius: 12px; }
-  .ways .btn { flex: 1 1 100%; }
+  /* 首屏：标志小一点，下载按钮和版本号不出屏 */
+  .hero { padding: calc(var(--nav) + 8px) 0 28px; }
+  .hero .wrap { gap: clamp(8px, 2.6svh, 28px); }
+  .mark { width: min(56%, 25svh); }
+  .cue { display: none; }
+  /* 收尾：标志缩小，标题和下载按钮一屏内看得到 */
+  .final > .wrap:first-child { padding-block: 72px 48px; gap: 24px; }
+  .final .end-mark { width: min(56%, 24svh); }
+  .final .lead { margin-top: 12px; }
+  .dl-tabs { display: grid; grid-template-columns: 1fr 1fr; margin-top: 22px; }
+  .dl-tabs button { min-height: 44px; padding: 8px 6px; }
+  .dl-tabs button:first-child { grid-column: 1 / -1; }
+  .ways { gap: 12px; margin: 14px 0 16px; }
+  .ways .btn { flex: 1 1 100%; min-width: 0; padding: 12px 16px; line-height: 1.4; white-space: normal; }
+  .ways .btn svg { flex: none; }
+  .sha { margin-top: 18px; justify-content: space-between; }
+  .sha code { order: 1; flex: 1 1 100%; }
+  .copy { padding: 8px 0; min-width: 0; }
+  .links a { padding-block: 8px; }
   .qa p { padding-right: 0; }
+  .meta-link { white-space: nowrap; }
+  .final .meta-link { margin-left: 0; }
+  .rel-list.fold li:nth-child(n + 4), .rel-history.fold > :nth-child(n + 5) { display: none; }
+  .rel-more:not([hidden]) { display: block; width: 100%; min-height: 48px; margin-top: 18px; border: 1px solid var(--line); border-radius: 12px; background: none; color: var(--ink); font: inherit; font-size: .9375rem; font-weight: 600; cursor: pointer; }
   .rel.latest { padding: 22px 20px; border-radius: 16px; }
   .rel-old-title { flex-direction: column; gap: 2px; }
   .rel-preview { max-width: 100%; }
@@ -466,6 +491,12 @@ footer p:first-child { max-width: 46em; }
   .js .tabs { display: flex; justify-self: stretch; }
   .tabs button { flex: 1; flex-direction: column; justify-content: center; gap: 2px; padding: 0 2px; height: 60px; font-size: .75rem; }
   .motion .side { padding-inline: 16px; }
+}
+/* 手机一滑常常滑过一整屏：带动画的两屏多留些余量，惯性滚动也先停在这里 */
+@media (max-width: 860px) {
+  html.motion { scroll-snap-type: y proximity; }
+  .motion .merge, .motion .themes { height: 170svh; scroll-snap-align: start; scroll-snap-stop: always; }
+  .motion .day { transition-duration: .9s; }
 }
 
 @media (prefers-reduced-motion: reduce) {

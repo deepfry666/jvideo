@@ -95,9 +95,13 @@ const final = $(".final");
 const spots = [[-.34, -.26, -14, 1.08], [.34, -.26, 10, .88], [-.35, .26, 9, .94], [.34, .26, -11, 1.12], [0, -.36, 6, .96], [0, .37, -7, 1]];
 const menu = $(".menu"), toggle = $(".toggle"), totop = $(".totop");
 let box = {}, w = 0, h = 0, narrow = false;
+// 多合一的时间线：几句话依次出现 → 停一下 → 合成一个。滚到就自己放完。
+// 手机一滑就是一屏：时间线短一些，滑动时跟着快进，离开这一屏前一定放完
+let SAY = 1400, HOLD = 800, JOIN = 2200;
 
 function measure() {
   w = innerWidth; h = innerHeight; narrow = w <= 860;
+  [SAY, HOLD, JOIN] = narrow ? [900, 350, 1500] : [1400, 800, 2200];
   nav.style.setProperty("--mw", `${menu.scrollWidth || 560}px`);
   const at = (el) => { const r = el.getBoundingClientRect(); return { top: r.top + scrollY, height: r.height }; };
   box = { merge: at(merge), story: at(story).top, themes: at(themes), pipe: at(pipe), final: at(final), hero: at(hero),
@@ -108,8 +112,6 @@ const through = (b, y) => clamp((y - b.top) / (b.height - h || 1));
 
 let frame = 0;
 const tick = () => { frame ||= requestAnimationFrame(() => { frame = 0; update(); }); };
-// 多合一的时间线：几句话依次出现 → 停一下 → 合成一个。滚到就自己放完
-const SAY = 1400, HOLD = 800, JOIN = 2200;
 let playing = 0, clock = 0, waiting = false;
 const settled = () => scrollY > box.merge.top - h * .15;
 function play() {
@@ -119,7 +121,8 @@ function play() {
     if (playing !== mine) return;
     clock += Math.max(0, t - prev);
     prev = t;
-    if (scrollY > box.merge.top + 40 && clock > SAY) clock = Math.max(clock, SAY + HOLD);   // 已经往下走了就不等
+    if (narrow) clock = Math.max(clock, span(through(box.merge, scrollY), 0, .8) * (SAY + HOLD + JOIN));
+    else if (scrollY > box.merge.top + 40 && clock > SAY) clock = Math.max(clock, SAY + HOLD);   // 已经往下走了就不等
     waiting = clock >= SAY + HOLD && clock < SAY + HOLD + 100 && !settled();   // 画面到位了再合成
     if (waiting) clock = SAY + HOLD;
     mergeScene(clamp((clock - SAY - HOLD) / JOIN), clamp(clock / SAY));
@@ -149,6 +152,7 @@ function mergeScene(p, enter) {
   one.style.transform = `scale(${(.5 + born * .5).toFixed(3)})`;
 }
 let last = scrollY, turn = last, opened = 0;
+let dayTimer = 0, dayAuto = false;
 function setMenu(on) {
   if (on) opened = scrollY;
   nav.classList.toggle("open", on);
@@ -165,11 +169,18 @@ function update() {
   else if (turn - y > 140) nav.classList.remove("compact");
   if (Math.abs(y - opened) > 120) setMenu(false);
   last = y;
-  totop.classList.toggle("on", y > h * .9);
+  // 手机屏幕窄，按钮只在往回滑或到底时出现，不挡正文
+  totop.classList.toggle("on", y > h * .9 && (!narrow || !nav.classList.contains("compact") || y > box.page - 80));
   const line = y + 34;
   let dark = box.darks.some((b) => line >= b.top && line < b.top + b.height);
   const tp = motion ? through(box.themes, y) : 1;
-  if (line >= box.themes.top && line < box.themes.top + box.themes.height) dark = motion ? tp <= .3 : line < box.themes.top + box.themes.height / 2;
+  // 深浅两套：手机停在这一屏就自己换，不用算准滑多远；往回离开再重来
+  if (motion && narrow) {
+    if (y < box.themes.top - h * .3) { clearTimeout(dayTimer); dayTimer = 0; dayAuto = false; }
+    else if (y < box.themes.top + box.themes.height) dayTimer ||= setTimeout(() => { dayAuto = true; tick(); }, 1300);
+  }
+  const isDay = tp > .3 || (narrow && dayAuto);
+  if (line >= box.themes.top && line < box.themes.top + box.themes.height) dark = motion ? !isDay :line < box.themes.top + box.themes.height / 2;
   nav.classList.toggle("dark", dark);
   let here = -1;
   box.links.forEach((b, i) => { if (y + h * .4 >= b.top) here = i; });
@@ -182,13 +193,14 @@ function update() {
     if (y <= 0) {
       ink.style.transform = "";
       layer.removeAttribute("transform");
-      pitch.style.transform = "";
+      pitch.style.transform = pitch.style.opacity = "";
       cue.style.opacity = "";
     } else {
       const k = narrow ? -.12 : .22;
       ink.style.transform = `translate3d(0, ${(y * k).toFixed(1)}px, 0) rotate(${(narrow ? 0 : y * .012).toFixed(2)}deg)`;
       layer.setAttribute("transform", `translate(0 ${(-y * (narrow ? .05 : .16)).toFixed(1)})`);
       pitch.style.transform = narrow ? "" : `translate3d(0, ${(y * .1).toFixed(1)}px, 0)`;
+      pitch.style.opacity = narrow ? 1 - span(y, h * .5, h * .8) : "";   // 停在下一屏时，顶上不留半行字
       cue.style.opacity = 1 - span(y, 0, 160);
     }
   }
@@ -199,7 +211,7 @@ function update() {
   else if (waiting && settled()) play();
   if (playing && !seen(box.merge.top, .95)) { playing = 0; clock = 0; waiting = false; mergeScene(0, 0); }
   chaps.classList.toggle("up", seen(box.story, .6));
-  day.classList.toggle("on", tp > .3);
+  day.classList.toggle("on", isDay);
   if (seen(box.pipe.top, .72)) pipe.classList.add("on");
   if (seen(box.final.top, .5)) root.classList.add("ended");
 
@@ -372,7 +384,7 @@ if (motion) once(desk, .7, () => {
 /* ---------- 复制校验值 ---------- */
 const copy = $(".copy");
 copy.addEventListener("click", async () => {
-  const code = $("[data-sha]");
+  const code = $("code[data-sha]");
   try {
     await navigator.clipboard.writeText(code.textContent);
     copy.textContent = "已复制";
@@ -513,9 +525,39 @@ function syncLatestChangelog(version, body) {
     }
   }
   renderReleaseItems(listEl, parsed.items);
+  foldChangelog();
   measure();
   tick();
 }
+
+/* ---------- 手机上更新记录先列几条，其余点开再看（只有窄屏样式会真的折叠） ---------- */
+const folds = new Map();
+function fold(list, keep, label) {
+  if (!list) return;
+  let more = folds.get(list);
+  if (!more) {
+    more = document.createElement("button");
+    more.type = "button";
+    more.className = "rel-more";
+    more.addEventListener("click", () => {
+      list.classList.remove("fold");
+      more.hidden = true;
+      const next = list.children[keep];
+      (next.querySelector("summary") || Object.assign(next, { tabIndex: -1 })).focus({ preventScroll: true });
+    });
+    list.after(more);
+    folds.set(list, more);
+  }
+  const rest = list.children.length - keep;
+  list.classList.toggle("fold", rest > 1);
+  more.hidden = rest <= 1;
+  more.textContent = label(rest);
+}
+function foldChangelog() {
+  fold($("[data-latest-list]"), 3, (n) => `展开其余 ${n} 条`);
+  fold($("[data-history-list]"), 4, (n) => `更早的 ${n} 个版本`);
+}
+foldChangelog();
 
 const osBtns = $$("[data-os-btn]");
 const detectDefaultOS = () => {
@@ -541,7 +583,7 @@ function applyOS(osKey, syncHero = false) {
   const finalLabel = $("[data-final-dl-label]");
   const finalDesc = $("[data-final-desc]");
   const shaRow = $("[data-sha-row]");
-  const shaEl = $("[data-sha]");
+  const shaEl = $("code[data-sha]");   // 平台按钮也带 data-sha、data-size，别改到它们的文字
   const macTip = $("[data-mac-tip]");
   if (finalLink && btn.dataset.url) finalLink.href = btn.dataset.url;
   if (finalLabel && btn.dataset.finalLabel) finalLabel.textContent = btn.dataset.finalLabel;
@@ -616,7 +658,7 @@ applyOS(activeOS, true);
 
     const fill = (sel, text) => $$(sel).forEach((el) => { el.textContent = text; });
     fill("[data-ver]", version);
-    fill("[data-size]", `${Math.round(winAsset.size / 1e6)} MB`);
+    fill("[data-size]:not([data-os-btn])", `${Math.round(winAsset.size / 1e6)} MB`);
     if (version !== root.dataset.version) {
       syncLatestChangelog(version, latest.body);
       root.dataset.version = version;
