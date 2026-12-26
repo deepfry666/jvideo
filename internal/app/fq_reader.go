@@ -242,6 +242,14 @@ type fqPagedGesture struct {
 	startY float32
 }
 
+// fqMidTap is a click in the middle of a page whose sides turn it: the
+// paragraph it was on, and the bars as it found them.
+type fqMidTap struct {
+	itemID       string
+	para         int
+	chromeHidden bool
+}
+
 // fqShieldPointer leaves pointer presses to interactive child widgets inside a
 // paged body while letting wheel events bubble to the enclosing handler.
 func fqShieldPointer(ui.InputEvent) bool { return false }
@@ -299,6 +307,9 @@ type fqReaderState struct {
 	lastDualWheelAt  time.Time
 	lastObservedPage int
 	pagedGesture     fqPagedGesture
+	midTap           fqMidTap
+	textBox          ui.Handle                  // what takes the text's input
+	paraBoxes        map[fqParaSlice]*ui.Handle // the text's rows, while a double click reads on from one (#1537)
 	chromeHidden     bool
 	lastChromeHidden bool
 
@@ -461,6 +472,7 @@ func (a *app) fqOpenChapterAt(sourceID, bookID, itemID string, order, targetPara
 	rd.dualAnchorPara = -1
 	rd.lastDualWheelAt = time.Time{}
 	rd.pagedGesture = fqPagedGesture{}
+	rd.midTap, rd.paraBoxes = fqMidTap{}, nil
 	if enteringReader || !sameBook {
 		rd.chromeHidden = false
 	}
@@ -543,7 +555,7 @@ func (a *app) fqOpenChapterAt(sourceID, bookID, itemID string, order, targetPara
 	rd.loading = true
 	svc := f.svc
 	go func() {
-		ctx, cancel := context.WithTimeout(context.Background(), fqRequestTimeout)
+		ctx, cancel := context.WithTimeout(context.Background(), fqChapterTimeout(srcID))
 		defer cancel()
 		activeItemID := itemID
 		activeOrder := order
@@ -874,6 +886,7 @@ func (a *app) fqReaderEnsureTOC(refresh bool) {
 	if !refresh && len(toc.chapters) == 0 {
 		if d := f.detailFor(rd.sourceID, rd.bookID); d != nil && (len(d.volumes) > 0 || len(d.chapters) > 0) {
 			toc.applyVolumes(d.volumes, d.chapters)
+			rd.locateCurrentInTOC(toc)
 			return
 		}
 	}
@@ -887,7 +900,7 @@ func (a *app) fqReaderEnsureTOC(refresh bool) {
 	srcID, bookID := toc.sourceID, toc.bookID
 	svc := f.svc
 	go func() {
-		ctx, cancel := context.WithTimeout(context.Background(), fqRequestTimeout)
+		ctx, cancel := context.WithTimeout(context.Background(), fqDirectoryTimeout(srcID))
 		defer cancel()
 		dir, err := svc.Directory(ctx, srcID, bookID, refresh)
 		a.post(func() {
@@ -900,7 +913,11 @@ func (a *app) fqReaderEnsureTOC(refresh bool) {
 				return
 			}
 			toc.dir = dir
+			first := len(toc.chapters) == 0
 			toc.applyVolumes(dir.Volumes, dir.Chapters)
+			if first {
+				f.reader.locateCurrentInTOC(toc)
+			}
 			if f.reader.order <= 0 {
 				if ord := fqLookupChapterOrder(f, &f.reader, f.reader.itemID); ord > 0 {
 					f.reader.order = ord
@@ -1010,10 +1027,27 @@ func (a *app) fqReaderPrefetchNext(f *fqApp, ch *fq.ChapterContent) {
 	svc := f.svc
 	nextID := nb.nextID
 	go func() {
-		ctx, cancel := context.WithTimeout(context.Background(), fqRequestTimeout)
+		ctx, cancel := context.WithTimeout(context.Background(), fqChapterTimeout(srcID))
 		defer cancel()
 		_, _ = svc.Chapter(ctx, srcID, bookID, nextID, false)
 	}()
+}
+
+// fqChapterTimeout is how long reading a chapter may take. A custom source's
+// can be several pages, on sites that take seconds over each (#1482).
+func fqChapterTimeout(srcID string) time.Duration {
+	return onOff(fqCustomSource(srcID), time.Minute, fqRequestTimeout)
+}
+
+// fqDirectoryTimeout is how long reading a book's directory may take: a long
+// book's from a custom source has a dozen pages or more (#1482).
+func fqDirectoryTimeout(srcID string) time.Duration {
+	return onOff(fqCustomSource(srcID), 3*time.Minute, fqRequestTimeout)
+}
+
+// fqCustomSource reports whether srcID is a source of the user's own rules.
+func fqCustomSource(srcID string) bool {
+	return srcID != fq.BuiltinSourceID && srcID != fq.LocalSourceID && !fq.IsExternalSource(srcID)
 }
 
 type fqNeighborInfo struct {
@@ -1443,7 +1477,7 @@ func (a *app) fqHandlePagedWheel(c *ui.Context, rd *fqReaderState, ev ui.InputEv
 	return true
 }
 
-func (a *app) fqHandlePagedPointer(rd *fqReaderState, bounds ui.Rect, ev ui.InputEvent) bool {
+func (a *app) fqHandlePagedPointer(c *ui.Context, rd *fqReaderState, bounds ui.Rect, ev ui.InputEvent) bool {
 	if rd == nil || !a.fqIsPagedMode() || a.fqTapTurnValue() == fqTapTurnOff {
 		return false
 	}
@@ -1462,6 +1496,7 @@ func (a *app) fqHandlePagedPointer(rd *fqReaderState, bounds ui.Rect, ev ui.Inpu
 		}
 		startX, startY := rd.pagedGesture.startX, rd.pagedGesture.startY
 		rd.pagedGesture = fqPagedGesture{}
+		rd.midTap = fqMidTap{}
 		if ev.Canceled {
 			return true
 		}
@@ -1493,6 +1528,9 @@ func (a *app) fqHandlePagedPointer(rd *fqReaderState, bounds ui.Rect, ev ui.Inpu
 					if rd.autoRead.active {
 						a.fqAutoReadTogglePause()
 					} else if !a.fqReaderHasOverlay() {
+						if a.fqTTSTakesDoubleClick(rd) {
+							rd.midTap = fqMidTap{itemID: rd.itemID, para: rd.paraAt(c, ev.X, ev.Y), chromeHidden: rd.chromeHidden}
+						}
 						rd.chromeHidden = !rd.chromeHidden
 					}
 				}
@@ -1805,14 +1843,12 @@ func (rd *fqReaderState) locateCurrentInTOC(toc *fqDetailState) {
 	for vi, v := range toc.volumes {
 		for _, ch := range v.Chapters {
 			if ch.ItemID == rd.itemID {
-				if toc.collapsed[vi] {
-					toc.collapsed[vi] = false
-					toc.rebuildTOCRows()
-				}
+				toc.collapsed[vi] = false // showSectionOf rebuilds the rows
 				break
 			}
 		}
 	}
+	toc.showSectionOf(rd.itemID)
 	for i, r := range toc.tocRows {
 		if !r.isVolume && r.chapter.ItemID == rd.itemID {
 			toc.tocList.ScrollTo(i, ui.Center)
@@ -2385,7 +2421,8 @@ func (a *app) fqReaderBody(c *ui.Context, f *fqApp, rd *fqReaderState, rp fqRead
 		scrollKey = "fq-reader-scroll:" + ch.ItemID
 	}
 	sc := ui.Scroll(c.Key(scrollKey)).Fill().TrackScroll(&rd.scroll).
-		AlignItems(ui.Stretch).Padding(0, sidePad-extraRight, 0, sidePad)
+		AlignItems(ui.Stretch).Padding(0, sidePad-extraRight, 0, sidePad).Bind(&rd.textBox)
+	doubleClickReads := a.fqTTSTakesDoubleClick(rd)
 	bodyBounds := sc.Bounds()
 	if bodyBounds.W <= 0 || math.Abs(float64(bodyBounds.W-bodyW)) > 1 {
 		bodyBounds.W = bodyW
@@ -2396,10 +2433,13 @@ func (a *app) fqReaderBody(c *ui.Context, f *fqApp, rd *fqReaderState, rp fqRead
 			if a.fqHandlePagedWheel(c, rd, ev) {
 				return true
 			}
-			return a.fqHandlePagedPointer(rd, bodyBounds, ev)
+			return a.fqTTSDoubleClick(c, rd, ev) || a.fqHandlePagedPointer(c, rd, bodyBounds, ev)
 		})
 	} else {
 		sc.HandleInput(func(ev ui.InputEvent) bool {
+			if a.fqTTSDoubleClick(c, rd, ev) {
+				return true
+			}
 			if !fqShouldAutoAdvanceScroll(ev, rd, nb.nextID) {
 				return false
 			}
@@ -2523,6 +2563,9 @@ func (a *app) fqReaderBody(c *ui.Context, f *fqApp, rd *fqReaderState, rp fqRead
 				}
 				row.Height(fontSize * 0.5)
 				continue
+			}
+			if doubleClickReads {
+				rd.trackPara(row, i, 0)
 			}
 			_, paraMarked := rd.bookmarkedParas[i]
 			isTTSPara := ttsHighlighted && i == ttsPara
@@ -3256,6 +3299,15 @@ func (a *app) fqReaderTOCDrawer(c *ui.Context, f *fqApp, rd *fqReaderState, rp f
 				a.fqReaderEnsureTOC(true)
 			}
 		})
+		if toc != nil && toc.sectionCount() > 1 {
+			ui.Box(c).Padding(0, 14, 2, 14).Children(func() {
+				if fqTOCSections(c, toc, func(key, label string, on bool) ui.Element {
+					return fqReaderSmallBtn(c.Key(key), rp, label, on)
+				}) {
+					toc.tocList.ScrollTo(0, ui.Start)
+				}
+			})
+		}
 		ui.Box(c).Height(1).Background(rp.hairline)
 
 		switch {
