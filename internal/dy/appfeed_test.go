@@ -86,6 +86,26 @@ func TestAppQualities(t *testing.T) {
 	}
 }
 
+// A definition chosen in the App's feed is its largest H.265 gear, or its
+// play_addr where that is larger; without a decoder it is play_addr alone,
+// and 智能 is play_addr either way (#306).
+func TestAppQualitiesPickTheBest(t *testing.T) {
+	w := webAweme(omodel.Aweme{Video: &omodel.Video{PlayAddr: appStream("top", 720, 1280, 300, false), Streams: []omodel.PlayStream{
+		appStream("720low", 720, 1280, 100, true), appStream("720high", 720, 1280, 180, true),
+		appStream("540low", 576, 1024, 50, true), appStream("540high", 576, 1024, 90, true), appStream("540mid", 576, 1024, 70, true),
+	}}})
+	for hevc, want := range map[bool][]string{true: {"720P top", "540P 540high"}, false: {"720P top"}} {
+		u, _, qs := playURL(w.Video.PlayAddr, w.Video.Gears, hevc)
+		var got []string
+		for _, q := range qs {
+			got = append(got, q.Name+" "+strings.TrimPrefix(q.URL, appPlay))
+		}
+		if u != appPlay+"top" || !slices.Equal(got, want) {
+			t.Errorf("hevc=%v: 智能 %s, definitions %v, want %v", hevc, u, got, want)
+		}
+	}
+}
+
 func TestAppAlbum(t *testing.T) {
 	photo := func(dl string) omodel.Photo {
 		return omodel.Photo{Width: 1080, Height: 1440, URLs: []string{"http://p_vvic~tplv-origin.image", "http://p.webp", "http://p.jpeg"}, DownloadURLs: []string{dl}}
