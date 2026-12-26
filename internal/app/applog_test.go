@@ -9,6 +9,7 @@ import (
 	"runtime/debug"
 	"strings"
 	"testing"
+	"time"
 )
 
 // useConfigHome points os.UserConfigDir, and with it logDir, at a fresh
@@ -52,12 +53,8 @@ func TestDiagnosticsIncludesLoopbackProxy(t *testing.T) {
 func TestCrashReachesDiagnostics(t *testing.T) {
 	if os.Getenv("DIAG_CRASH_CHILD") != "" {
 		startLog(logDir())
-		done := make(chan struct{})
-		go func() {
-			defer close(done)
-			panic("boom from a goroutine")
-		}()
-		<-done
+		go func() { panic("boom from a goroutine") }()
+		time.Sleep(time.Minute) // the panic ends the process; returning first would pass
 		return
 	}
 	useConfigHome(t)

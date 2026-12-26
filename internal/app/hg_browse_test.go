@@ -284,6 +284,12 @@ func newHGTestApp(t *testing.T, svc hg.Service) (*app, *ui.Tester) {
 			return svc, nil
 		},
 	})
+	t.Cleanup(func() { // before dir goes: a write under way would put a file back in it
+		a.flushDiskWriters()
+		if a.hg != nil {
+			_ = a.hg.hist.Flush()
+		}
+	})
 	return a, newTester(a)
 }
 
