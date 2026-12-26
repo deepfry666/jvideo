@@ -100,6 +100,8 @@ type Profile[Enhance, TTS, Subtitle any] struct {
 	BiliWindowMode         string              `json:"biliWindowMode,omitempty"`         // Bilibili window mode: "" (single window) or "multi" (independent video windows, #541)
 	BiliFocusMainOnReturn  bool                `json:"biliFocusMainOnReturn,omitempty"`
 	BiliNoHoverPreview     bool                `json:"biliNoHoverPreview,omitempty"`
+	BiliWatchLaterReverse  bool                `json:"biliWatchLaterReverse,omitempty"`
+	BiliWatchLaterDrop     bool                `json:"biliWatchLaterDrop,omitempty"`
 	BiliWindowSize         [2]int              `json:"biliWindowSize,omitzero"`   // last normal video window size in DIPs
 	BiliRightClick         string              `json:"biliRightClick,omitempty"`  // a right click on the picture: a biliRightAction, "" for none (#361)
 	BiliRightDouble        string              `json:"biliRightDouble,omitempty"` // a right double click on it
