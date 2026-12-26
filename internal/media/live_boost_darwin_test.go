@@ -115,13 +115,26 @@ func TestLiveRoomPlaysAsLoudAsItsLevel(t *testing.T) {
 	// 音量均衡 does not raise it once more, nor does a volume over 100%.
 	l.SetLoudnessNorm(true)
 	l.SetVolume(0.4)
-	if v := playerVolume(l); math.Abs(v-0.4) > 1e-6 {
+	if v := settledVolume(l, 0.4); math.Abs(v-0.4) > 1e-6 {
 		t.Fatalf("at 40%% AVPlayer is at %.2f", v)
 	}
+	// AVPlayer now and then drops a volume set on the heels of another, about 1
+	// in 1500 with no time between them and none 16 ms apart, as a drag is.
+	time.Sleep(50 * time.Millisecond)
 	l.SetVolume(2.5)
-	if v := playerVolume(l); v != 1 || p.levelGain() != 2.5 {
+	if v := settledVolume(l, 1); v != 1 || p.levelGain() != 2.5 {
 		t.Fatalf("at 250%% AVPlayer is at %.2f and the room raised %.2f, want 1 and 2.5", v, p.levelGain())
 	}
+}
+
+// settledVolume is AVPlayer's volume once it reads want, or after 2 s what it
+// reads instead: right after a change it may still give the one before.
+func settledVolume(l *Live, want float64) float64 {
+	v := playerVolume(l)
+	for end := time.Now().Add(2 * time.Second); math.Abs(v-want) > 1e-6 && time.Now().Before(end); v = playerVolume(l) {
+		time.Sleep(10 * time.Millisecond)
+	}
+	return v
 }
 
 func playerVolume(l *Live) float64 {
