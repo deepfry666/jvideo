@@ -174,12 +174,14 @@ func withoutRequestURL(err error) error {
 
 // AppRecommend fetches Bilibili's mobile App personalized homepage recommendation
 // feed (GET /x/v2/feed/index), matching official Android 9.25.0 mobile headers,
-// query parameters, Pegasus idx/flush cursor state, and access_key auth (derived
-// from the Web login when missing). If an attached access_key is rejected as
-// expired or invalid, only the App token is cleared (Web cookies remain intact)
-// and the request retries once with a newly derived token, or as guest.
+// query parameters, Pegasus idx/flush cursor state, and access_key auth. An
+// account without an access_key gets the guest feed until the user authorizes
+// the App by QR code: upstream mints one from the Web login by itself, which
+// would authorize a TV client on the account without asking (#304). If an
+// attached access_key is rejected as expired or invalid, only the App token is
+// cleared (Web cookies remain intact) and the request retries once as guest.
 func (c *Client) AppRecommend(ctx context.Context, idx int, pull bool) ([]Video, error) {
-	accessKey, tokenFreshlyDerived := c.ensureAppToken(ctx)
+	accessKey := c.appAccessKey()
 	appBuvid, fpLocal, appSessionID := c.ensureAppDevice()
 
 	pullStr := "false"
@@ -358,15 +360,8 @@ func (c *Client) AppRecommend(ctx context.Context, idx int, pull bool) ([]Video,
 		}
 		if env.Code != 0 && accessKey != "" && !tokenRetried && isAppTokenInvalidCode(env.Code) {
 			c.clearAppToken(accessKey)
-			if !tokenFreshlyDerived {
-				c.resetAppAuthCooldown()
-			}
-			accessKey, tokenFreshlyDerived = c.ensureAppToken(ctx)
-			if accessKey != "" {
-				log.Printf("bili: app feed rejected access_key (code=%d), retrying with newly derived token", env.Code)
-			} else {
-				log.Printf("bili: app feed rejected access_key (code=%d), falling back to guest feed", env.Code)
-			}
+			accessKey = ""
+			log.Printf("bili: app feed rejected access_key (code=%d), falling back to guest feed", env.Code)
 			tokenRetried = true
 			spec = buildReq(accessKey, c.activeAccountMID())
 			attempt--

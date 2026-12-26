@@ -7,7 +7,6 @@ import (
 	"net/http/httptest"
 	"strings"
 	"sync"
-	"sync/atomic"
 	"testing"
 	"time"
 
@@ -245,23 +244,6 @@ func TestBiliLoginModalAppAuthTabDirectSignInAndEnglishI18n(t *testing.T) {
 	}
 }
 
-type stubAppAuthBiliService struct {
-	*stubBiliService
-	hasAppAuth atomic.Bool
-}
-
-func (s *stubAppAuthBiliService) HasAppAuth() bool {
-	return s.hasAppAuth.Load()
-}
-
-func (s *stubAppAuthBiliService) AppQRGenerate(context.Context) (bili.QRCode, error) {
-	return bili.QRCode{URL: "https://passport.snm0516.aisee.tv/h5/auth?auth_code=STUB", Key: "STUB"}, nil
-}
-
-func (s *stubAppAuthBiliService) AppQRPoll(context.Context, string) (bili.QRPollResult, error) {
-	return bili.QRPollResult{Status: bili.QRWaiting, Message: "等待扫码"}, nil
-}
-
 func makeTestBiliVideos(prefix string, count int, baseID int64, upName string) []bili.Video {
 	out := make([]bili.Video, count)
 	for i := range count {
@@ -355,83 +337,6 @@ func TestBiliAppRecommendPassesZeroIdxAndPullSemantics(t *testing.T) {
 	for i, c := range allCalls {
 		if c.idx != 0 {
 			t.Fatalf("AppRecommend call[%d] passed non-zero idx=%d (all=%+v)", i, c.idx, allCalls)
-		}
-	}
-}
-
-func TestBiliStartupCookieRefreshReloadsAppRecommend(t *testing.T) {
-	t.Parallel()
-	type appRecCall struct {
-		idx  int
-		pull bool
-	}
-	var (
-		mu       sync.Mutex
-		calls    []appRecCall
-		rotated  atomic.Bool
-		allowRef = make(chan struct{})
-		once     sync.Once
-	)
-	t.Cleanup(func() { once.Do(func() { close(allowRef) }) })
-
-	base := &stubBiliService{
-		loggedIn: true,
-		account:  bili.Account{MID: 1001, Name: "普通一号"},
-		refreshCookieFn: func(ctx context.Context) (bool, error) {
-			select {
-			case <-allowRef:
-			case <-ctx.Done():
-				return false, ctx.Err()
-			}
-			rotated.Store(true)
-			return true, nil
-		},
-	}
-	svc := &stubAppAuthBiliService{stubBiliService: base}
-	base.appRecommendFn = func(_ context.Context, idx int, pull bool) ([]bili.Video, error) {
-		mu.Lock()
-		calls = append(calls, appRecCall{idx: idx, pull: pull})
-		mu.Unlock()
-		if !rotated.Load() {
-			return makeTestBiliVideos("游客模式初始推荐", 60, 100, "游客UP"), nil
-		}
-		// Simulate AppRecommend deriving access_key once Web cookies are refreshed.
-		svc.hasAppAuth.Store(true)
-		return makeTestBiliVideos("刷新Cookie后个性化推荐", 60, 200, "专属UP"), nil
-	}
-
-	a, tt, _ := newBiliTestApp(t, svc)
-	tt.SetSize(1600, 960)
-	a.switchMode(modeBili)
-
-	waitUntil(t, a, tt, "initial guest feed loaded before cookie refresh", func() bool {
-		return tt.HasText("游客模式初始推荐_1") && tt.HasText("扫码开启个性化推荐") && !a.bili.homeList(0).loading
-	})
-	mu.Lock()
-	callsBeforeRefresh := len(calls)
-	mu.Unlock()
-
-	once.Do(func() { close(allowRef) })
-
-	waitUntil(t, a, tt, "personalized feed auto-reloaded after startup cookie refresh", func() bool {
-		return svc.HasAppAuth() &&
-			tt.HasText("刷新Cookie后个性化推荐_1") &&
-			!tt.HasText("游客模式初始推荐_1") &&
-			!tt.HasText("扫码开启个性化推荐")
-	})
-
-	mu.Lock()
-	got := append([]appRecCall(nil), calls...)
-	mu.Unlock()
-	if callsBeforeRefresh == 0 || len(got) <= callsBeforeRefresh {
-		t.Fatalf("expected post-refresh AppRecommend reload after %d initial calls, got %+v", callsBeforeRefresh, got)
-	}
-	if got[callsBeforeRefresh] != (appRecCall{idx: 0, pull: true}) {
-		t.Fatalf("post-refresh AppRecommend call = %+v, want {idx:0 pull:true} (all=%+v)", got[callsBeforeRefresh], got)
-	}
-	for i, c := range got {
-		if c.idx != 0 {
-			t.Fatalf("AppRecommend call[%d] passed non-zero idx=%d (all=%+v)", i, c.idx, got)
 		}
 	}
 }
