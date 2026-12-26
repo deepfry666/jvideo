@@ -10,6 +10,7 @@ import (
 	"net/url"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -332,6 +333,7 @@ func TestAppRecommendSignsAccessKeyAndHandlesExpiredTokenGracefully(t *testing.T
 	var (
 		mu      sync.Mutex
 		queries []string
+		headers []http.Header
 		reject  bool
 	)
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -341,6 +343,7 @@ func TestAppRecommendSignsAccessKeyAndHandlesExpiredTokenGracefully(t *testing.T
 		case "/x/v2/feed/index":
 			mu.Lock()
 			queries = append(queries, r.URL.RawQuery)
+			headers = append(headers, r.Header.Clone())
 			shouldReject := reject
 			mu.Unlock()
 			if shouldReject && r.URL.Query().Get("access_key") != "" {
@@ -351,7 +354,7 @@ func TestAppRecommendSignsAccessKeyAndHandlesExpiredTokenGracefully(t *testing.T
 			if r.URL.Query().Get("access_key") == "AK_PERSONAL_1" {
 				title = "个性化已授权视频"
 			}
-			_, _ = w.Write([]byte(`{"code":0,"data":{"items":[{"card_goto":"av","goto":"av","param":"80433022","title":"` + title + `","args":{"aid":80433022,"up_id":546195,"up_name":"老番茄"},"player_args":{"aid":80433022,"cid":137649199,"duration":180}}]}}`))
+			_, _ = w.Write([]byte(`{"code":0,"data":{"items":[{"card_goto":"av","goto":"av","idx":1735689610,"param":"80433022","title":"` + title + `","args":{"aid":80433022,"up_id":546195,"up_name":"老番茄"},"player_args":{"aid":80433022,"cid":137649199,"duration":180}}]}}`))
 		default:
 			http.NotFound(w, r)
 		}
@@ -361,10 +364,11 @@ func TestAppRecommendSignsAccessKeyAndHandlesExpiredTokenGracefully(t *testing.T
 	dir := t.TempDir()
 	now := time.Unix(1735689600, 0)
 	c := New(Config{
-		ProfileDir: dir,
-		BaseURL:    srv.URL,
-		AppBaseURL: srv.URL,
-		HTTPClient: srv.Client(),
+		ProfileDir:  dir,
+		BaseURL:     srv.URL,
+		AppBaseURL:  srv.URL,
+		PassportURL: srv.URL,
+		HTTPClient:  srv.Client(),
 	})
 	c.nowFn = func() time.Time { return now }
 	c.SetSession(Session{
@@ -377,7 +381,7 @@ func TestAppRecommendSignsAccessKeyAndHandlesExpiredTokenGracefully(t *testing.T
 		Account:           Account{MID: 1001, Name: "测试号"},
 	})
 
-	// 1. Authorized request includes access_key BEFORE signing.
+	// 1. Authorized request includes access_key BEFORE signing and authed routing headers.
 	videos, err := c.AppRecommend(context.Background(), 1, true)
 	if err != nil {
 		t.Fatalf("AppRecommend(authed): %v", err)
@@ -387,19 +391,24 @@ func TestAppRecommendSignsAccessKeyAndHandlesExpiredTokenGracefully(t *testing.T
 	}
 	mu.Lock()
 	q0 := queries[0]
+	h0 := headers[0]
 	mu.Unlock()
-	if !strings.HasPrefix(q0, "access_key=AK_PERSONAL_1&appkey="+appFeedKey) {
-		t.Fatalf("expected access_key sorted first before appkey in %q", q0)
+	if !strings.HasPrefix(q0, "access_key=AK_PERSONAL_1&appkey="+tvAuthAppKey) {
+		t.Fatalf("expected access_key sorted first before tvAuthAppKey in %q", q0)
 	}
-	vals0 := verifySignedQuery(t, q0, appFeedKey, appFeedSec)
+	vals0 := verifySignedQuery(t, q0, tvAuthAppKey, tvAuthAppSec)
 	if vals0.Get("access_key") != "AK_PERSONAL_1" {
 		t.Fatalf("access_key = %q", vals0.Get("access_key"))
 	}
+	if h0.Get("x-bili-mid") != "1001" || h0.Get("x-bili-aurora-eid") != auroraEID("1001") || h0.Get("Cookie") != "" {
+		t.Fatalf("authed headers mismatch: mid=%q eid=%q cookie=%q", h0.Get("x-bili-mid"), h0.Get("x-bili-aurora-eid"), h0.Get("Cookie"))
+	}
 
-	// 2. Server rejects access_key with -658: clears ONLY access_key, keeps Web session, retries once without access_key.
+	// 2. Server rejects access_key with -658: clears ONLY access_key, keeps Web session, retries once as guest with consistent guest headers.
 	mu.Lock()
 	reject = true
 	queries = nil
+	headers = nil
 	mu.Unlock()
 
 	videos2, err := c.AppRecommend(context.Background(), 2, false)
@@ -411,6 +420,7 @@ func TestAppRecommendSignsAccessKeyAndHandlesExpiredTokenGracefully(t *testing.T
 	}
 	mu.Lock()
 	gotQ := append([]string(nil), queries...)
+	gotH := append([]http.Header(nil), headers...)
 	mu.Unlock()
 	if len(gotQ) != 2 {
 		t.Fatalf("expected 2 requests (with expired access_key, then retry without), got %d: %v", len(gotQ), gotQ)
@@ -421,7 +431,13 @@ func TestAppRecommendSignsAccessKeyAndHandlesExpiredTokenGracefully(t *testing.T
 	if strings.Contains(gotQ[1], "access_key=") {
 		t.Fatalf("retry attempt must omit access_key: %q", gotQ[1])
 	}
-	verifySignedQuery(t, gotQ[1], appFeedKey, appFeedSec)
+	retryVals := verifySignedQuery(t, gotQ[1], appFeedKey, appFeedSec)
+	if retryVals.Get("login_event") != "1" || retryVals.Get("open_event") != "cold" || retryVals.Get("flush") != "0" {
+		t.Fatalf("guest retry params = login_event:%q open_event:%q flush:%q", retryVals.Get("login_event"), retryVals.Get("open_event"), retryVals.Get("flush"))
+	}
+	if gotH[1].Get("x-bili-mid") != "0" || gotH[1].Get("x-bili-aurora-eid") != "" || gotH[1].Get("Cookie") != "" {
+		t.Fatalf("guest fallback headers mismatch: mid=%q eid=%q cookie=%q", gotH[1].Get("x-bili-mid"), gotH[1].Get("x-bili-aurora-eid"), gotH[1].Get("Cookie"))
+	}
 
 	if c.HasAppAuth() {
 		t.Fatal("expected expired access_key to be cleared after -658")
@@ -434,5 +450,218 @@ func TestAppRecommendSignsAccessKeyAndHandlesExpiredTokenGracefully(t *testing.T
 	cReload := New(Config{ProfileDir: dir})
 	if !cReload.LoggedIn() || cReload.HasAppAuth() {
 		t.Fatalf("reloaded state after token clear: loggedIn=%v hasAppAuth=%v", cReload.LoggedIn(), cReload.HasAppAuth())
+	}
+}
+
+// A Web login from before App auth existed gets its access_key without another
+// QR scan, and keeps its own Web cookies.
+func TestAppRecommendDerivesAccessKeyFromWebLogin(t *testing.T) {
+	t.Parallel()
+	var (
+		authCodes     atomic.Int32
+		mu            sync.Mutex
+		confirmOrigin string
+	)
+	var srvURL string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/x/frontend/finger/spi":
+			_, _ = w.Write([]byte(`{"code":0,"data":{"b_3":"B3","b_4":"B4"}}`))
+		case "/x/passport-tv-login/qrcode/auth_code":
+			authCodes.Add(1)
+			_, _ = w.Write([]byte(`{"code":0,"data":{"url":"https://example.invalid/h5?auth_code=AC1","auth_code":"AC1"}}`))
+		case "/x/passport-tv-login/h5/qrcode/confirm":
+			mu.Lock()
+			confirmOrigin = r.Header.Get("Origin")
+			mu.Unlock()
+			_ = r.ParseForm()
+			if r.PostForm.Get("auth_code") != "AC1" || r.PostForm.Get("csrf") != "CSRF_WEB" || !strings.Contains(r.Header.Get("Cookie"), "SESSDATA=SESS_WEB") {
+				_, _ = w.Write([]byte(`{"code":-101,"message":"账号未登录"}`))
+				return
+			}
+			_, _ = w.Write([]byte(`{"code":0,"message":"OK"}`))
+		case "/x/passport-tv-login/qrcode/poll":
+			_, _ = w.Write([]byte(`{"code":0,"data":{"token_info":{"mid":1001,"access_token":"AK_DERIVED","refresh_token":"RT","expires_in":15552000},"cookie_info":{"cookies":[{"name":"SESSDATA","value":"SESS_TV"},{"name":"bili_jct","value":"CSRF_TV"}]}}}`))
+		case "/x/v2/feed/index":
+			title := "游客推荐视频"
+			if r.URL.Query().Get("access_key") == "AK_DERIVED" {
+				title = "个性化推荐视频"
+			}
+			_, _ = w.Write([]byte(`{"code":0,"data":{"items":[{"card_goto":"av","goto":"av","title":"` + title + `","args":{"aid":80433022,"up_id":546195,"up_name":"老番茄"},"avatar":{"cover":"https://i0.hdslb.com/bfs/face/a.jpg"}}]}}`))
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer srv.Close()
+	srvURL = srv.URL
+
+	c := New(Config{ProfileDir: t.TempDir(), BaseURL: srv.URL, AppBaseURL: srv.URL, PassportURL: srv.URL, HTTPClient: srv.Client()})
+	c.SetSession(Session{SESSDATA: "SESS_WEB", BiliJCT: "CSRF_WEB", DedeUserID: "1001", RefreshToken: "WEB_RT", Account: Account{MID: 1001, Name: "老用户"}})
+
+	for range 2 {
+		videos, err := c.AppRecommend(context.Background(), 0, true)
+		if err != nil {
+			t.Fatalf("AppRecommend: %v", err)
+		}
+		if len(videos) != 1 || videos[0].Title != "个性化推荐视频" || videos[0].Owner.Avatar == "" {
+			t.Fatalf("want a personalized card with an UP avatar, got %+v", videos)
+		}
+	}
+	if n := authCodes.Load(); n != 1 {
+		t.Fatalf("access_key should be derived once and reused, auth codes requested: %d", n)
+	}
+	mu.Lock()
+	gotOrigin := confirmOrigin
+	mu.Unlock()
+	if gotOrigin != srvURL {
+		t.Fatalf("h5/qrcode/confirm Origin = %q, want %q", gotOrigin, srvURL)
+	}
+	accs := c.Accounts()
+	if !c.HasAppAuth() || len(accs) != 1 || accs[0].Session.SESSDATA != "SESS_WEB" || accs[0].Session.RefreshToken != "WEB_RT" {
+		t.Fatalf("Web cookies must stay as they were: hasApp=%v accounts=%+v", c.HasAppAuth(), accs)
+	}
+}
+
+func TestAppAuthCooldownResetAfterCookieRefreshAndExpiredToken(t *testing.T) {
+	t.Parallel()
+	var (
+		authCodes     atomic.Int32
+		mu            sync.Mutex
+		confirmOrigin string
+		feedReqs      []url.Values
+		derivedCount  int
+	)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/x/frontend/finger/spi":
+			_, _ = w.Write([]byte(`{"code":0,"data":{"b_3":"B3_CR","b_4":"B4_CR"}}`))
+		case "/x/passport-login/web/cookie/info":
+			_, _ = w.Write([]byte(`{"code":0,"data":{"refresh":true,"timestamp":1735000000000}}`))
+		case "/x/passport-login/web/cookie/refresh":
+			http.SetCookie(w, &http.Cookie{Name: "SESSDATA", Value: "SESS_NEW"})
+			http.SetCookie(w, &http.Cookie{Name: "bili_jct", Value: "CSRF_NEW"})
+			_, _ = w.Write([]byte(`{"code":0,"data":{"refresh_token":"WEB_RT_NEW"}}`))
+		case "/x/passport-login/web/confirm/refresh":
+			_, _ = w.Write([]byte(`{"code":0}`))
+		case "/x/passport-tv-login/qrcode/auth_code":
+			authCodes.Add(1)
+			_, _ = w.Write([]byte(`{"code":0,"data":{"url":"https://example.invalid/h5?auth_code=AC_CR","auth_code":"AC_CR"}}`))
+		case "/x/passport-tv-login/h5/qrcode/confirm":
+			mu.Lock()
+			confirmOrigin = r.Header.Get("Origin")
+			mu.Unlock()
+			if !strings.Contains(r.Header.Get("Cookie"), "SESSDATA=SESS_NEW") {
+				_, _ = w.Write([]byte(`{"code":-101,"message":"old cookie"}`))
+				return
+			}
+			_, _ = w.Write([]byte(`{"code":0,"message":"OK"}`))
+		case "/x/passport-tv-login/qrcode/poll":
+			mu.Lock()
+			derivedCount++
+			n := derivedCount
+			mu.Unlock()
+			tok := "AK_FRESH_1"
+			if n >= 2 {
+				tok = "AK_RE_DERIVED"
+			}
+			_, _ = w.Write([]byte(`{"code":0,"data":{"token_info":{"mid":1001,"access_token":"` + tok + `","refresh_token":"RT","expires_in":15552000}}}`))
+		case "/x/v2/feed/index":
+			signKey, signSec := appFeedSignKeys(r.URL.Query().Get("access_key"))
+			vals := verifySignedQuery(t, r.URL.RawQuery, signKey, signSec)
+			mu.Lock()
+			feedReqs = append(feedReqs, vals)
+			mu.Unlock()
+			if vals.Get("access_key") == "AK_STALE" {
+				_, _ = w.Write([]byte(`{"code":-658,"message":"token expired"}`))
+				return
+			}
+			title := "游客视频"
+			if ak := vals.Get("access_key"); ak != "" {
+				title = "授权视频:" + ak
+			}
+			_, _ = w.Write([]byte(`{"code":0,"data":{"items":[{"card_goto":"av","goto":"av","idx":1735689610,"param":"80433022","title":"` + title + `","args":{"aid":80433022}}]}}`))
+		default:
+			if strings.HasPrefix(r.URL.Path, "/correspond/1/") {
+				_, _ = w.Write([]byte(`<html><body><div id="1-name">R_CSRF</div></body></html>`))
+				return
+			}
+			http.NotFound(w, r)
+		}
+	}))
+	defer srv.Close()
+
+	now := time.Unix(1735689600, 0)
+	c := New(Config{
+		ProfileDir:  t.TempDir(),
+		BaseURL:     srv.URL,
+		AppBaseURL:  srv.URL,
+		PassportURL: srv.URL,
+		WebURL:      srv.URL,
+		HTTPClient:  srv.Client(),
+	})
+	c.nowFn = func() time.Time { return now }
+	c.SetSession(Session{
+		SESSDATA:     "SESS_OLD",
+		BiliJCT:      "CSRF_OLD",
+		DedeUserID:   "1001",
+		RefreshToken: "WEB_RT_OLD",
+		Account:      Account{MID: 1001, Name: "测试号"},
+	})
+
+	ctx := context.Background()
+	// 1. Initial call with old cookie fails derivation and enters 10-minute cooldown.
+	v1, err := c.AppRecommend(ctx, 0, true)
+	if err != nil || len(v1) != 1 || v1[0].Title != "游客视频" {
+		t.Fatalf("first AppRecommend = %+v, err=%v", v1, err)
+	}
+	if authCodes.Load() != 1 {
+		t.Fatalf("authCodes after first attempt = %d, want 1", authCodes.Load())
+	}
+	// Immediate second call respects cooldown (no extra auth_code call).
+	if _, err := c.AppRecommend(ctx, 0, false); err != nil {
+		t.Fatalf("second AppRecommend: %v", err)
+	}
+	if authCodes.Load() != 1 {
+		t.Fatalf("cooldown should prevent immediate retry, authCodes = %d", authCodes.Load())
+	}
+
+	// 2. CheckAndRefreshCookie rotates cookies and clears the appAuth cooldown.
+	refreshed, err := c.CheckAndRefreshCookie(ctx)
+	if err != nil || !refreshed {
+		t.Fatalf("CheckAndRefreshCookie = (%v, %v)", refreshed, err)
+	}
+	v3, err := c.AppRecommend(ctx, 0, true)
+	if err != nil || len(v3) != 1 || v3[0].Title != "授权视频:AK_FRESH_1" {
+		t.Fatalf("post-refresh AppRecommend = %+v, err=%v", v3, err)
+	}
+	if authCodes.Load() != 2 {
+		t.Fatalf("expected immediate re-derivation after cookie refresh, authCodes = %d", authCodes.Load())
+	}
+	mu.Lock()
+	gotOrigin := confirmOrigin
+	postRefreshReq := feedReqs[len(feedReqs)-1]
+	mu.Unlock()
+	if gotOrigin != srv.URL {
+		t.Fatalf("h5/qrcode/confirm Origin = %q, want %q", gotOrigin, srv.URL)
+	}
+	if postRefreshReq.Get("flush") != "21" || postRefreshReq.Get("login_event") != "2" {
+		t.Fatalf("expected LOGIN_CHANGE after guest->authed recovery, got flush=%q login_event=%q", postRefreshReq.Get("flush"), postRefreshReq.Get("login_event"))
+	}
+
+	// 3. Cached expired token (-658) resets stale cooldown and re-derives once.
+	c.mu.Lock()
+	c.session.AccessKey = "AK_STALE"
+	c.mu.Unlock()
+	c.appAuthMu.Lock()
+	c.appAuthMID = "1001"
+	c.appAuthAt = now
+	c.appAuthMu.Unlock()
+
+	v4, err := c.AppRecommend(ctx, 0, true)
+	if err != nil || len(v4) != 1 || v4[0].Title != "授权视频:AK_RE_DERIVED" {
+		t.Fatalf("expired cached token recovery = %+v, err=%v", v4, err)
+	}
+	if authCodes.Load() != 3 {
+		t.Fatalf("expected immediate re-derivation after cached token -658, authCodes = %d", authCodes.Load())
 	}
 }
