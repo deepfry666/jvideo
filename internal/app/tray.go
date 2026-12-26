@@ -802,7 +802,8 @@ func (a *app) hibernateForTray() {
 	// Close auxiliary windows, popups, and fullscreen before hiding.
 	a.setPip(false)
 	if a.win != nil && a.win.IsFullScreen() {
-		a.win.SetFullScreen(false)
+		a.tookScreen = false
+		a.win.SetFullScreen(false) // the user's own too: a hidden window leaves an empty Space
 	}
 	a.brandMenuOpen = false
 	a.split.menu = sideMenuNone

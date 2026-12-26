@@ -601,6 +601,7 @@ type app struct {
 	dockLabels          bool           // 侧栏显示文字: the dock's names stay under its icons (#151)
 	theater             bool           // 网页全屏: the video fills the window, the dock and bars away
 	theaterPrev         bool           // theater as it was when full screen came on, which leaving it by toggle restores (#24)
+	tookScreen          bool           // the player made the window full screen, and takes it out again; false for one the user made so (#317)
 	winFS               bool           // window full-screen state when win is nil (tests)
 	portrait            bool           // 小竖屏模式: compact 9:16 companion player docked on the side
 	portraitPrevTheater bool           // theater state before entering portrait
@@ -3819,7 +3820,7 @@ func (a *app) escape() {
 			a.exitPortrait()
 			return
 		}
-		if a.theater || a.fullScreen() {
+		if a.enlarged() {
 			a.setFullScreen(false)
 			return
 		}
@@ -3885,7 +3886,7 @@ func (a *app) escape() {
 				return
 			}
 		}
-		if a.theater || a.fullScreen() {
+		if a.enlarged() {
 			a.setFullScreen(false)
 			return
 		}
@@ -6552,7 +6553,7 @@ func (a *app) shutdownBeforeDestroy() {
 // Leave fullscreen before the first frame, keeping normal bounds and maximize.
 func (a *app) restoreLaunchWindow(goos string) {
 	if goos == "windows" && a.fullScreen() {
-		a.setFullScreen(false)
+		a.setWindowFull(false)
 	}
 }
 
@@ -6736,6 +6737,7 @@ func Run() error {
 		})
 		a.win.OnClosed(a.shutdownBeforeDestroy)
 		a.win.OnLeaveFullScreen(func() {
+			a.tookScreen = false
 			a.syncAlwaysOnTop()
 			a.healWindowBoundsLater()
 		})

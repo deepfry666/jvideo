@@ -40,7 +40,7 @@ func (a *app) rememberModeStage() {
 	}
 	var m modeMemory
 	switch {
-	case a.fullScreen():
+	case a.videoFull():
 		m.stage, m.theaterPrev = modeStageFullScreen, a.theaterPrev
 	case a.theater && !a.autoTheater:
 		m.stage = modeStageTheater
@@ -75,9 +75,11 @@ func (a *app) resumeMainMode(next appMode, returning bool) {
 
 func (a *app) applyModeStage(m modeMemory) {
 	// Avoid an OS exit/enter animation between two fullscreen players.
-	if full := m.stage == modeStageFullScreen; full != a.fullScreen() {
-		a.setFullScreen(full)
+	full := m.stage == modeStageFullScreen
+	if full && a.portrait {
+		a.exitPortrait()
 	}
+	a.takeScreen(full)
 	a.theater = m.stage != modeStageNormal
 	a.theaterPrev, a.autoTheater = m.theaterPrev, false
 }

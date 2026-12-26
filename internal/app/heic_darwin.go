@@ -171,11 +171,12 @@ func decodeNativeImage(data []byte, maxEdge int) (*image.RGBA, error) {
 			}
 			cfReleaseImg(props)
 			if w > 0 && h > 0 {
-				if h > (16<<20)/w {
+				if h > maxLargePixels/w {
 					return nil, fmt.Errorf("native image dimensions invalid: %dx%d", w, h)
 				}
-				if int64(maxEdge) < max(w, h) {
-					cgImg = imageIOThumbnail(src, int64(maxEdge))
+				fw, fh := fitPixels(int(w), int(h))
+				if edge := min(int64(maxEdge), int64(max(fw, fh))); edge < max(w, h) {
+					cgImg = imageIOThumbnail(src, edge)
 				}
 			}
 		}
@@ -190,7 +191,7 @@ func decodeNativeImage(data []byte, maxEdge int) (*image.RGBA, error) {
 
 	w := int(cgImageGetWidth(cgImg))
 	h := int(cgImageGetHeight(cgImg))
-	if w <= 0 || h <= 0 || int64(w)*int64(h) > 16<<20 {
+	if w <= 0 || h <= 0 || int64(w)*int64(h) > maxLargePixels {
 		return nil, fmt.Errorf("native image dimensions invalid: %dx%d", w, h)
 	}
 	dw, dh := w, h

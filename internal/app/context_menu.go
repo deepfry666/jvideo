@@ -109,7 +109,7 @@ func (a *app) stageContextMenu(m *ui.Menu, p *page, s *slot) {
 	if m.Item(tl(onOff(a.theater, "退出网页全屏", "网页全屏"))).Chosen() {
 		a.toggleTheater()
 	}
-	if m.Item(tl(onOff(a.fullScreen(), "退出全屏", "全屏"))).Chosen() {
+	if m.Item(tl(onOff(a.videoFull(), "退出全屏", "全屏"))).Chosen() {
 		a.toggleFullScreen()
 	}
 	if m.Item(tl(onOff(a.clear, "退出清屏模式", "清屏模式"))).Chosen() {
@@ -161,7 +161,7 @@ func (a *app) hgStageContextMenu(m *ui.Menu, hp *hgPlayer) {
 	if m.Item(tl(onOff(a.theater, "退出网页全屏", "网页全屏"))).Chosen() {
 		a.toggleTheater()
 	}
-	if m.Item(tl(onOff(a.fullScreen(), "退出全屏", "全屏"))).Chosen() {
+	if m.Item(tl(onOff(a.videoFull(), "退出全屏", "全屏"))).Chosen() {
 		a.toggleFullScreen()
 	}
 	if m.Item(tl(onOff(a.clear, "退出清屏模式", "清屏模式"))).Chosen() {
@@ -203,7 +203,7 @@ func (a *app) biliStageContextMenu(m *ui.Menu, bp *biliPlayer) {
 	if m.Item(tl(onOff(a.theater, "退出网页全屏", "网页全屏"))).Chosen() {
 		a.toggleTheater()
 	}
-	if m.Item(tl(onOff(a.fullScreen(), "退出全屏", "全屏"))).Chosen() {
+	if m.Item(tl(onOff(a.videoFull(), "退出全屏", "全屏"))).Chosen() {
 		a.toggleFullScreen()
 	}
 	if m.Item(tl(onOff(a.clear, "退出清屏模式", "清屏模式"))).Chosen() {
@@ -235,7 +235,7 @@ func (a *app) biliLiveStageContextMenu(m *ui.Menu, lp *biliLivePlayer) {
 	if m.Item(tl(onOff(a.theater, "退出网页全屏", "网页全屏"))).Chosen() {
 		a.toggleTheater()
 	}
-	if m.Item(tl(onOff(a.fullScreen(), "退出全屏", "全屏"))).Chosen() {
+	if m.Item(tl(onOff(a.videoFull(), "退出全屏", "全屏"))).Chosen() {
 		a.toggleFullScreen()
 	}
 	if m.Item(tl(onOff(a.clear, "退出清屏模式", "清屏模式"))).Chosen() {

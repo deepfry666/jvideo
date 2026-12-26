@@ -1198,7 +1198,7 @@ func (a *app) biliLiveStage(c *ui.Context, b *biliApp, lp *biliLivePlayer, attac
 		}
 
 		// Top HUD (only in theater / fullscreen; normal mode shows Anchor Header Bar above video)
-		if !a.clear && (a.theater || a.fullScreen()) && (alpha > 0.01 || wantControls) {
+		if !a.clear && a.enlarged() && (alpha > 0.01 || wantControls) {
 			pad := onOff(a.portrait, float32(10), 16)
 			padL, padR := a.windowButtonsInset(c, pad)
 			topHUD := ui.Row(c.Key("bili-live-top")).Absolute().Top(0).Left(0).Right(0).Padding(onOff(a.portrait, float32(10), 14), padR, onOff(a.portrait, float32(22), 28), padL).Gap(onOff(a.portrait, float32(6), 10)).
@@ -1319,7 +1319,7 @@ func (a *app) biliLiveStage(c *ui.Context, b *biliApp, lp *biliLivePlayer, attac
 					if show[biliLiveBarRotate] {
 						a.rotateVideoButton(c)
 					}
-					full := a.fullScreen()
+					full := a.videoFull()
 					if iconButton(c.Key("blive-full"), onOff(full, iconShrink, iconExpand), 16, white, "全屏").Clicked() {
 						a.toggleFullScreen()
 					}

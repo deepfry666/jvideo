@@ -22,6 +22,9 @@ const (
 	dockExpandedW  = float32(124)
 	dockRowH       = float32(42) // a dock entry, its name beside the icon
 	dockStackedH   = float32(52) // a dock entry with its name under the icon (#151)
+	// dockPadX is the dock's side padding, and dockStackedPadX with names under
+	// the icons: four characters at size 11 (本地收藏) are 44 wide (#318).
+	dockPadX, dockStackedPadX = float32(7), float32(4)
 	// contentLeft is where a page's content starts, right of the dock at rest;
 	// the dock, opened, goes over it.
 	contentLeft = dockLeft + dockCollapsedW + 14
@@ -803,7 +806,7 @@ func (a *app) dockFrame(c *ui.Context, key string, winH float32, rows, divs int)
 		dock = ui.Column(c.Key(key))
 	}
 	dock.Absolute().Left(dockLeft).Top(top).
-		Padding(8, 7).Gap(5).Radius(22).Clip().AlignItems(ui.Stretch).
+		Padding(8, onOff(look.stacked, dockStackedPadX, dockPadX)).Gap(5).Radius(22).Clip().AlignItems(ui.Stretch).
 		Background(pal.dockTint).Border(1, pal.dockBorder).
 		InsetShadow(0, 1, 0, 0, pal.dockInset).Shadow(0, 16, 38, -8, pal.dockShadow).ZIndex(35)
 	openW := onOff(uiEnglish.Load(), dockExpandedW+36, dockExpandedW) // room for New releases, Watch history
@@ -1001,7 +1004,7 @@ func dockActionRow(c *ui.Context, key string, icon *ui.SVG, text, accessLabel st
 	b.Children(func() {
 		ui.Icon(c, icon).Size(22, 22).TextColor(color).AnimatePose(ui.Pose{Scale: iconScale}, ui.Snappy)
 		if badge > 0 {
-			ui.Box(c.Key(key + "-badge")).Absolute().Top(onOff(look.stacked, float32(3), 4)).Left(22).MinWidth(15).Height(15).PaddingX(4).Radius(8).
+			ui.Box(c.Key(key + "-badge")).Absolute().Top(onOff(look.stacked, float32(3), 4)).Left(onOff(look.stacked, 22+dockPadX-dockStackedPadX, 22)).MinWidth(15).Height(15).PaddingX(4).Radius(8).
 				Background(pal.accent).Center().
 				HitTest(func(float32, float32, ui.Rect) bool { return false }).
 				Children(func() {
@@ -1009,7 +1012,7 @@ func dockActionRow(c *ui.Context, key string, icon *ui.SVG, text, accessLabel st
 				})
 		}
 		if dot != "" {
-			ui.Box(c.Key(key+"-dot")).Absolute().Top(onOff(look.stacked, float32(6), 8)).Left(27).Size(8, 8).Radius(4).
+			ui.Box(c.Key(key+"-dot")).Absolute().Top(onOff(look.stacked, float32(6), 8)).Left(onOff(look.stacked, 27+dockPadX-dockStackedPadX, 27)).Size(8, 8).Radius(4).
 				Background(pal.accent).Label(tl(dot))
 		}
 		switch {
