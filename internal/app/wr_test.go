@@ -62,6 +62,7 @@ type wrSite struct {
 	at      int64 // when it was last read there
 	chapter int   // where
 	recent  bool  // 最近阅读 has a book off the shelf
+	length  int   // the book's chapters
 	reports []map[string]any
 }
 
@@ -82,7 +83,7 @@ func wrChapterText(n int) string {
 
 func newWRTestApp(t *testing.T) (*app, *ui.Tester, *wrSite) {
 	t.Helper()
-	site := &wrSite{at: time.Now().Add(-time.Hour).Unix(), chapter: 2}
+	site := &wrSite{at: time.Now().Add(-time.Hour).Unix(), chapter: 2, length: 3}
 	answer := func(w http.ResponseWriter, v any) { _ = json.NewEncoder(w).Encode(v) }
 	book := map[string]any{"bookId": "42", "title": "测试之书", "author": "某作者", "format": "epub"}
 	mux := http.NewServeMux()
@@ -122,8 +123,10 @@ func newWRTestApp(t *testing.T) (*app, *ui.Tester, *wrSite) {
 	})
 	authed("GET /web/book/info", func(w http.ResponseWriter, r *http.Request) { answer(w, book) })
 	authed("POST /web/book/chapterInfos", func(w http.ResponseWriter, r *http.Request) {
+		site.mu.Lock()
+		defer site.mu.Unlock()
 		var toc []any
-		for i := 1; i <= 3; i++ {
+		for i := 1; i <= site.length; i++ {
 			toc = append(toc, map[string]any{"chapterUid": i, "chapterIdx": i, "title": fmt.Sprintf("目录第%d章", i)})
 		}
 		answer(w, map[string]any{"data": []any{map[string]any{"bookId": "42", "updated": toc}}})
@@ -147,8 +150,10 @@ func newWRTestApp(t *testing.T) (*app, *ui.Tester, *wrSite) {
 	authed("POST /web/book/chapter/{part}", func(w http.ResponseWriter, r *http.Request) {
 		var p map[string]string
 		_ = json.NewDecoder(r.Body).Decode(&p)
-		// c is e(chapterUid): for one digit, its MD5's head, "32", tail, "01" and the digit.
-		n, _ := strconv.Atoi(p["c"][9:10])
+		// c is e(chapterUid): its MD5's head, "32", tail, then the number in hex after its length.
+		size, _ := strconv.ParseInt(p["c"][7:9], 16, 0)
+		uid, _ := strconv.ParseInt(p["c"][9:9+size], 16, 0)
+		n := int(uid)
 		text := wrChapterText(n)
 		if n == 3 {
 			text = "只能试读这几行文字，后面的内容需要购买之后才能接着往下看……"
