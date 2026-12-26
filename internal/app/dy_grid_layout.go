@@ -106,7 +106,7 @@ const (
 func (a *app) feedGrid() bool { return a.feed != nil && a.feed.grid }
 
 func (a *app) exitTheaterIfNotPlaying() {
-	if !a.showsPlayer() && (a.theater || a.fullScreen()) {
+	if !a.showsPlayer() && a.enlarged() {
 		a.setFullScreen(false)
 	}
 }

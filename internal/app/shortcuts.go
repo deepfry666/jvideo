@@ -914,7 +914,7 @@ func (a *app) focusSearch(c *ui.Context, mode appMode) {
 	default:
 		return
 	}
-	if a.theater || a.fullScreen() {
+	if a.enlarged() {
 		a.setFullScreen(false)
 	}
 	if mode == modeBili && a.biliImmersiveStage(nil) {
@@ -1745,18 +1745,13 @@ func (a *app) indicatorElsewhere(c *ui.Context) {
 }
 
 // toggleTheater fills the window with the video (网页全屏), or not; out of
-// full screen or 小竖屏 either way.
+// the full screen it took, or 小竖屏, either way.
 func (a *app) toggleTheater() {
 	if a.portrait {
 		a.exitPortrait()
 		return
 	}
-	if a.fullScreen() {
-		if a.win != nil {
-			a.win.SetFullScreen(false)
-		} else {
-			a.winFS = false
-		}
-	}
-	a.theater = !a.theater || a.fullScreen()
+	took := a.tookScreen
+	a.takeScreen(false)
+	a.theater = !a.theater || took && a.fullScreen()
 }

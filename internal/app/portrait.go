@@ -272,8 +272,11 @@ func (a *app) enterPortrait() {
 
 	// Snapshot window and player state for exact restoration on exit.
 	if a.fullScreen() {
-		a.portraitPrevTheater = a.theaterPrev
-		a.win.SetFullScreen(false)
+		// 小竖屏 sizes the window, so it leaves full screen, the user's own too:
+		// that one had no 网页全屏 under it to come back to (#317).
+		a.portraitPrevTheater = a.tookScreen && a.theaterPrev
+		a.tookScreen = false
+		a.setWindowFull(false)
 	} else {
 		a.portraitPrevTheater = a.theater && !a.autoTheater
 	}

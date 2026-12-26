@@ -1857,7 +1857,7 @@ func (a *app) hgStopPlayer() {
 	}
 	a.clearDanmakuCanvases()
 	a.dropPicture(modeHongguo)
-	if had && (a.theater || a.fullScreen()) {
+	if had && a.enlarged() {
 		a.setFullScreen(false)
 	}
 }
@@ -3040,7 +3040,7 @@ func (a *app) hgControls(c *ui.Context, hp *hgPlayer, at, dur time.Duration, w, 
 				if show[hgBarRotate] {
 					a.rotateVideoButton(c)
 				}
-				full := a.fullScreen()
+				full := a.videoFull()
 				if iconButton(c.Key("hg-full"), onOff(full, iconShrink, iconExpand), 16, white, onOff(full, "退出全屏", "全屏")).Clicked() {
 					a.toggleFullScreen()
 				}
