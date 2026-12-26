@@ -163,6 +163,8 @@ type fqSavedPrefs struct {
 	biliWindowMode        string // Bilibili video window mode persisted across restarts (#541)
 	biliFocusMainOnReturn bool
 	biliNoHoverPreview    bool
+	biliWatchLaterReverse bool   // 稍后再看 shown and played last to first
+	biliWatchLaterDrop    bool   // a video of 稍后再看 played through leaves it
 	biliWindowSize        [2]int // last normal video window size in DIPs
 }
 

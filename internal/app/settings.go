@@ -153,6 +153,8 @@ func (s settings) equal(other settings) bool {
 		normalizeBiliWindowMode(s.BiliWindowMode) == normalizeBiliWindowMode(other.BiliWindowMode) &&
 		s.BiliFocusMainOnReturn == other.BiliFocusMainOnReturn &&
 		s.BiliNoHoverPreview == other.BiliNoHoverPreview &&
+		s.BiliWatchLaterReverse == other.BiliWatchLaterReverse &&
+		s.BiliWatchLaterDrop == other.BiliWatchLaterDrop &&
 		s.BiliWindowSize == other.BiliWindowSize &&
 		s.BiliRightClick == other.BiliRightClick &&
 		s.BiliRightDouble == other.BiliRightDouble &&
@@ -500,6 +502,8 @@ func (a *app) loadSettings(file string) {
 	a.settingsSave.biliWindowMode = normalizeBiliWindowMode(s.BiliWindowMode)
 	a.settingsSave.biliFocusMainOnReturn = s.BiliFocusMainOnReturn
 	a.settingsSave.biliNoHoverPreview = s.BiliNoHoverPreview
+	a.settingsSave.biliWatchLaterReverse = s.BiliWatchLaterReverse
+	a.settingsSave.biliWatchLaterDrop = s.BiliWatchLaterDrop
 	a.settingsSave.biliWindowSize = s.BiliWindowSize
 	a.biliRight = [2]biliRightAction{parseBiliRightAction(s.BiliRightClick), parseBiliRightAction(s.BiliRightDouble)}
 	a.biliDrawerW = max(0, s.BiliDrawerWidth)
@@ -776,6 +780,8 @@ func (a *app) current() settings {
 		BiliWindowMode:         a.biliWindowModeValue(),
 		BiliFocusMainOnReturn:  a.settingsSave.biliFocusMainOnReturn,
 		BiliNoHoverPreview:     a.settingsSave.biliNoHoverPreview,
+		BiliWatchLaterReverse:  a.settingsSave.biliWatchLaterReverse,
+		BiliWatchLaterDrop:     a.settingsSave.biliWatchLaterDrop,
 		BiliWindowSize:         a.settingsSave.biliWindowSize,
 		BiliRightClick:         string(a.biliRight[0]),
 		BiliRightDouble:        string(a.biliRight[1]),
@@ -2809,6 +2815,9 @@ func (a *app) settingsBody(c *ui.Context) {
 								a.bili.stopPreview()
 							}
 						}
+					})
+					row("稍后再看播完移出", biliWatchLaterDropNote, func() {
+						ui.Switch(c.Key("biliWatchLaterDrop"), &a.settingsSave.biliWatchLaterDrop).Label(tl("稍后再看播完移出开关"))
 					})
 					for i, what := range [2]struct{ key, title, note string }{
 						{"biliRightClick", "B 站画面右键单击", "在 B 站视频画面上按一下鼠标右键"},
