@@ -138,6 +138,7 @@ func (c *Client) clearSession() {
 	c.saveSessionLocked()
 	c.saveAccountsLocked()
 	c.mu.Unlock()
+	c.resetAppFeedState()
 }
 
 // LoggedIn reports whether a Bilibili user session cookie is currently stored.
@@ -221,6 +222,7 @@ func (c *Client) SetSession(s Session) {
 	c.saveSessionLocked()
 	c.saveAccountsLocked()
 	c.mu.Unlock()
+	c.resetAppFeedState()
 }
 
 // QRGenerate requests a new Web login QR code from passport.bilibili.com.
@@ -319,6 +321,7 @@ func (c *Client) QRPoll(ctx context.Context, key string) (QRPollResult, error) {
 		c.saveSessionLocked()
 		c.saveAccountsLocked()
 		c.mu.Unlock()
+		c.resetAppFeedState()
 
 		acc, _, _ := c.NavAccount(ctx)
 		return QRPollResult{Status: QRSuccess, Message: "登录成功", Account: acc}, nil
@@ -510,7 +513,9 @@ func (c *Client) AppQRPoll(ctx context.Context, authCode string) (QRPollResult, 
 		}
 
 		needNav := false
+		resetFeed := false
 		c.mu.Lock()
+		prevMID := c.activeMID
 		if cookieSess.SESSDATA != "" {
 			if cookieSess.DedeUserID == "" && midStr != "" {
 				cookieSess.DedeUserID = midStr
@@ -530,6 +535,7 @@ func (c *Client) AppQRPoll(ctx context.Context, authCode string) (QRPollResult, 
 			c.saveSessionLocked()
 			c.saveAccountsLocked()
 			needNav = true
+			resetFeed = true
 		} else {
 			// Server returned access_key without Web cookies: attach to matching saved or active Web session.
 			matched := false
@@ -584,9 +590,13 @@ func (c *Client) AppQRPoll(ctx context.Context, authCode string) (QRPollResult, 
 			c.saveSessionLocked()
 			c.saveAccountsLocked()
 			needNav = c.session.Account.Name == ""
+			resetFeed = c.activeMID != prevMID
 		}
 		acc := c.session.Account
 		c.mu.Unlock()
+		if resetFeed {
+			c.resetAppFeedState()
+		}
 
 		if needNav {
 			if navAcc, ok, _ := c.NavAccount(ctx); ok {
@@ -824,20 +834,17 @@ func (c *Client) ImportCookie(ctx context.Context, raw string) (Account, error) 
 	cand.Account = acc
 	cand.DedeUserID = strconv.FormatInt(acc.MID, 10)
 
-	saveDev := false
 	c.mu.Lock()
 	if c.buvid3 == "" && impB3 != "" {
 		c.buvid3 = impB3
 		c.buvid4 = impB4
-		saveDev = true
+		c.saveDeviceLocked()
 	}
 	c.upsertAccountLocked(cand, true)
 	c.saveSessionLocked()
 	c.saveAccountsLocked()
 	c.mu.Unlock()
-	if saveDev {
-		c.saveDevice(impB3, impB4)
-	}
+	c.resetAppFeedState()
 	return acc, nil
 }
 
@@ -1136,5 +1143,6 @@ func (c *Client) Logout(ctx context.Context) error {
 		c.saveAccountsLocked()
 	}
 	c.mu.Unlock()
+	c.resetAppFeedState()
 	return nil
 }

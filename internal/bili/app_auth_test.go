@@ -10,6 +10,7 @@ import (
 	"net/url"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -332,6 +333,7 @@ func TestAppRecommendSignsAccessKeyAndHandlesExpiredTokenGracefully(t *testing.T
 	var (
 		mu      sync.Mutex
 		queries []string
+		headers []http.Header
 		reject  bool
 	)
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -341,6 +343,7 @@ func TestAppRecommendSignsAccessKeyAndHandlesExpiredTokenGracefully(t *testing.T
 		case "/x/v2/feed/index":
 			mu.Lock()
 			queries = append(queries, r.URL.RawQuery)
+			headers = append(headers, r.Header.Clone())
 			shouldReject := reject
 			mu.Unlock()
 			if shouldReject && r.URL.Query().Get("access_key") != "" {
@@ -351,7 +354,7 @@ func TestAppRecommendSignsAccessKeyAndHandlesExpiredTokenGracefully(t *testing.T
 			if r.URL.Query().Get("access_key") == "AK_PERSONAL_1" {
 				title = "个性化已授权视频"
 			}
-			_, _ = w.Write([]byte(`{"code":0,"data":{"items":[{"card_goto":"av","goto":"av","param":"80433022","title":"` + title + `","args":{"aid":80433022,"up_id":546195,"up_name":"老番茄"},"player_args":{"aid":80433022,"cid":137649199,"duration":180}}]}}`))
+			_, _ = w.Write([]byte(`{"code":0,"data":{"items":[{"card_goto":"av","goto":"av","idx":1735689610,"param":"80433022","title":"` + title + `","args":{"aid":80433022,"up_id":546195,"up_name":"老番茄"},"player_args":{"aid":80433022,"cid":137649199,"duration":180}}]}}`))
 		default:
 			http.NotFound(w, r)
 		}
@@ -361,10 +364,11 @@ func TestAppRecommendSignsAccessKeyAndHandlesExpiredTokenGracefully(t *testing.T
 	dir := t.TempDir()
 	now := time.Unix(1735689600, 0)
 	c := New(Config{
-		ProfileDir: dir,
-		BaseURL:    srv.URL,
-		AppBaseURL: srv.URL,
-		HTTPClient: srv.Client(),
+		ProfileDir:  dir,
+		BaseURL:     srv.URL,
+		AppBaseURL:  srv.URL,
+		PassportURL: srv.URL,
+		HTTPClient:  srv.Client(),
 	})
 	c.nowFn = func() time.Time { return now }
 	c.SetSession(Session{
@@ -377,7 +381,7 @@ func TestAppRecommendSignsAccessKeyAndHandlesExpiredTokenGracefully(t *testing.T
 		Account:           Account{MID: 1001, Name: "测试号"},
 	})
 
-	// 1. Authorized request includes access_key BEFORE signing.
+	// 1. Authorized request includes access_key BEFORE signing and authed routing headers.
 	videos, err := c.AppRecommend(context.Background(), 1, true)
 	if err != nil {
 		t.Fatalf("AppRecommend(authed): %v", err)
@@ -387,19 +391,24 @@ func TestAppRecommendSignsAccessKeyAndHandlesExpiredTokenGracefully(t *testing.T
 	}
 	mu.Lock()
 	q0 := queries[0]
+	h0 := headers[0]
 	mu.Unlock()
-	if !strings.HasPrefix(q0, "access_key=AK_PERSONAL_1&appkey="+appFeedKey) {
-		t.Fatalf("expected access_key sorted first before appkey in %q", q0)
+	if !strings.HasPrefix(q0, "access_key=AK_PERSONAL_1&appkey="+tvAuthAppKey) {
+		t.Fatalf("expected access_key sorted first before tvAuthAppKey in %q", q0)
 	}
-	vals0 := verifySignedQuery(t, q0, appFeedKey, appFeedSec)
+	vals0 := verifySignedQuery(t, q0, tvAuthAppKey, tvAuthAppSec)
 	if vals0.Get("access_key") != "AK_PERSONAL_1" {
 		t.Fatalf("access_key = %q", vals0.Get("access_key"))
 	}
+	if h0.Get("x-bili-mid") != "1001" || h0.Get("x-bili-aurora-eid") != auroraEID("1001") || h0.Get("Cookie") != "" {
+		t.Fatalf("authed headers mismatch: mid=%q eid=%q cookie=%q", h0.Get("x-bili-mid"), h0.Get("x-bili-aurora-eid"), h0.Get("Cookie"))
+	}
 
-	// 2. Server rejects access_key with -658: clears ONLY access_key, keeps Web session, retries once without access_key.
+	// 2. Server rejects access_key with -658: clears ONLY access_key, keeps Web session, retries once as guest with consistent guest headers.
 	mu.Lock()
 	reject = true
 	queries = nil
+	headers = nil
 	mu.Unlock()
 
 	videos2, err := c.AppRecommend(context.Background(), 2, false)
@@ -411,6 +420,7 @@ func TestAppRecommendSignsAccessKeyAndHandlesExpiredTokenGracefully(t *testing.T
 	}
 	mu.Lock()
 	gotQ := append([]string(nil), queries...)
+	gotH := append([]http.Header(nil), headers...)
 	mu.Unlock()
 	if len(gotQ) != 2 {
 		t.Fatalf("expected 2 requests (with expired access_key, then retry without), got %d: %v", len(gotQ), gotQ)
@@ -421,7 +431,13 @@ func TestAppRecommendSignsAccessKeyAndHandlesExpiredTokenGracefully(t *testing.T
 	if strings.Contains(gotQ[1], "access_key=") {
 		t.Fatalf("retry attempt must omit access_key: %q", gotQ[1])
 	}
-	verifySignedQuery(t, gotQ[1], appFeedKey, appFeedSec)
+	retryVals := verifySignedQuery(t, gotQ[1], appFeedKey, appFeedSec)
+	if retryVals.Get("login_event") != "1" || retryVals.Get("open_event") != "cold" || retryVals.Get("flush") != "0" {
+		t.Fatalf("guest retry params = login_event:%q open_event:%q flush:%q", retryVals.Get("login_event"), retryVals.Get("open_event"), retryVals.Get("flush"))
+	}
+	if gotH[1].Get("x-bili-mid") != "0" || gotH[1].Get("x-bili-aurora-eid") != "" || gotH[1].Get("Cookie") != "" {
+		t.Fatalf("guest fallback headers mismatch: mid=%q eid=%q cookie=%q", gotH[1].Get("x-bili-mid"), gotH[1].Get("x-bili-aurora-eid"), gotH[1].Get("Cookie"))
+	}
 
 	if c.HasAppAuth() {
 		t.Fatal("expected expired access_key to be cleared after -658")
@@ -434,5 +450,39 @@ func TestAppRecommendSignsAccessKeyAndHandlesExpiredTokenGracefully(t *testing.T
 	cReload := New(Config{ProfileDir: dir})
 	if !cReload.LoggedIn() || cReload.HasAppAuth() {
 		t.Fatalf("reloaded state after token clear: loggedIn=%v hasAppAuth=%v", cReload.LoggedIn(), cReload.HasAppAuth())
+	}
+}
+
+// A Web login alone gets the guest feed: no App authorization is made on the
+// account unless the user scans for it (#304).
+func TestAppRecommendNeverAuthorizesByItself(t *testing.T) {
+	t.Parallel()
+	var passport, feeds atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.URL.Path == "/x/v2/feed/index":
+			feeds.Add(1)
+			vals := verifySignedQuery(t, r.URL.RawQuery, appFeedKey, appFeedSec)
+			if vals.Has("access_key") || r.Header.Get("Cookie") != "" || r.Header.Get("x-bili-mid") != "0" {
+				t.Errorf("want a guest request, got %q cookie=%q mid=%q", r.URL.RawQuery, r.Header.Get("Cookie"), r.Header.Get("x-bili-mid"))
+			}
+			_, _ = w.Write([]byte(`{"code":0,"data":{"items":[{"card_goto":"av","goto":"av","title":"游客推荐视频","args":{"aid":80433022}}]}}`))
+		case strings.HasPrefix(r.URL.Path, "/x/passport"):
+			passport.Add(1)
+			_, _ = w.Write([]byte(`{"code":0}`))
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer srv.Close()
+	c := New(Config{ProfileDir: t.TempDir(), BaseURL: srv.URL, AppBaseURL: srv.URL, PassportURL: srv.URL, HTTPClient: srv.Client()})
+	c.SetSession(Session{SESSDATA: "SESS_WEB", BiliJCT: "CSRF_WEB", DedeUserID: "1001", Account: Account{MID: 1001}})
+	for _, pull := range []bool{true, false} {
+		if v, err := c.AppRecommend(context.Background(), 0, pull); err != nil || len(v) != 1 || v[0].Title != "游客推荐视频" {
+			t.Fatalf("AppRecommend = %+v, %v", v, err)
+		}
+	}
+	if feeds.Load() != 2 || passport.Load() != 0 || c.HasAppAuth() || !c.LoggedIn() {
+		t.Fatalf("feeds=%d passport=%d appAuth=%v loggedIn=%v, want 2 0 false true", feeds.Load(), passport.Load(), c.HasAppAuth(), c.LoggedIn())
 	}
 }
