@@ -133,6 +133,7 @@ const (
 	actAppMute
 	actGlobalMute
 	actVideoMute
+	actOpenSettings
 	actCount
 	actNone keyActionID = -1
 )
@@ -295,6 +296,7 @@ func initKeyActions() [actCount]keyAction {
 		actZoomIn:         {"zoomIn", scopeWindow, "放大界面", []keyCombo{{ui.Cmd, ui.KeyEqual}, {ui.Cmd | ui.Shift, ui.KeyEqual}}, nil}, // ⌘+ where + takes Shift
 		actZoomOut:        {"zoomOut", scopeWindow, "缩小界面", []keyCombo{{ui.Cmd, ui.KeyMinus}}, nil},
 		actZoomReset:      {"zoomReset", scopeWindow, "还原界面缩放", []keyCombo{{ui.Cmd, ui.Key0}}, nil},
+		actOpenSettings:   {"openSettings", scopeWindow, "打开设置", []keyCombo{{ui.Cmd, ui.KeyComma}}, nil}, // #325
 		// None by default: 循环切换模式 is, and the digits are others'.
 		actModeDouyin:    {"modeDouyin", scopeWindow, "切换到抖音", nil, nil},
 		actModeHongguo:   {"modeHongguo", scopeWindow, "切换到红果短剧", nil, nil},
@@ -363,6 +365,8 @@ func (a *app) mainWindowAction(id keyActionID) {
 		a.stepZoom(-1)
 	case actZoomReset:
 		a.stepZoom(0)
+	case actOpenSettings:
+		a.settingsOpen = true
 	default:
 		if m, ok := modeKeys[id]; ok && m != a.mode && a.isModeEnabled(m) {
 			a.switchMode(m)
@@ -445,7 +449,7 @@ var keyGroups = []struct {
 	{"番茄小说阅读", nil, fqKeyActionIDs},
 	{"窗口", nil, []keyActionID{
 		actSplit, actFocusSearch, actWindowPin, actSeeThroughDown, actSeeThroughUp, actZoomIn, actZoomOut, actZoomReset,
-		actCycleMode, actModeDouyin, actModeHongguo, actModeBili, actModeNetease, actModeFanqie, actModeWeread,
+		actOpenSettings, actCycleMode, actModeDouyin, actModeHongguo, actModeBili, actModeNetease, actModeFanqie, actModeWeread,
 		actAppMute, actStealth, actGlobalPlay, actGlobalMute,
 	}},
 }
@@ -633,7 +637,7 @@ func resolveKeys(overrides map[string]string) (b keyBindings) {
 		actHGNextDrama, actHGFavorite, actHGEpisodes, actHGSeason, actFocusSearch, actCommentFind, actCycleMode,
 		actWindowPin, actSeeThroughDown, actSeeThroughUp, actZoomIn, actZoomOut, actZoomReset,
 		actFQPrevChapter, actFQNextChapter, actFQPrevPage, actFQNextPage,
-		actFQTOC, actFQBookmark, actFQTTSToggle, actFQFind, actFQComments, actFQParaBubbles, actVideoMute,
+		actFQTOC, actFQBookmark, actFQTTSToggle, actFQFind, actFQComments, actFQParaBubbles, actVideoMute, actOpenSettings,
 	} {
 		act := keyActions[id]
 		if _, configured := overrides[act.id]; !configured {

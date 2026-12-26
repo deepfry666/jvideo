@@ -592,6 +592,9 @@ func (a *app) view(c *ui.Context) {
 	a.windowActions(c, modalOpen || textFocused, a.mainWindowAction,
 		actWindowPin, actSeeThroughDown, actSeeThroughUp, actZoomIn, actZoomOut, actZoomReset,
 		actModeDouyin, actModeHongguo, actModeBili, actModeNetease, actModeFanqie, actModeWeread)
+	if !modalOpen { // not over another dialog, nor over 设置 itself
+		a.windowActions(c, textFocused, a.mainWindowAction, actOpenSettings)
+	}
 	themed := ui.Themed(c.Key("app-themed"), &mt).Background(ui.Transparent).Fill()
 	themed.Children(func() {
 		root := ui.Box(c).Fill().Font(t.Font).HandleInput(a.zoomWheel)
