@@ -6,9 +6,11 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/egoist/mygo/ui"
 
+	"douyin/internal/bili"
 	"douyin/internal/epub/epubtest"
 	"douyin/internal/fq/tts"
 	"douyin/internal/weread"
@@ -122,6 +124,103 @@ func TestJvideoLongBooksSections(t *testing.T) {
 			b.settled(t, a, tt, "202")
 			if rd := &a.fq.reader; rd.order != 202 || !strings.Contains(strings.Join(rd.chapter.Paragraphs, ""), "202章的第3段") {
 				t.Fatalf("opened chapter %d: %q", rd.order, rd.chapter.Paragraphs)
+			}
+		})
+	}
+}
+
+// A double click reads on from its paragraph in these books as well, playing,
+// paused, and in a chapter turned to by hand; then 听书 goes on behind another
+// mode, but for 微信读书's, which stop as it is left (#322, #288).
+func TestJvideoLongBooksDoubleClick(t *testing.T) {
+	for _, b := range longBooks() {
+		t.Run(b.name, func(t *testing.T) {
+			a, tt := b.open(t)
+			a.newBiliService = func(bili.Config) bili.Service { return &stubBiliService{} }
+			a.volume = 0.8
+			players := installStubTTS(a, &stubTTSProvider{id: tts.ProviderSystem}, nil)
+			t.Cleanup(func() {
+				a.fqClose()
+				a.biliClose()
+			})
+			rd := &a.fq.reader
+			b.settled(t, a, tt, "120")
+			// double clicks the text of a paragraph and gives its index.
+			double := func(chapter, n int) int {
+				t.Helper()
+				rd.scroll.Y = 0
+				tt.Frame()
+				tt.Frame()
+				mark := fmt.Sprintf("%d章的第%d段", chapter, n)
+				for i, p := range rd.indentedParas {
+					if !strings.Contains(p, mark) {
+						continue
+					}
+					r, ok := tt.Find(p)
+					if !ok {
+						t.Fatalf("%s is not shown: %q", mark, tt.Texts())
+					}
+					tt.Advance(time.Second)
+					tt.ClickAt(r.X+60, r.Y+12)
+					tt.ClickAt(r.X+60, r.Y+12)
+					tt.Frame()
+					return i
+				}
+				t.Fatalf("no %s in %q", mark, rd.indentedParas)
+				return -1
+			}
+			reads := func(item string, para int) {
+				t.Helper()
+				waitFQ(t, a, tt, func() bool {
+					st := a.fq.tts.state
+					return st.Playing && !st.Paused && st.ItemID == item && st.ParaIdx == para
+				}, fmt.Sprintf("chapter %s read from %d", item, para))
+			}
+
+			// finish ends the paragraph being read.
+			finish := func() {
+				players.mu.Lock()
+				p := players.list[len(players.list)-1]
+				players.mu.Unlock()
+				p.triggerEnd()
+			}
+
+			double(120, 3)
+			if a.fq.tts.state.Active || a.fq.tts.engine != nil {
+				t.Fatal("a double click without 听书 started it")
+			}
+			a.fqTTSStartFromReader(0)
+			reads("120", 0)
+			reads("120", double(120, 4))
+			a.fqTTSPause()
+			waitFQ(t, a, tt, func() bool { return a.fq.tts.state.Paused }, "pause")
+			reads("120", double(120, 2))
+
+			a.fqOpenChapter(rd.sourceID, rd.bookID, "150", 150)
+			b.settled(t, a, tt, "150")
+			if a.fq.tts.state.Active || !tt.HasText("听书已停止，双击正文可从该处继续朗读") {
+				t.Fatalf("turned to chapter 150: active %v, shows %q", a.fq.tts.state.Active, tt.Texts())
+			}
+			at := double(150, 5)
+			reads("150", at)
+
+			a.switchMode(modeBili)
+			tt.Frame()
+			if b.name == "weread" {
+				if a.fq.tts.state.Active || a.fqTTSGoing() {
+					t.Fatal("微信读书's book reads on behind B 站")
+				}
+				return
+			}
+			for ; at < len(rd.trimmedParas)-1; at++ {
+				reads("150", at)
+				finish()
+			}
+			reads("150", at)
+			finish()
+			reads("151", 0)
+			if a.mode != modeBili || !has(tt, "暂停听书") {
+				t.Fatalf("no sign of the audiobook in %v: %q", a.mode, tt.Texts())
 			}
 		})
 	}
