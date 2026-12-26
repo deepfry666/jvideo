@@ -905,10 +905,11 @@ type app struct {
 	hgDirect               bool
 	hgSignerURL            string
 	hgSignerToken          string
-	hgSourceReader         bool // Media Engine here rejected 红果's HEVC: open episodes with Source Reader (#52)
-	hgOneEngine            bool // the GPU's driver hangs with a second Media Engine open beside the one playing (#270)
-	hgOpenAhead            bool // open the next episode before this one ends, on Windows, where opening takes long (#1381)
-	hgDenseGrid            bool // 红果's series grids show smaller cards, more to a screen (#199)
+	hgSourceReader         bool  // Media Engine here rejected 红果's HEVC: open episodes with Source Reader (#52)
+	hgOneEngine            bool  // the GPU's driver hangs with a second Media Engine open beside the one playing (#270, #305)
+	hgOneEngineSet         *bool // 单解码引擎 as chosen in 设置, nil for as hgOneEngine (#305)
+	hgOpenAhead            bool  // open the next episode before this one ends, on Windows, where opening takes long (#1381)
+	hgDenseGrid            bool  // 红果's series grids show smaller cards, more to a screen (#199)
 	hgSignerURLBox         ui.Handle
 	hgSignerTokenBox       ui.Handle
 	hgSignerURLFocused     bool
@@ -6587,7 +6588,7 @@ func Run() error {
 	}
 	a := &app{
 		hgOpenAhead:     runtime.GOOS == "windows",
-		hgOneEngine:     runtime.GOOS == "windows" && hgOldIntelDriver(gpuNames()),
+		hgOneEngine:     runtime.GOOS == "windows" && (hgOldIntelDriver(gpuNames()) || hgOldVega(gpuIDs())),
 		dir:             filepath.Join(cache, "Jvideo", "videos"),
 		cacheDir:        filepath.Join(cache, "Jvideo"),
 		tabPages:        map[int]*page{},

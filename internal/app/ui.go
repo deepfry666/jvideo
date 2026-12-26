@@ -1810,9 +1810,10 @@ type pickPreview struct {
 const pickHoverDelay = 350 * time.Millisecond
 
 // previews reports whether p's card i plays as a preview: 精选's covers'
-// one, unless a 图文 post's, whose card shows its cover.
+// one, unless a 图文 post's, whose card shows its cover. None where the driver
+// takes one Media Engine: a B站 window or 分屏 may be playing already (#305).
 func (a *app) previews(p *page, i int) bool {
-	return p == a.picks && !p.plays() && i == a.pickPrev.idx && i < len(p.list) && !p.list[i].v.IsAlbum()
+	return !a.oneEngine() && p == a.picks && !p.plays() && i == a.pickPrev.idx && i < len(p.list) && !p.list[i].v.IsAlbum()
 }
 
 // hoverPick notes that the pointer is over p's card i, built this frame, and

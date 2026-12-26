@@ -172,6 +172,7 @@ func (s settings) equal(other settings) bool {
 		s.HGNewKind == other.HGNewKind &&
 		s.HGRankContent == other.HGRankContent &&
 		s.HGSourceReader == other.HGSourceReader &&
+		(s.HGOneEngine == nil) == (other.HGOneEngine == nil) && eqBoolPtr(s.HGOneEngine, other.HGOneEngine, false) &&
 		s.HGDenseGrid == other.HGDenseGrid &&
 		s.HGTrackWaterfall == other.HGTrackWaterfall &&
 		s.SubtitleSize == other.SubtitleSize &&
@@ -513,6 +514,7 @@ func (a *app) loadSettings(file string) {
 	a.hgSignerURL = strings.TrimSpace(s.HGSignerURL)
 	a.hgSignerToken = strings.TrimSpace(s.HGSignerToken)
 	a.hgSourceReader = s.HGSourceReader
+	a.hgOneEngineSet = s.HGOneEngine
 	a.hgDenseGrid = s.HGDenseGrid
 	if s.HGNewKind < 0 || s.HGNewKind > int(hgNewKindComic) {
 		s.HGNewKind = 0
@@ -792,6 +794,7 @@ func (a *app) current() settings {
 		HGNewKind:              int(a.settingsSave.hgNewKind),
 		HGRankContent:          a.settingsSave.hgRankContent,
 		HGSourceReader:         a.hgSourceReader,
+		HGOneEngine:            a.hgOneEngineSet,
 		HGDenseGrid:            a.hgDenseGrid,
 		HGTrackWaterfall:       a.hgTrackWaterfallValue(),
 		SubtitleSize:           a.subSize,
@@ -2712,6 +2715,14 @@ func (a *app) settingsBody(c *ui.Context) {
 						a.setHGDefaultQuality(hgQ)
 					}
 				})
+				if a.hgOpenAhead { // Windows
+					row("单解码引擎", "播放快结束时卡死可开启：不再提前打开下一集，切集会慢一点，封面预览也会停用。较旧的核显默认开启", func() {
+						on := a.oneEngine()
+						if ui.Switch(c.Key("hgOneEngine"), &on).Label(tl("红果单解码引擎开关")).Changed() {
+							a.setOneEngine(on)
+						}
+					})
+				}
 			}
 
 			if a.isModeEnabled(modeBili) {
