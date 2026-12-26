@@ -152,7 +152,12 @@ func openSoundDecoder(source string) (audioSource, time.Duration, error) {
 // openAudioDecoder opens source's first audio stream as float32 48 kHz
 // stereo, reading its length, so that the player's first Read does not wait
 // for the network.
-func openAudioDecoder(source string) (decoder *AudioDecoder, err error) {
+func openAudioDecoder(source string) (*AudioDecoder, error) {
+	return openAudioReader(source, func() (uintptr, error) { return createSourceReader(source, false) })
+}
+
+// openAudioReader is openAudioDecoder on the Source Reader create returns.
+func openAudioReader(source string, create func() (uintptr, error)) (decoder *AudioDecoder, err error) {
 	// Split audio also opens new readers on seeks. Count each reader
 	// through Close, including the interval before a player takes it.
 	finish := playback.beginJob()
@@ -169,7 +174,7 @@ func openAudioDecoder(source string) (decoder *AudioDecoder, err error) {
 		return nil, err
 	}
 	defer leave()
-	reader, err := createSourceReader(source, false)
+	reader, err := create()
 	if err != nil {
 		return nil, err
 	}
