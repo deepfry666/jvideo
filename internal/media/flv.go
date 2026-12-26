@@ -16,6 +16,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
@@ -595,6 +596,10 @@ type flvPlan struct {
 	// AVC recovery points need fMP4 sync flags. Serve their audio separately.
 	avcRecovery, recoveryAudio, mfRawMP2 bool
 
+	// level is the gain the room's own loudness calls for (live_level.go):
+	// float64 bits, 0 before any is told.
+	level atomic.Uint64
+
 	// reader reads the source again, once a live stream broke.
 	reader func(io.Reader) (frameReader, error)
 
@@ -852,9 +857,17 @@ func (t *tsCutter) broke() {
 // follow reads a stream on, cut makes it segments. A live stream that
 // breaks is opened again; anything else ends where its body does.
 func (p *flvPlan) follow(cut liveCutter, d frameReader, pending []flvFrame, body io.ReadCloser, live bool) {
+	if live {
+		var done func()
+		cut, done = boostLive(p, cut)
+		defer done()
+	}
 	fails := 0
 	var err error
 	feed := func(f flvFrame) bool {
+		if live {
+			p.hearLevel(f, d)
+		}
 		ended, ferr := cut.add(f, d)
 		if ended {
 			fails = 0
