@@ -643,6 +643,7 @@ func (a *app) startLogin() {
 			if a.web.authGen.Load() != authGen {
 				return
 			}
+			log.Printf("dy: startup signed out, WebView session present %t", dy.LoggedIn(cs))
 			err = a.c.Logout() // cookies.json from elsewhere: no login of this device
 		}
 		a.post(func() {
@@ -1186,6 +1187,7 @@ func (a *app) finishLogin(gen int, confirmed bool) {
 			a.toast = "登录没保存：" + err.Error()
 			return
 		}
+		log.Printf("dy: signed in, cookies saved count=%d", len(cs))
 		a.web.authGen.Add(1)
 		a.accountGen++
 		a.signedIn = true

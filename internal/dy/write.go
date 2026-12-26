@@ -7,8 +7,10 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log"
 	"net/url"
 	"os"
+	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
@@ -100,6 +102,9 @@ func (c *Client) MarkLoggedOut() {
 }
 
 func (c *Client) clearLoginLocked() {
+	if c.SignedIn() {
+		log.Print("dy: login removed")
+	}
 	c.savedCookies = nil
 	c.login.Store(nil)
 	c.generalVerifyUntil.Store(0)
@@ -151,7 +156,10 @@ func (c *Client) Logout() error {
 	var removeErr error
 	for _, f := range []func() (string, error){c.cookieFilePath, c.guardFilePath} {
 		if p, err := f(); err == nil {
-			if err := os.Remove(p); err != nil && !errors.Is(err, os.ErrNotExist) && removeErr == nil {
+			err := os.Remove(p)
+			if err == nil {
+				log.Printf("dy: %s removed", filepath.Base(p))
+			} else if !errors.Is(err, os.ErrNotExist) && removeErr == nil {
 				removeErr = err
 			}
 		}
