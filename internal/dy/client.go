@@ -110,10 +110,10 @@ func (c *Client) KeepReplyPage() {
 }
 
 // onPage tells whether reads go through the page (KeepReplyPage). Out of
-// it, a read held back for verification is ErrVerify without asking the
-// page: its hidden view, 0x0, would bring up the captcha at that size,
-// which Douyin's captcha keeps and fails as [5014][502] (#34). The app's
-// verification asks it from a page laid out instead.
+// it, a read held back for verification, other than comments and replies, is
+// ErrVerify without asking the page: its hidden view, 0x0, would bring up the
+// captcha at that size, which Douyin's captcha keeps and fails as [5014][502]
+// (#34). The app's verification asks it from a page laid out instead.
 func (c *Client) onPage() bool { return c.now().UnixNano() < c.replyPageUntil.Load() }
 
 // RepliesOnPage is onPage for the app, which keeps the page while it lasts.
@@ -1804,6 +1804,12 @@ func (c *Client) getJSON(path, extra string, v interface{ code() int }) error {
 // confirm it too: the page may still be signed in, on cookies it renewed
 // (#1440, #1093).
 func (c *Client) getJSONOrPage(path, q string, v interface{ code() int }) error {
+	_, err := c.getJSONOrPageTracked(path, q, v)
+	return err
+}
+
+// getJSONOrPageTracked is getJSONOrPage that also tells whether the page was asked.
+func (c *Client) getJSONOrPageTracked(path, q string, v interface{ code() int }) (usedPage bool, err error) {
 	l := c.requestCookies()
 	b, err := c.callWithLogin(l, "GET", path, q, "")
 	_, forbidden := errors.AsType[*VideoForbiddenError](err)
@@ -1812,7 +1818,6 @@ func (c *Client) getJSONOrPage(path, q string, v interface{ code() int }) error 
 	empty := err == nil && len(b) == 0
 	blocked := forbidden || errors.Is(err, ErrVerify)
 	verified := c.web != nil && c.onPage()
-	usedPage := false
 	switch {
 	case verified && (blocked || empty):
 		usedPage = true
@@ -1831,7 +1836,7 @@ func (c *Client) getJSONOrPage(path, q string, v interface{ code() int }) error 
 		b, err = c.pageGet(path, q)
 	}
 	if err == nil && path == videoDetailPath && len(b) == 0 {
-		return ErrVerify
+		return usedPage, ErrVerify
 	}
 	err = decodeReply(path, b, err, v)
 	if errors.Is(err, ErrNeedLogin) && l.signedIn && !usedPage && c.web != nil {
@@ -1841,14 +1846,14 @@ func (c *Client) getJSONOrPage(path, q string, v interface{ code() int }) error 
 			reflect.ValueOf(v).Elem().SetZero() // nothing of the refusal shows through the page's answer
 			err = decodeReply(path, pb, nil, v)
 			log.Printf("dy: %s: signed in, but told status %d; the page got status %d", path, direct, v.code())
-			return err
+			return true, err
 		}
 		log.Printf("dy: %s: signed in, but told status %d; the page got no answer (verification %t)", path, direct, errors.Is(perr, ErrVerify))
 		if v.code() == statusSearchNeedsLogin && errors.Is(perr, ErrVerify) {
-			return perr // the page is held back, not signed out: the verification settles it
+			return true, perr // the page is held back, not signed out: the verification settles it
 		}
 	}
-	return err
+	return usedPage, err
 }
 
 // feedJSON reads a page of 推荐 or 精选 into v. One refused without JSON is
@@ -3044,8 +3049,20 @@ func (c *Client) CommentsAt(videoID, target string) Pager[Comment] {
 			id = target
 		}
 		q := fmt.Sprintf("aweme_id=%s&cursor=%d&count=20&item_type=0&insert_ids=%s&whale_cut_token=&cut_version=1&rcFT=", url.QueryEscape(videoID), cursor, url.QueryEscape(id))
-		if err := c.getJSONOrPage(path, q, &r); err != nil {
+		usedPage, err := c.getJSONOrPageTracked(path, q, &r)
+		if errors.Is(err, ErrVerify) && !usedPage && c.web != nil {
+			// As for Replies, the page may still be answered where the client is
+			// held back: only held back there too is the verification shown (#1507).
+			usedPage = true
+			var b []byte
+			b, err = c.pageGet(path, q)
+			err = decodeReply(path, b, err, &r)
+		}
+		if err != nil {
 			return nil, false, err
+		}
+		if usedPage {
+			c.KeepReplyPage()
 		}
 		out := make([]Comment, len(r.List))
 		for i, x := range r.List {
