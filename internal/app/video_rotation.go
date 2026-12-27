@@ -110,6 +110,13 @@ func (r *videoRotation) of(p videoPlayer) orientation {
 	return orientation{}
 }
 
+func (p *biliPlayer) rotationTarget() rotationTarget {
+	if p.pgc != nil {
+		return rotationTarget{p, p.pgcEpIdx}
+	}
+	return rotationTarget{p, p.partIdx}
+}
+
 func (a *app) rotationVideo() (rotationTarget, videoPlayer) {
 	switch {
 	case a.hgPlaying() && a.hg.player != nil:
@@ -120,14 +127,10 @@ func (a *app) rotationVideo() (rotationTarget, videoPlayer) {
 		return rotationTarget{p, p.epIdx}, p.pl.vp
 	case a.biliPlaying() && a.bili.player != nil:
 		p := a.bili.player
-		part := p.partIdx
-		if p.pgc != nil {
-			part = p.pgcEpIdx
-		}
 		if a.pipOn {
-			return rotationTarget{p, part}, nil
+			return p.rotationTarget(), nil
 		}
-		return rotationTarget{p, part}, p.pl.vp
+		return p.rotationTarget(), p.pl.vp
 	case a.biliLivePlaying() && a.bili.live != nil:
 		p := a.bili.live
 		if a.pipOn {
