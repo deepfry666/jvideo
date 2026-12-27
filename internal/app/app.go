@@ -4247,6 +4247,18 @@ func (a *app) pruneSkipped() {
 	}
 }
 
+// postQuiet runs fn on the main thread without invalidating any window, so
+// what changes nothing on screen does not force a redraw.
+func (a *app) postQuiet(fn func()) {
+	if a.win == nil {
+		if a.posted != nil {
+			a.posted <- fn
+		}
+		return
+	}
+	mygo.RunOnMain(fn)
+}
+
 func (a *app) post(fn func()) {
 	if a.win == nil { // a test's view without a window: its own queue, if it keeps one
 		if a.posted != nil {
