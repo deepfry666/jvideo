@@ -5808,6 +5808,7 @@ const minimizedTick = 250 * time.Millisecond
 func (a *app) followWhileMinimized(w *mygo.Window) {
 	w.OnMinimize(func() {
 		a.awayMainMin = true
+		a.leaveHoverPreviews()
 		a.releaseIdleWebViews()
 		a.syncFollowAway()
 	})
@@ -5820,6 +5821,7 @@ func (a *app) followWhileMinimized(w *mygo.Window) {
 	})
 	w.OnBlur(func() {
 		a.awayMainOff = true
+		a.leaveHoverPreviews()
 		a.syncFollowAway()
 	})
 	w.OnFocus(func() {

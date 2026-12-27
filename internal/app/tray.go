@@ -263,6 +263,9 @@ func (a *app) quit() {
 }
 
 func (a *app) setInTray(on bool) {
+	if on {
+		a.leaveHoverPreviews()
+	}
 	a.inTray = on
 	a.inTrayAtom.Store(on)
 }
