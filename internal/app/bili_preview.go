@@ -25,9 +25,24 @@ func (b *biliApp) stopPreview() {
 	}
 }
 
+// hoverAway reports whether the window is left: a pointer still over a cover
+// hovers it even then (#1627). WindowActive, once read, has a frame built as
+// the window is left and as the user comes back.
+func (a *app) hoverAway(c *ui.Context) bool {
+	return !c.WindowActive() || a.awayMainMin || a.awayMainOff || a.inTray || a.quitting
+}
+
+// leaveHoverPreviews stops what plays under the pointer as the main window is
+// left, which may build no more frames to stop it.
+func (a *app) leaveHoverPreviews() {
+	if a.bili != nil {
+		a.bili.stopPreview()
+	}
+}
+
 func (a *app) biliCardPreview(c *ui.Context, b *biliApp, cover ui.Element, v bili.Video) {
 	pv := b.preview
-	if a.settingsSave.biliNoHoverPreview || a.oneEngine() || v.BVID == "" || v.Invalid || v.Link != "" || !cover.Hovered() {
+	if a.settingsSave.biliNoHoverPreview || a.oneEngine() || v.BVID == "" || v.Invalid || v.Link != "" || !cover.Hovered() || a.hoverAway(c) {
 		if pv != nil && pv.cover == cover.ID() {
 			b.stopPreview()
 		}

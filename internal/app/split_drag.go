@@ -106,7 +106,6 @@ func (a *app) splitSwapIn(m appMode) {
 	if !a.isModeEnabled(m) {
 		return
 	}
-	out := a.mode
 	if !a.split.on {
 		a.split.on, a.split.zoomed = true, false
 		a.split.setSide(modeNone)
@@ -114,7 +113,7 @@ func (a *app) splitSwapIn(m appMode) {
 	if old := a.split.side; old != modeNone {
 		a.suspendMode(old)
 	}
-	a.split.setSide(out) // as loud as it played in the main pane
+	a.moveMainToSide(m) // as loud as it played in the main pane
 	a.split.sideMuted, a.split.sideVolumeSet, a.split.picker.open = a.muted, false, false
 	a.switchMode(m) // leaves out alone: it is the side now
 }

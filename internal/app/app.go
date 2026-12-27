@@ -4247,6 +4247,18 @@ func (a *app) pruneSkipped() {
 	}
 }
 
+// postQuiet runs fn on the main thread without invalidating any window, so
+// what changes nothing on screen does not force a redraw.
+func (a *app) postQuiet(fn func()) {
+	if a.win == nil {
+		if a.posted != nil {
+			a.posted <- fn
+		}
+		return
+	}
+	mygo.RunOnMain(fn)
+}
+
 func (a *app) post(fn func()) {
 	if a.win == nil { // a test's view without a window: its own queue, if it keeps one
 		if a.posted != nil {
@@ -5796,6 +5808,7 @@ const minimizedTick = 250 * time.Millisecond
 func (a *app) followWhileMinimized(w *mygo.Window) {
 	w.OnMinimize(func() {
 		a.awayMainMin = true
+		a.leaveHoverPreviews()
 		a.releaseIdleWebViews()
 		a.syncFollowAway()
 	})
@@ -5808,6 +5821,7 @@ func (a *app) followWhileMinimized(w *mygo.Window) {
 	})
 	w.OnBlur(func() {
 		a.awayMainOff = true
+		a.leaveHoverPreviews()
 		a.syncFollowAway()
 	})
 	w.OnFocus(func() {

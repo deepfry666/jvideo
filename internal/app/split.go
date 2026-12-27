@@ -26,7 +26,8 @@ type splitState struct {
 	// till then the side plays at the window's, a.volume.
 	sideVolume    float64
 	sideVolumeSet bool
-	sideCover     bool    // 去黑边: the side's picture fills its stage, its edges cut, rather than showing whole
+	sideCover     bool // 去黑边: the side's picture fills its stage, its edges cut, rather than showing whole
+	rotation      videoRotation
 	vertical      bool    // 上下 rather than 左右
 	percent       float32 // the main pane's share of the room, 0 for half
 	zoomed        bool    // the side pane fills the window until 退出全屏 or Escape
@@ -44,6 +45,22 @@ type splitState struct {
 // were for what was there, so they close.
 func (s *splitState) setSide(m appMode) {
 	s.side, s.menu, s.seeking = m, sideMenuNone, false
+	s.rotation = videoRotation{}
+}
+
+// Both a swap and a second pin can bring the old side back to the main pane.
+// Keep the orientations with their videos, leaving in-progress presses behind.
+func (a *app) moveMainToSide(next appMode) {
+	var incoming videoRotation
+	if next == a.split.side {
+		incoming = a.split.rotation
+	}
+	a.split.setSide(onOff(sideable(a.mode), a.mode, modeNone))
+	if a.split.side != modeNone {
+		r := a.videoRotation
+		a.split.rotation = videoRotation{target: r.target, player: r.player, orientation: r.orientation, keep: r.keep}
+	}
+	a.videoRotation = incoming
 }
 
 // modeNone is no mode: the side pane before one is put there.
@@ -322,8 +339,6 @@ func (a *app) splitPin() {
 	if old := a.split.side; old != modeNone && old != pin {
 		a.suspendMode(old)
 	}
-	a.split.setSide(pin) // as loud as it played in the main pane
-	a.split.sideMuted, a.split.sideVolumeSet, a.split.picker.open = a.muted, false, false
 	back := a.split.prev
 	if back == pin || back == modeNone || !a.isModeEnabled(back) {
 		back = modeDouyin
@@ -341,6 +356,8 @@ func (a *app) splitPin() {
 		a.split.setSide(modeNone)
 		return
 	}
+	a.moveMainToSide(back) // as loud as it played in the main pane
+	a.split.sideMuted, a.split.sideVolumeSet, a.split.picker.open = a.muted, false, false
 	a.switchMode(back) // leaves pin alone: it is the side now
 }
 
@@ -416,6 +433,7 @@ func (a *app) splitSearch() {
 // sidePlay is what the side pane shows of its mode's player, read each frame.
 type sidePlay struct {
 	vp               videoPlayer
+	target           rotationTarget // same episode/part as in the main pane, even across stream changes
 	title, err       string
 	artist           string // who made or hosts it, where the mode says: the system's media controls show it (#786)
 	paused, loading  bool
@@ -477,7 +495,8 @@ func (a *app) playback(m appMode) (sidePlay, bool) {
 			title += fmt.Sprintf(" · 第%d集", hp.episodeNumber(hp.epIdx))
 		}
 		return sidePlay{
-			vp: hp.pl.vp, title: title, err: errText(hp.pl.vp, hp.errInfo.Message, ""), paused: hp.paused, loading: hp.loading,
+			target: rotationTarget{hp, hp.epIdx},
+			vp:     hp.pl.vp, title: title, err: errText(hp.pl.vp, hp.errInfo.Message, ""), paused: hp.paused, loading: hp.loading,
 			at: hp.at(), dur: hp.duration(), toggle: a.hgTogglePlay,
 			seek:    func(t time.Duration) { a.hgSeek(hp, t) },
 			step:    func(d int) { a.hgPlayEpisode(hp.epIdx + d) },
@@ -496,7 +515,8 @@ func (a *app) playback(m appMode) (sidePlay, bool) {
 		if top := a.bili.top(); top != nil && top.kind == biliPageLive && a.bili.live != nil {
 			lp := a.bili.live
 			return sidePlay{
-				vp: lp.pl.vp, title: lp.room.Title, artist: lp.room.UName, err: errText(lp.pl.vp, lp.errMsg, ""), paused: lp.paused, loading: lp.loading,
+				target: rotationTarget{lp, 0},
+				vp:     lp.pl.vp, title: lp.room.Title, artist: lp.room.UName, err: errText(lp.pl.vp, lp.errMsg, ""), paused: lp.paused, loading: lp.loading,
 				toggle: a.biliToggleLivePlay, tick: func() { follow(lp.pl.vp) },
 				live: true, quality: biliFirstNonEmpty(lp.pb.QualityLabel, "画质"), qualities: a.biliLiveSideQualities(lp),
 				dmFly: func(w, h float32, late time.Duration, pt dmPointer) ([]dmFlying, time.Duration) {
@@ -510,7 +530,8 @@ func (a *app) playback(m appMode) (sidePlay, bool) {
 		}
 		hasPrev, hasNext, _ := bp.episodeNav()
 		return sidePlay{
-			vp: bp.pl.vp, title: bp.video.Title, artist: bp.video.Owner.Name, err: errText(bp.pl.vp, bp.errMsg, bp.detailErr), paused: bp.paused,
+			target: bp.rotationTarget(),
+			vp:     bp.pl.vp, title: bp.video.Title, artist: bp.video.Owner.Name, err: errText(bp.pl.vp, bp.errMsg, bp.detailErr), paused: bp.paused,
 			loading: bp.loading || (bp.detailLoading && bp.pl.vp == nil),
 			at:      bp.at(), dur: bp.duration(), toggle: a.biliTogglePlay, step: a.biliStepPart,
 			seek:    func(t time.Duration) { a.biliSeek(bp, t) },
@@ -529,25 +550,27 @@ func (a *app) playback(m appMode) (sidePlay, bool) {
 // splitView lays the main pane, built by main, beside the side pane, each
 // on its own player surface; with the side pane 全屏, the side alone.
 func (a *app) splitView(c *ui.Context, main func()) {
-	sp, playing := a.sidePlayback()
-	if playing && sp.tick != nil {
-		sp.tick() // the side's next episode and its retries, though the side pane is not built
+	winW, _ := c.Size()
+	sideW := winW
+	sidePane := func() {
+		// The main pane's 固定到分屏 button can move a video in this very frame.
+		sp, playing := a.sidePlayback()
+		if playing && sp.tick != nil {
+			sp.tick()
+		}
+		a.sidePane(c, sp, playing, sideW)
 	}
 	if a.split.zoomed {
-		winW, _ := c.Size()
-		a.sidePane(c, sp, playing, winW)
+		sidePane()
 		return
 	}
 	if a.split.percent <= 0 {
 		a.split.percent = 50
 	}
-	winW, _ := c.Size()
-	sideW := winW * (1 - a.split.percent/100)
-	if a.split.vertical {
-		sideW = winW
+	if !a.split.vertical {
+		sideW = winW * (1 - a.split.percent/100)
 	}
 	mainPane := func() { ui.Box(c.Key("split-main")).Fill().Children(main) }
-	sidePane := func() { a.sidePane(c, sp, playing, sideW) }
 	split := ui.SplitPercent
 	limits := ui.SplitLimits{FirstMin: 320, SecondMin: 280}
 	if a.split.vertical {
@@ -564,6 +587,8 @@ func (a *app) sidePane(c *ui.Context, sp sidePlay, playing bool, sideW float32) 
 	surface := &a.splitVideo
 	surface.begin(a.win)
 	defer surface.end()
+	surface.rotation = &a.split.rotation
+	surface.rotation.show(sp.target, sp.vp)
 	// The side's picture sits above the window's web views: a main-pane dialog
 	// with one (a login) would show the video in its place (#339). Each modal
 	// check is false unless its mode is the main one.
