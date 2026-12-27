@@ -102,7 +102,7 @@ func (a *app) wrTopBar(c *ui.Context, x *wrApp) {
 			if a.query != "" && iconButton(c.Key("wr-search-clear"), iconClose, 12, pal.muted, "清空搜索").Clicked() {
 				a.query = ""
 			}
-			if searchButton(c, "wr-go", fieldW).Clicked() {
+			if searchButton(c, "wr-go", fieldW, pal.text, pal.hover).Clicked() {
 				a.wrSearch(a.query)
 			}
 		})
