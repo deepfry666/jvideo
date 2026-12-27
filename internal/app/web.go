@@ -22,6 +22,7 @@ import (
 
 var installWebView2Fn = wv2.InstallRuntime
 var setWebCookie = mygo.CookiesModule.Set
+var deleteWebCookie = mygo.CookiesModule.Delete
 
 func writeWebCookies(s *mygo.Session, cs []mygo.Cookie) error {
 	if s == nil {
