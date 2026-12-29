@@ -623,7 +623,7 @@ func (a *app) hgReservationsView(c *ui.Context, h *hgApp, split [3][]hgReservati
 		if it.Playable {
 			open = func() { a.hgOpenDetail(s) }
 		}
-		a.hgListCard(c, h, "res", s, title, open, meta, time.Time{}, actions)
+		a.hgListCard(c, h, "res", s, title, open, meta, time.Time{}, actions, func() hgCardMenu { return a.hgResCardMenu(h, g) })
 	}).Grow(1).Padding(4, 0, 12, 0)
 }
 

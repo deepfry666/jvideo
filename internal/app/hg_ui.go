@@ -1088,22 +1088,11 @@ func (a *app) hgTrackView(c *ui.Context, h *hgApp) {
 				}
 			}
 		}
-		a.hgListCard(c, h, "track", s, s.Title, func() { a.hgOpenTrackCard(tab, e) }, meta, e.UpdatedAt, actions)
+		a.hgListCard(c, h, "track", s, s.Title, func() { a.hgOpenDetail(s) }, meta, e.UpdatedAt, actions, func() hgCardMenu { return a.hgTrackCardMenu(tab, g) })
 	}).Grow(1).Padding(4, 0, 12, 0)
 }
 
-func (a *app) hgOpenTrackCard(tab int, e hgTrackEntry) {
-	if tab == 0 {
-		e = e.resumeEntry()
-	}
-	if tab == 0 && e.EpisodeIndex > 0 {
-		a.hgOpenPlayer(e.series(), nil, 0)
-		return
-	}
-	a.hgOpenDetail(e.series())
-}
-
-func (a *app) hgListCard(c *ui.Context, h *hgApp, key string, s hg.Series, title string, open func(), meta func(), when time.Time, actions func()) {
+func (a *app) hgListCard(c *ui.Context, h *hgApp, key string, s hg.Series, title string, open func(), meta func(), when time.Time, actions func(), menu func() hgCardMenu) {
 	openable := open != nil
 	ui.Box(c).Padding(5, 24+barGutter, 5, 24).Children(func() {
 		ui.Row(c.Key(key+"-item:"+s.ID)).FillWidth().Padding(12, 14).Gap(14).Radius(12).
@@ -1111,6 +1100,7 @@ func (a *app) hgListCard(c *ui.Context, h *hgApp, key string, s hg.Series, title
 			title = hgFirstNonEmpty(title, "未命名剧集")
 			openBtn := ui.ButtonBase(c.Key(key + "-open:" + s.ID)).Row().Grow(1).Shrink(1).MinWidth(0).Gap(14).
 				AlignItems(ui.Center).Justify(ui.Start).FocusRing(false).Label(tl(title)).Disabled(!openable)
+			a.hgCardContextMenu(openBtn, menu)
 			openBtn.Children(func() {
 				ui.Box(c).Size(56, 76).Radius(8).Clip().Background(pal.well).Children(func() {
 					if bmp := h.img.getSized(s.CoverURL, thumbEdge); bmp != nil {
