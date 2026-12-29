@@ -38,6 +38,7 @@ type Profile[Enhance, TTS, Subtitle any] struct {
 	DanmakuStroke          string              `json:"danmakuStroke,omitempty"`
 	DanmakuOpacity         float32             `json:"danmakuOpacity,omitempty"`
 	DanmakuArea            float32             `json:"danmakuArea,omitempty"`
+	DanmakuOffSubs         bool                `json:"danmakuOffSubs,omitempty"`   // 防挡字幕 (#1682)
 	DanmakuMerge           *bool               `json:"danmakuMerge,omitempty"`     // nil or true folds repeats into one, as 来了×12
 	DanmakuMergeText       bool                `json:"danmakuMergeText,omitempty"` // the count as 来了(12) in the comment's white (#349)
 	DanmakuOverBars        bool                `json:"danmakuOverBars,omitempty"`  // comments take the black bar above the picture (#349)

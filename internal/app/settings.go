@@ -93,6 +93,7 @@ func (s settings) equal(other settings) bool {
 		s.DanmakuStroke == other.DanmakuStroke &&
 		s.DanmakuOpacity == other.DanmakuOpacity &&
 		s.DanmakuArea == other.DanmakuArea &&
+		s.DanmakuOffSubs == other.DanmakuOffSubs &&
 		eqBoolPtr(s.DanmakuMerge, other.DanmakuMerge, true) &&
 		s.DanmakuMergeText == other.DanmakuMergeText &&
 		s.DanmakuOverBars == other.DanmakuOverBars &&
@@ -449,6 +450,7 @@ func (a *app) loadSettings(file string) {
 		Stroke:  s.DanmakuStroke,
 		Opacity: s.DanmakuOpacity,
 		Area:    s.DanmakuArea,
+		OffSubs: s.DanmakuOffSubs,
 	})
 	a.dmMergeOff = s.DanmakuMerge != nil && !*s.DanmakuMerge
 	a.dmMergeText = s.DanmakuMergeText
@@ -717,6 +719,7 @@ func (a *app) current() settings {
 		DanmakuStroke:          dm.Stroke,
 		DanmakuOpacity:         dm.Opacity,
 		DanmakuArea:            dm.Area,
+		DanmakuOffSubs:         dm.OffSubs,
 		DanmakuMerge:           dmMerge,
 		DanmakuMergeText:       a.dmMergeText,
 		DanmakuOverBars:        a.dmOverBars,
