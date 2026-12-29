@@ -3038,6 +3038,15 @@ func (p *streamProxy) serveVODCached(
 			return true
 		}
 		*tailFirst = time.Since(t0)
+		if headersSent && isRetryableUpstreamStatus(resp.StatusCode) { // asked again, as one that breaks off (#1640)
+			_ = resp.Body.Close()
+			stop()
+			cancel()
+			if !brokeOff() {
+				return true
+			}
+			continue
+		}
 		// Refuse a tail from a different object than the cached head.
 		if respETag := resp.Header.Get("ETag"); route.headETag != "" && respETag != "" && respETag != route.headETag {
 			_ = resp.Body.Close()

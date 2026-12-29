@@ -2481,25 +2481,31 @@ func (a *app) closePips() {
 }
 
 func (a *app) openPipWindow(inactive bool) pipWindow {
-	pipWork := workAreaFor(a.win.Bounds())
+	return mygo.NewWindow(a.pipWindowOptions(inactive, workAreaFor(a.win.Bounds())))
+}
+
+func (a *app) pipWindowOptions(inactive bool, pipWork mygo.Rectangle) mygo.WindowOptions {
 	pipRect := pipDefaultRect(pipWork, a.fitZoom())
 	opts := mygo.WindowOptions{
-		Title:           tl("Jvideo 小窗"),
-		Width:           pipRect.Width,
-		Height:          pipRect.Height,
-		MinWidth:        pipMinW,
-		MinHeight:       pipMinH,
-		StateKey:        "pip",
-		Panel:           runtime.GOOS == "windows", // only the main window belongs in Alt+Tab
-		Frameless:       true,
-		Hidden:          inactive,
-		BackgroundColor: "#000000",
-		Content:         ui.View(a.pipView),
+		Title:     tl("Jvideo 小窗"),
+		Width:     pipRect.Width,
+		Height:    pipRect.Height,
+		MinWidth:  pipMinW,
+		MinHeight: pipMinH,
+		StateKey:  "pip",
+		Panel:     runtime.GOOS == "windows", // only the main window belongs in Alt+Tab
+		Frameless: true,
+		Hidden:    inactive,
+		// macOS opens a window that can go full screen in full screen while
+		// the main one is, and StateKey then has it so ever after (#1738).
+		DisableFullScreen: true,
+		BackgroundColor:   "#000000",
+		Content:           ui.View(a.pipView),
 	}
 	if pipWork.Width > 0 && pipWork.Height > 0 {
 		opts.Position = &mygo.Point{X: pipRect.X, Y: pipRect.Y}
 	}
-	return mygo.NewWindow(opts)
+	return opts
 }
 
 // pipMinSide is the least 小窗's shorter side can be.
