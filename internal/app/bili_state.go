@@ -583,6 +583,8 @@ func (a *app) biliOpenMineTab(tab int) {
 			a.biliLoadMineCollections()
 		case biliMineTabWatchLater:
 			a.biliLoadWatchLater()
+		case biliMineTabFollowings:
+			a.biliLoadFollowings(true)
 		}
 		return
 	}
@@ -1176,7 +1178,15 @@ func (a *app) biliLoadSearchUsers(p *biliPage, reset bool) {
 	if b == nil || b.svc == nil || p == nil || p.userResults == nil {
 		return
 	}
-	l := p.userResults
+	svc, q := b.svc, p.query
+	a.biliLoadUsers(p.userResults, reset, func(ctx context.Context, page int) ([]bili.SearchUser, bool, error) {
+		return svc.SearchUsers(ctx, q, page)
+	})
+}
+
+// biliLoadUsers adds the next page fetch gives to l, or its first after a reset.
+func (a *app) biliLoadUsers(l *biliUserList, reset bool, fetch func(ctx context.Context, page int) ([]bili.SearchUser, bool, error)) {
+	b := a.bili
 	if reset {
 		l.reset()
 	}
@@ -1185,10 +1195,10 @@ func (a *app) biliLoadSearchUsers(p *biliPage, reset bool) {
 	}
 	l.loading = true
 	l.err = ""
-	gen, reqPage, q, svc := l.gen, max(1, l.page), p.query, b.svc
+	gen, reqPage := l.gen, max(1, l.page)
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), biliRequestTimeout)
-		items, hasMore, err := svc.SearchUsers(ctx, q, reqPage)
+		items, hasMore, err := fetch(ctx, reqPage)
 		cancel()
 		a.post(func() {
 			if a.bili != b || l.gen != gen {

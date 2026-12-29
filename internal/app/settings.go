@@ -150,6 +150,7 @@ func (s settings) equal(other settings) bool {
 		s.BiliGridDensity == other.BiliGridDensity &&
 		s.BiliDynamicGridDensity == other.BiliDynamicGridDensity &&
 		s.BiliWatchLayout == other.BiliWatchLayout &&
+		s.BiliImmersivePanel == other.BiliImmersivePanel &&
 		normalizeBiliWindowMode(s.BiliWindowMode) == normalizeBiliWindowMode(other.BiliWindowMode) &&
 		s.BiliFocusMainOnReturn == other.BiliFocusMainOnReturn &&
 		s.BiliNoHoverPreview == other.BiliNoHoverPreview &&
@@ -499,6 +500,7 @@ func (a *app) loadSettings(file string) {
 	a.biliGridDensity = normalizeBiliGridDensity(s.BiliGridDensity)
 	a.biliDynamicGridDensity = normalizeBiliDynamicGridDensity(s.BiliDynamicGridDensity)
 	a.biliWatchLayout = normalizeBiliWatchLayout(s.BiliWatchLayout)
+	a.biliImmersivePanel = onOff(s.BiliImmersivePanel == "open" || s.BiliImmersivePanel == "closed", s.BiliImmersivePanel, "")
 	a.settingsSave.biliWindowMode = normalizeBiliWindowMode(s.BiliWindowMode)
 	a.settingsSave.biliFocusMainOnReturn = s.BiliFocusMainOnReturn
 	a.settingsSave.biliNoHoverPreview = s.BiliNoHoverPreview
@@ -777,6 +779,7 @@ func (a *app) current() settings {
 		BiliGridDensity:        normalizeBiliGridDensity(a.biliGridDensity),
 		BiliDynamicGridDensity: onOff(dynamicDensity == "medium", "", dynamicDensity),
 		BiliWatchLayout:        normalizeBiliWatchLayout(a.biliWatchLayout),
+		BiliImmersivePanel:     a.biliImmersivePanel,
 		BiliWindowMode:         a.biliWindowModeValue(),
 		BiliFocusMainOnReturn:  a.settingsSave.biliFocusMainOnReturn,
 		BiliNoHoverPreview:     a.settingsSave.biliNoHoverPreview,

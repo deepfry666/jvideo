@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -488,19 +489,12 @@ func (c *Client) vipStreamCandidates() []SavedAccount {
 	return out
 }
 
-func vipStreamLooksUnauthed(pb Playback, wantQN int) bool {
-	if wantQN > 0 && wantQN < 80 {
-		return false
+// streamLooksUnauthed reports whether pb is what Bilibili gives a login it does
+// not take: below 1080P, or the lower wantQN asked for, though the video has it.
+func streamLooksUnauthed(pb Playback, wantQN int) bool {
+	want := 80
+	if wantQN > 0 {
+		want = min(want, wantQN)
 	}
-	hasHD := false
-	for _, opt := range pb.AcceptQualities {
-		if opt.QN >= 80 {
-			hasHD = true
-			break
-		}
-	}
-	if !hasHD {
-		return false
-	}
-	return pb.Quality < 80
+	return pb.Quality < want && slices.ContainsFunc(pb.AcceptQualities, func(q QualityOption) bool { return q.QN >= want })
 }
