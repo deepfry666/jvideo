@@ -168,6 +168,14 @@ func newFakeSite(t *testing.T) (*fakeSite, *Client) {
 		http.SetCookie(w, &http.Cookie{Name: "wr_skey", Value: f.key.Load().(string)})
 		answer(w, map[string]any{"succ": 1})
 	})
+	mux.HandleFunc("POST /web/login/session/init", func(w http.ResponseWriter, r *http.Request) {
+		var p map[string]any
+		_ = json.NewDecoder(r.Body).Decode(&p)
+		if p["rt"] == "refresh" && p["skey"] == f.key.Load() && fmt.Sprint(p["vid"]) == "777" {
+			http.SetCookie(w, &http.Cookie{Name: "wr_rt", Value: "rt"})
+		}
+		answer(w, map[string]any{"success": 1})
+	})
 	mux.HandleFunc("GET /web/book/info", authed(func(w http.ResponseWriter, r *http.Request) {
 		answer(w, map[string]any{"bookId": "42", "title": "测试书", "author": "某人", "cover": "//cdn.weread.qq.com/a/s_x.jpg", "format": "epub", "soldout": f.soldOut.Load()})
 	}))
@@ -227,7 +235,7 @@ func newFakeSite(t *testing.T) (*fakeSite, *Client) {
 		case q.Get("otp") != "1234":
 			answer(w, map[string]any{"logicCode": "NEED_OTP"})
 		default:
-			answer(w, map[string]any{"succeed": true, "webLoginVid": 777, "accessToken": f.key.Load()})
+			answer(w, map[string]any{"succeed": true, "webLoginVid": 777, "accessToken": f.key.Load(), "refreshToken": "refresh"})
 		}
 	})
 	f.Server = httptest.NewServer(mux)
@@ -479,5 +487,26 @@ func TestLiveSignedOut(t *testing.T) {
 	}
 	if _, err := c.BookInfo(t.Context(), books[0].ID); !errors.Is(err, ErrSignedOut) {
 		t.Errorf("book signed out: %v", err)
+	}
+}
+
+// A QR sign-in goes on once its session key has run out, 90 minutes later,
+// also when WeRead takes the key's cookie back (upstream #1754).
+func TestQRLoginOutlivesItsKey1754(t *testing.T) {
+	f, c := newFakeSite(t)
+	if st, err := c.PollLogin(t.Context(), "u", "1234", time.Second); st != LoginDone || err != nil {
+		t.Fatal(st, err)
+	}
+	for i, drop := range []bool{false, true} {
+		f.key.Store(fmt.Sprintf("key-%d", i+2))
+		if drop {
+			delete(c.cookies, "wr_skey")
+		}
+		if !c.SignedIn() {
+			t.Fatalf("drop=%v: signed out", drop)
+		}
+		if _, err := c.Chapter(t.Context(), "42", 11); err != nil {
+			t.Fatalf("drop=%v: %v", drop, err)
+		}
 	}
 }
