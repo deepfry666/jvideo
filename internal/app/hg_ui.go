@@ -1652,6 +1652,9 @@ func (a *app) hgSeriesCard(c *ui.Context, h *hgApp, s hg.Series) ui.Element {
 					}
 				})
 			}
+			if e, ok := hgMergedProgress(h, s.ID); ok {
+				watchBar(c, hgWatchedFrac(e, s.EpisodeCount), pal.accent)
+			}
 		})
 		title := ui.Text(c, tl(s.Title)).FontSize(onOff(dense, float32(12.5), 13.5)).FontWeight(600).TextColor(pal.text).MaxLines(onOff(dense, 1, 2))
 		if b.Hovered() {
