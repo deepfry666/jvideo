@@ -512,6 +512,9 @@ type CommentPage struct {
 	// NoPictures is that this account may not post pictures here: the
 	// site's comment box greys its button, or has none.
 	NoPictures bool
+	// PostBarred is the site's word on why this account may not comment
+	// here, such as a thread only for those who paid; "" when it may.
+	PostBarred string
 }
 
 // HotWord is one trending search query from /x/web-interface/wbi/search/square.
@@ -953,6 +956,7 @@ type Service interface {
 	// Phase 3: Dynamic, Library, UP Space, Multi-Search, Live, and PGC
 	DynamicVideos(ctx context.Context, q DynamicQuery) (DynamicPage, error)
 	DynamicUps(ctx context.Context) ([]DynamicUp, error)
+	Followings(ctx context.Context, mid int64, page int) (ups []SearchUser, hasMore bool, err error)
 	History(ctx context.Context, cursor HistoryCursor) (HistoryPage, error)
 	FavResources(ctx context.Context, folderID int64, page int) ([]Video, bool, error)
 	WatchLater(ctx context.Context) ([]Video, error)

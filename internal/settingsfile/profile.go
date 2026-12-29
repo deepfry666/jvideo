@@ -97,6 +97,7 @@ type Profile[Enhance, TTS, Subtitle any] struct {
 	BiliGridDensity        string              `json:"biliGridDensity,omitempty"`        // Bilibili feed card density: "", "medium", or "compact"
 	BiliDynamicGridDensity string              `json:"biliDynamicGridDensity,omitempty"` // Bilibili dynamic feed card density: "large", "medium" (default), or "compact"
 	BiliWatchLayout        string              `json:"biliWatchLayout,omitempty"`        // Bilibili watch page layout: "" (classic wide) or "immersive"
+	BiliImmersivePanel     string              `json:"biliImmersivePanel,omitempty"`     // its sidebar as last left: "open", "closed" or "" (#1732)
 	BiliWindowMode         string              `json:"biliWindowMode,omitempty"`         // Bilibili window mode: "" (single window) or "multi" (independent video windows, #541)
 	BiliFocusMainOnReturn  bool                `json:"biliFocusMainOnReturn,omitempty"`
 	BiliNoHoverPreview     bool                `json:"biliNoHoverPreview,omitempty"`

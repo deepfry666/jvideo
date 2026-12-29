@@ -939,6 +939,7 @@ type app struct {
 	biliGridDensity        string          // "" (large), "medium", or "compact" (Bilibili wide feed grid density)
 	biliDynamicGridDensity string          // "large", "medium" (default), or "compact"
 	biliWatchLayout        string          // "" (classic wide) or "immersive" (full-height player + integrated sidebar)
+	biliImmersivePanel     string          // the immersive sidebar as the user last left it: "open", "closed", "" never touched (#1732)
 	settingsSponsorOpen    bool            // collapsible B 站空降助手 panel (#278)
 	sponsor                sponsorSettings // B 站空降助手 settings (#278)
 	guestSigner            guestLiveSigner

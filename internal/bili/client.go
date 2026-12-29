@@ -991,7 +991,7 @@ func (c *Client) playURL(ctx context.Context, bvid string, cid int64, qn int, sd
 	}
 	for _, vip := range c.vipStreamCandidates() {
 		pb, err := c.playURLWithSession(ctx, bvid, cid, qn, sdrOnly, vip.Session, true, true)
-		if err == nil && (pb.DASH != nil || strings.TrimSpace(pb.URL) != "") && !vipStreamLooksUnauthed(pb, qn) {
+		if err == nil && (pb.DASH != nil || strings.TrimSpace(pb.URL) != "") && !streamLooksUnauthed(pb, qn) {
 			pb.VIPProviderName = vip.DisplayName()
 			pb.VIPProviderMID = parseMIDInt64(vip.MID)
 			return pb, nil
@@ -1002,7 +1002,16 @@ func (c *Client) playURL(ctx context.Context, bvid string, cid int64, qn int, sd
 	loggedIn := sessionValid(sess)
 	isVIP := c.isActiveVIPLocked()
 	c.mu.RUnlock()
-	return c.playURLWithSession(ctx, bvid, cid, qn, sdrOnly, sess, loggedIn, isVIP)
+	pb, err := c.playURLWithSession(ctx, bvid, cid, qn, sdrOnly, sess, loggedIn, isVIP)
+	if err == nil && loggedIn && streamLooksUnauthed(pb, qn) {
+		// Bilibili no longer takes the login, and says so only by giving 480P whatever qn asks: less than
+		// a guest gets (#1766).
+		if guest, gerr := c.playURLWithSession(ctx, bvid, cid, qn, sdrOnly, Session{}, false, false); gerr == nil && guest.Quality > pb.Quality {
+			log.Printf("bili: playurl answered the login with quality %d, a guest with %d: the login may have expired", pb.Quality, guest.Quality)
+			return guest, nil
+		}
+	}
+	return pb, err
 }
 
 func (c *Client) playURLWithSession(ctx context.Context, bvid string, cid int64, qn int, sdrOnly bool, sess Session, loggedIn, isVIP bool) (Playback, error) {
@@ -1981,7 +1990,9 @@ func (c *Client) CommentsByType(ctx context.Context, commentType int, oid int64,
 			} `json:"pagination_reply"`
 		} `json:"cursor"`
 		Control struct {
-			PictureState int `json:"upload_picture_icon_state"` // 2 greyed, 3 hidden
+			PictureState  int    `json:"upload_picture_icon_state"` // 2 greyed, 3 hidden
+			InputDisable  bool   `json:"input_disable"`
+			RootInputText string `json:"root_input_text"` // the box's hint, or why it is disabled
 		} `json:"control"`
 		TopReplies []rawReply `json:"top_replies"`
 		Replies    []rawReply `json:"replies"`
@@ -2003,6 +2014,10 @@ func (c *Client) CommentsByType(ctx context.Context, commentType int, oid int64,
 	nextOff := payload.Cursor.PaginationReply.NextOffset
 	hasMore := !payload.Cursor.IsEnd && nextOff != "" && nextOff != offset
 	guestLimited := !hasMore && payload.Cursor.AllCount > int64(len(items))
+	postBarred := ""
+	if payload.Control.InputDisable {
+		postBarred = payload.Control.RootInputText
+	}
 	return CommentPage{
 		Items:        items,
 		NextOffset:   nextOff,
@@ -2010,6 +2025,7 @@ func (c *Client) CommentsByType(ctx context.Context, commentType int, oid int64,
 		Total:        payload.Cursor.AllCount,
 		GuestLimited: guestLimited,
 		NoPictures:   payload.Control.PictureState == 2 || payload.Control.PictureState == 3,
+		PostBarred:   postBarred,
 	}, nil
 }
 
