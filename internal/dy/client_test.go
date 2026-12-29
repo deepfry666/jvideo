@@ -578,6 +578,9 @@ func TestVerifyHeldBack(t *testing.T) {
 	if err != nil || len(rs) != 1 || rs[0].Text != "回复一" || n != sent+1 || !strings.Contains(w.scripts[0], "/comment/list/reply/") {
 		t.Fatalf("passed in the page before: %v %v, the client asked %d times", rs, err, n-sent)
 	}
+	if !strings.Contains(w.scripts[0], "signingReady") { // unsigned, a login's replies come back empty (upstream #1762)
+		t.Fatal("a login's replies are read before the page signs")
+	}
 	sent = n
 	if _, err := c.Replies("1", "3")(); err != nil || n != sent || len(w.scripts) != 2 {
 		t.Fatalf("next replies: %v, the client asked %d times, the page %d", err, n-sent, len(w.scripts))
@@ -1812,7 +1815,7 @@ func TestPostsNewer(t *testing.T) {
 		}
 	})
 
-	t.Run("stops at ceilMs without fetching max_cursor=0 and MyPostsNewer drops strategy", func(t *testing.T) {
+	t.Run("stops at ceilMs without fetching max_cursor=0 and MyPostsNewer asks both ways", func(t *testing.T) {
 		c, reqs := fakeDouyin(servePosts)
 		c.login.Store(&login{cookie: "sessionid=s"})
 		c.nowFunc = func() time.Time { return time.Unix(baseSec+3600, 0) }
@@ -1832,13 +1835,15 @@ func TestPostsNewer(t *testing.T) {
 				break
 			}
 		}
+		asked := map[bool]bool{}
 		for _, r := range *reqs {
 			if r.URL.Query().Get("max_cursor") == "0" {
 				t.Fatalf("unexpected max_cursor=0 request with ceilMs set: %s", r.URL.RawQuery)
 			}
-			if r.URL.Query().Has("publish_video_strategy_type") {
-				t.Fatalf("MyPostsNewer sent publish_video_strategy_type: %s", r.URL.RawQuery)
-			}
+			asked[r.URL.Query().Has("publish_video_strategy_type")] = true
+		}
+		if len(asked) != 2 {
+			t.Fatalf("MyPostsNewer asked with the strategy or without only: %v", asked)
 		}
 		// Should cover chrono[17..39] inclusive of ceil (chrono[17]) and exclusive of anchor (chrono[40]).
 		var want, gotIDs []string

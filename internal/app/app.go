@@ -354,49 +354,50 @@ func (a *app) syncWindowButtons() {
 
 // app is read and changed on the main thread: by the view, and by goroutines through post.
 type app struct {
-	win                 *mygo.Window
-	mainVideo, pipVideo nativeSurface
-	splitVideo          nativeSurface // 分屏's side pane, in the main window (split.go)
-	split               splitState
-	dragTrack           modeDragTrack // a mode dragged out of the menu to go beside (split_drag.go)
-	videoRotation       videoRotation
-	captureMu           sync.Mutex
-	c                   *dy.Client
-	dir                 string
-	cacheDir            string            // persistent cache root (empty in tests unless explicitly configured)
-	pages               []*page           // the window shows the last
-	stacks              map[*page][]*page // each root's pages, as they were when another root was shown, by root
-	query               string            // the search box every mode shows, one text for all
-	paused              bool
-	held                *slot // at most one paused video behind a grid or child page
-	preload             nextVideo
-	prewarm             connPrewarm
-	lastNav             time.Time
-	liveSkip            liveSkip  // 连播's wait over a live room in a short-video feed (#995)
-	slide               *slide    // the step to the video shown, sliding in over the last, or nil
-	slides              int       // steps so far, each slide's own
-	swipeAt             time.Time // the last trackpad scroll of the swipe on the stage
-	descScrollHit       bool      // current wheel event hit an unfolded caption scroll box (#424)
-	picturePress        picturePress
-	pendingPictureClick pendingPictureClick
-	lastPictureToggle   lastPictureToggle
-	videoClick          videoClick
-	douyinDoubleClick   dyDoubleClick
-	subtitlesOff        bool
-	spaceTap            spaceTap
-	pictureBounds       ui.Rect
-	likeBurst           likeHeartBurst
-	likeHearts          []likeHeart
-	likeHeartSeq        int
-	sheet               *sheet  // the comments open beside the video, or nil
-	commentsW           float32 // 抖音右侧评论区拖左边缘调后的宽度；0 表示跟随窗口默认宽度 (#226)
-	biliDrawerW         float32 // B 站视频侧栏拖左边缘调后的宽度；0 表示跟随窗口默认宽度 (#349)
-	commentsDrag        sideDrag
-	biliDrawerDrag      sideDrag
-	group               groupPreview
-	picViewer           picViewer
-	liveChat            *liveRoomView
-	liveChatHidden      bool // Douyin room preference, independent of clear and theater modes
+	win                   *mygo.Window
+	mainVideo, pipVideo   nativeSurface
+	splitVideo            nativeSurface // 分屏's side pane, in the main window (split.go)
+	split                 splitState
+	dragTrack             modeDragTrack // a mode dragged out of the menu to go beside (split_drag.go)
+	videoRotation         videoRotation
+	captureMu             sync.Mutex
+	c                     *dy.Client
+	dir                   string
+	cacheDir              string            // persistent cache root (empty in tests unless explicitly configured)
+	pages                 []*page           // the window shows the last
+	stacks                map[*page][]*page // each root's pages, as they were when another root was shown, by root
+	query                 string            // the search box every mode shows, one text for all
+	paused                bool
+	held                  *slot // at most one paused video behind a grid or child page
+	preload               nextVideo
+	prewarm               connPrewarm
+	lastNav               time.Time
+	liveSkip              liveSkip  // 连播's wait over a live room in a short-video feed (#995)
+	slide                 *slide    // the step to the video shown, sliding in over the last, or nil
+	slides                int       // steps so far, each slide's own
+	swipeAt               time.Time // the last trackpad scroll of the swipe on the stage
+	descScrollHit         bool      // current wheel event hit an unfolded caption scroll box (#424)
+	picturePress          picturePress
+	pendingPictureClick   pendingPictureClick
+	lastPictureToggle     lastPictureToggle
+	videoClick            videoClick
+	douyinDoubleClick     dyDoubleClick
+	subtitlesOff          bool
+	spaceTap              spaceTap
+	pictureBounds         ui.Rect
+	likeBurst             likeHeartBurst
+	likeHearts            []likeHeart
+	likeHeartSeq          int
+	sheet                 *sheet  // the comments open beside the video, or nil
+	commentsW             float32 // 抖音右侧评论区拖左边缘调后的宽度；0 表示跟随窗口默认宽度 (#226)
+	biliDrawerW           float32 // B 站视频侧栏拖左边缘调后的宽度；0 表示跟随窗口默认宽度 (#349)
+	commentsDrag          sideDrag
+	biliDrawerDrag        sideDrag
+	group                 groupPreview
+	picViewer             picViewer
+	liveChat              *liveRoomView
+	liveChatHidden        bool // Douyin room preference, independent of clear and theater modes
+	liveFullscreenCompose bool // the live comment composer floating over fullscreen video (#1637)
 
 	searchBox      ui.Handle
 	searchFieldEl  ui.Element // the field around searchBox this frame, which searchList drops from
@@ -4077,7 +4078,7 @@ func (a *app) skips(p *page, v dy.Video) bool {
 // filters reports whether p leaves anything out, which can empty a batch:
 // 推荐 always leaves out what it showed before (feed_seen.go).
 func (a *app) filters(p *page) bool {
-	return a.skipsLive(p) || a.skipsAds(p) || a.isFeed(p)
+	return a.skipsLive(p) || a.skipsAds(p) || a.isFeed(p) || dy.AIFilter(a.dyf.rules.AI) != dy.AIFilterOff && a.inPicks(p)
 }
 
 // setSkipLive enables or disables automatic skipping of live rooms across mixed
@@ -4336,13 +4337,16 @@ func (a *app) more(p *page) {
 					existing[id] = true
 				}
 			}
-			added, skipped, ruled := 0, 0, false
+			added, skipped, ruled, ai := 0, 0, false, 0
 			var shown []string
 			for _, v := range vs {
 				if skip, why := a.shouldFilterDouyinVideo(p, v); skip {
 					skipped++
 					p.skipRun++
 					ruled = ruled || (why != dySkipLive && why != dySkipAd)
+					if why == dySkipAI {
+						ai++
+					}
 					continue
 				}
 				if v.ID != "" && existing[v.ID] {
@@ -4405,6 +4409,9 @@ func (a *app) more(p *page) {
 					p.msg = "接连几批都是" + what + "，已先停下。再点一次左侧栏可刷新"
 					if ruled {
 						p.msg = "连续过滤条数过多，已暂停自动跳过，请检查推荐流过滤规则"
+						if ai == skipped {
+							p.msg = "接连刷到的都是 AI 作品，已先停下。再点一次左侧栏可刷新，或在设置里调低「不看 AI」"
+						}
 						a.toast = p.msg
 					}
 				}
@@ -6209,9 +6216,17 @@ func (a *app) suggest() {
 func (a *app) openAuthor(p *page, name, id string) { a.openAuthorAt(p, name, id, dy.Video{}) }
 
 // openAuthorAt is openAuthor from v, a video playing that id made: their
-// works show around it (#249).
+// works show around it (#249). A video playing over the author's page goes
+// back to it; TA的作品 playing is a page of theirs with no profile, so theirs
+// opens (#1706).
 func (a *app) openAuthorAt(p *page, name, id string, v dy.Video) {
-	if id == "" || p.authorID == id {
+	if id == "" {
+		return
+	}
+	if p.authorID == id && p.grid {
+		if p.playing {
+			a.back()
+		}
 		return
 	}
 	if a.openAuthorFn != nil {

@@ -238,6 +238,7 @@ type DouyinFilter struct {
 	MaxSeconds     int                   `json:"maxSeconds,omitempty"`
 	Keywords       []string              `json:"keywords,omitempty"`
 	BlockedAuthors []DouyinBlockedAuthor `json:"blockedAuthors,omitempty"`
+	AI             string                `json:"ai,omitempty"` // 不看 AI (#1756), in 精选 as well
 }
 
 type DouyinBlockedAuthor struct {

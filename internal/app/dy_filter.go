@@ -32,6 +32,7 @@ const (
 	dySkipKeyword  = "keyword"
 	dySkipLikes    = "likes"
 	dySkipDuration = "duration"
+	dySkipAI       = "ai"
 )
 
 // dyFilter is how far 跳过广告带货 goes (#909) and 推荐流过滤与屏蔽's rules
@@ -55,6 +56,7 @@ type dyFilterState struct {
 func (f dyFilter) equal(o dyFilter) bool {
 	return f.Commerce == o.Commerce && f.AdsInPicks == o.AdsInPicks && f.MinLikes == o.MinLikes &&
 		f.MinSeconds == o.MinSeconds && f.MaxSeconds == o.MaxSeconds && f.SkipCap == o.SkipCap &&
+		f.AI == o.AI &&
 		slices.Equal(f.Keywords, o.Keywords) && slices.Equal(f.BlockedAuthors, o.BlockedAuthors)
 }
 
@@ -68,9 +70,9 @@ func (f dyFilter) skipCap() int {
 }
 
 // cleared is f with 全部清空 pressed: no rule, the pause at its default,
-// the ad filter as it was.
+// the ad filter and 不看 AI, which have rows of their own, as they were.
 func (f dyFilter) cleared() dyFilter {
-	return dyFilter{Commerce: f.Commerce, AdsInPicks: f.AdsInPicks}
+	return dyFilter{Commerce: f.Commerce, AdsInPicks: f.AdsInPicks, AI: f.AI}
 }
 
 // normalized is f as read from settings.json, edited by hand or not: no
@@ -85,6 +87,7 @@ func (f dyFilter) normalized() dyFilter {
 	if f.MaxSeconds > 0 && f.MinSeconds > f.MaxSeconds {
 		f.MaxSeconds = 0
 	}
+	f.AI = string(dy.AIFilter(f.AI).Known())
 	return f
 }
 
@@ -117,6 +120,9 @@ func (f dyFilter) reject(v dy.Video) string {
 	if v.Live != nil {
 		return ""
 	}
+	if dy.AIFilter(f.AI).Rejects(v) {
+		return dySkipAI
+	}
 	if f.MinLikes > 0 && v.Likes > 0 && v.Likes < f.MinLikes {
 		return dySkipLikes
 	}
@@ -147,9 +153,10 @@ func (a *app) inPicks(p *page) bool {
 }
 
 // shouldFilterDouyinVideo is the one rule of what p's list leaves out, and
-// why: live rooms where 跳过直播 applies, ads where 跳过广告带货 does, and in
-// 推荐 the rules of 推荐流过滤与屏蔽. A grid over 推荐 or 精选 asks the same;
-// an author's works, a search, 喜欢, 收藏, history and shares keep theirs.
+// why: live rooms where 跳过直播 applies, ads where 跳过广告带货 does, 不看 AI
+// in 推荐 and 精选, and in 推荐 the rules of 推荐流过滤与屏蔽. A grid over 推荐
+// or 精选 asks the same; an author's works, a search, 喜欢, 收藏, history and
+// shares keep theirs.
 func (a *app) shouldFilterDouyinVideo(p *page, v dy.Video) (skip bool, reason string) {
 	switch {
 	case v.Live != nil && a.skipsLive(p):
@@ -157,6 +164,9 @@ func (a *app) shouldFilterDouyinVideo(p *page, v dy.Video) (skip bool, reason st
 	case (v.Ad || v.Commerce && a.dyf.rules.Commerce) && a.skipsAds(p):
 		return true, dySkipAd
 	case !a.inFeed(p):
+		if a.inPicks(p) && dy.AIFilter(a.dyf.rules.AI).Rejects(v) {
+			return true, dySkipAI
+		}
 		return false, ""
 	}
 	reason = a.dyf.rules.reject(v)
@@ -249,8 +259,14 @@ func dyPresetSeg(s *settingsUI, key, label string, presets []dyPreset, cur int, 
 	s.seg(key, label, at, labels, func(v string) { set(presets[slices.Index(labels, v)].n) })
 }
 
+// dyAILevels are 不看 AI's strengths, as 设置 names them.
+var dyAILevels = []struct {
+	label string
+	level dy.AIFilter
+}{{"关", dy.AIFilterOff}, {"标准", dy.AIFilterStandard}, {"严格", dy.AIFilterStrict}}
+
 // dyFilterSettings sits under 跳过广告带货 in 设置 → 抖音: how far it goes
-// and where, then 推荐流过滤与屏蔽.
+// and where, then 不看 AI and 推荐流过滤与屏蔽.
 func (a *app) dyFilterSettings(s *settingsUI) {
 	c, f := s.c, a.dyf.rules
 	if a.skipAds {
@@ -268,6 +284,19 @@ func (a *app) dyFilterSettings(s *settingsUI) {
 			}
 		})
 	}
+	s.row("不看 AI", "在推荐、App 推荐和精选生效。标准跳过抖音标明由 AI 生成或疑似 AI 的作品，严格再跳过文案或话题写明用 AI 制作的，可能误伤", func() {
+		labels, at := make([]string, len(dyAILevels)), ""
+		for i, l := range dyAILevels {
+			labels[i] = l.label
+			if string(l.level) == f.AI {
+				at = l.label
+			}
+		}
+		s.seg("dyAI", "不看 AI 强度选择", at, labels, func(v string) {
+			f.AI = string(dyAILevels[slices.Index(labels, v)].level)
+			a.setDyFilter(f)
+		})
+	})
 	pill := ""
 	if n := f.ruleCount(); n > 0 {
 		pill = fmt.Sprintf("已开启 %d 项", n)

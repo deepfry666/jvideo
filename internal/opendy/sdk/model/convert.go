@@ -36,6 +36,7 @@ func FromWireAweme(w wirepb.Aweme) Aweme {
 		IsAd:       w.IsAd,
 		Collected:  w.CollectStatus != 0,
 		Digged:     w.UserDigged != 0,
+		RiskNotice: w.RiskNotice,
 		Author:     fromWireUser(w.Author),
 		Stats: Statistics{
 			PlayCount:    w.Stats.PlayCount,

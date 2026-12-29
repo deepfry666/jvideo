@@ -555,6 +555,17 @@ func (a *app) view(c *ui.Context) {
 		// Before the page's Esc, which would go back too.
 		c.OnShortcut(0, ui.KeyEscape, a.autoScroll.stop)
 	}
+	if a.liveFullscreenCompose {
+		c.OnShortcut(0, ui.KeyEscape, a.closeLiveFullscreenCompose)
+	} else if a.videoFull() && a.isShortVideo() && a.liveChat != nil && !modalOpen && !textFocused {
+		if s := a.shownVideo(); s != nil && s.v.Live != nil {
+			c.OnShortcut(0, ui.KeyEnter, func() {
+				if !c.ShortcutRepeated() {
+					a.toggleLiveFullscreenCompose(c)
+				}
+			})
+		}
+	}
 	c.OnShortcut(0, ui.KeyEscape, a.escape)
 	// Before the player's ?, which it takes while 快捷键提示 are on (#157).
 	a.keyHintKeys(c, modalOpen || textFocused)
@@ -2086,6 +2097,9 @@ func (a *app) stage(c *ui.Context, p *page) {
 			return
 		}
 		s := p.list[p.idx]
+		if a.liveFullscreenCompose && (!a.videoFull() || s.v.Live == nil || a.liveChat == nil) {
+			a.closeLiveFullscreenCompose()
+		}
 		bounds := box.Bounds()
 		if bounds.W > 0 && bounds.H > 0 {
 			a.pictureBounds = bounds
@@ -2107,7 +2121,7 @@ func (a *app) stage(c *ui.Context, p *page) {
 		overBar := over && bounds.H > 0 && py >= bounds.H-barH-6
 		overOverlay := over && !a.clear && a.stageHUD.overlayHovered
 		autoHide := a.autoHideHUD || a.clear
-		pinned := !autoHide || (!a.clear && s.descOpen) || a.paused || a.dragging || a.listen || a.pipOn ||
+		pinned := !autoHide || (!a.clear && s.descOpen) || a.paused || a.dragging || a.listen || a.pipOn || a.liveFullscreenCompose ||
 			a.qualityOpen || a.speedOpen || a.volumeOpen || a.subtitleOpen || a.dmSettingsOpen || a.chaptersOpen || a.scaleOpen || a.barMoreOpen || a.moreOpen || a.shareOpen ||
 			a.collectFolders != nil && a.collectFolders.open || a.lv.catOpen ||
 			c.Focused(a.dmBox) || a.theater && c.Focused(a.searchBox) || overBar || overOverlay
@@ -2281,6 +2295,11 @@ func (a *app) stage(c *ui.Context, p *page) {
 				a.liveLotteryBadge(c, a.liveChat.lottery)
 			}
 		}
+		if !a.clear && !s.v.IsReplay() && alpha > 0.01 {
+			// The whole height, so that no edge shows where the bar's own begins.
+			ui.Box(c.Key("rail-shade")).Absolute().Top(0).Bottom(0).Right(0).Width(railShadeW).PassThrough().
+				Opacity(alpha).Gradient(railShade.Alpha(0), railShade, 90)
+		}
 		// Lay the overlays out in the space left by the controls in this frame,
 		// including while the comments panel animates the stage width.
 		ui.Column(c.Key("stage-hud")).Absolute().Top(0).Bottom(0).Left(0).Right(0).PassThrough().Children(func() {
@@ -2312,6 +2331,9 @@ func (a *app) stage(c *ui.Context, p *page) {
 				a.controls(c, s, at, bounds.W, alpha, wantControls, controls)
 			}
 		})
+		if a.liveFullscreenCompose {
+			a.liveFullscreenCommentInput(c, bounds.W, barH)
+		}
 		a.stageHUD.overlayHovered = overlayHovered
 		if autoHide && overOverlay && !overlayHovered {
 			c.After(controlsHideAfter)
@@ -2526,6 +2548,12 @@ func (a *app) briefCaption(s *slot, alpha float32, active bool) bool {
 
 var captionShade = ui.RGBA(0, 0, 0, 0.55)
 
+// railShade darkens the video toward its right edge, under the rail, whose
+// white icons and counts a white picture otherwise swallows (#1672).
+var railShade = ui.RGBA(0, 0, 0, 0.62)
+
+const railShadeW = 180
+
 func (a *app) caption(c *ui.Context, p *page, s *slot, stageH, alpha float32, active bool) bool {
 	if isLocalVideo(s.v) {
 		return a.localCaption(c, s, stageH, alpha, active)
@@ -2614,14 +2642,17 @@ func (a *app) caption(c *ui.Context, p *page, s *slot, stageH, alpha float32, ac
 					a.toggleVideoSheet(s, sheetTabMix)
 				}
 			}
+			if !compact && a.mode == modeDouyin && s.v.Live == nil && s.v.Music.ID != "" {
+				ui.Box(c).Grow(1)
+				a.musicChip(c, s, &hovered)
+			}
 		})
-		music := s.v.Live == nil && s.v.Music.ID != ""
 		descStageH := stageH
-		if !compact && (s.v.Mix.ID != "" || music) {
+		if !compact && s.v.Mix.ID != "" {
 			descStageH -= 38
 		}
 		a.captionDesc(c, p, s, s.v.Desc, descFont, false, descStageH, &hovered)
-		mix := func() {
+		if !compact && s.v.Mix.ID != "" {
 			m := s.v.Mix
 			text := "合集 · " + m.Name
 			if m.Episode > 0 {
@@ -2640,25 +2671,9 @@ func (a *app) caption(c *ui.Context, p *page, s *slot, stageH, alpha float32, ac
 				ui.Icon(c, iconLayers).Size(14, 14).TextColor(white)
 				ui.Text(c, tl(text)).FontSize(12.5).FontWeight(500).TextColor(white).SingleLine()
 			})
-			if music { // they share the row
-				b.Shrink(1).MinWidth(0).Margin(0)
-			}
 			if b.Clicked() { // 合集 beside the video, as the avatar opens TA的作品 (#266)
 				a.toggleVideoSheet(s, sheetTabMix)
 			}
-		}
-		switch {
-		case compact:
-		case music:
-			ui.Row(c.Key("mix-music")).Gap(10).AlignItems(ui.Center).Margin(4, 0, 0, 0).Children(func() {
-				if s.v.Mix.ID != "" {
-					mix()
-				}
-				ui.Box(c).Grow(1)
-				a.musicChip(c, s, &hovered)
-			})
-		case s.v.Mix.ID != "":
-			mix()
 		}
 	})
 	return hovered
@@ -2918,6 +2933,9 @@ func (a *app) controls(c *ui.Context, s *slot, at time.Duration, w, alpha float3
 			groups[1] = group("danmaku-group").Children(func() {
 				if live {
 					if chat := a.liveChat; chat != nil {
+						if a.videoFull() && chip(c.Key("live-comment"), "发弹幕", a.liveFullscreenCompose).Clicked() {
+							a.toggleLiveFullscreenCompose(c)
+						}
 						if chip(c.Key("live-danmaku"), "弹幕", a.dmShows(a.shortMode())).Clicked() {
 							a.toggleStageDanmaku(a.shortMode())
 							s.clearDanmaku()
@@ -4971,8 +4989,13 @@ func videoURL(v dy.Video) string {
 }
 
 // lengthLabel is what a card says of v's length: 图文 · 9 for a post of
-// pictures, which has none, 实况 · 9 where one of them is 实况.
+// pictures, which has none, 实况 · 9 where one of them is 实况. A work only
+// its author sees says 私密 first.
 func lengthLabel(v dy.Video) string {
+	if v.Private {
+		v.Private = false
+		return "私密 · " + lengthLabel(v)
+	}
 	if !v.IsAlbum() {
 		return clock(v.Duration)
 	}
