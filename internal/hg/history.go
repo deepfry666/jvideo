@@ -42,10 +42,12 @@ func ShouldPreferCloudProgress(local WatchEntry, hasLocal bool, cloud CloudProgr
 
 // replays reports whether e is part way through episode index again, which a
 // record has at its end, pos of dur, from before. That end is no further on:
-// taken for it, the episode would start over each time (#1473).
+// taken for it, the episode would start over each time (#1473). The length is
+// e's own, as ResumePosition reads it: the account's record may lack one (#1653).
 func (e WatchEntry) replays(index int, pos, dur time.Duration, at time.Time) bool {
+	dur = cmp.Or(e.Duration, dur)
 	return index == e.EpisodeIndex && PlayedThrough(pos, dur) &&
-		e.Position > 0 && !PlayedThrough(e.Position, cmp.Or(e.Duration, dur)) &&
+		e.Position > 0 && !PlayedThrough(e.Position, dur) &&
 		(e.Done[index] || e.UpdatedAt.After(at))
 }
 
@@ -131,7 +133,7 @@ type WatchEntry struct {
 	Position     time.Duration `json:"position,omitempty"`
 	UpdatedAt    time.Time     `json:"updated_at,omitempty"`
 	// RewoundAt is when the user here last chose an earlier point than the
-	// series had reached (选集, 从头播放); records from before it stay behind.
+	// series had reached (选集, 从头播放, the bar dragged back); records from before it stay behind.
 	RewoundAt time.Time `json:"rewound_at,omitzero"`
 	Favorited bool      `json:"favorited,omitempty"`
 	// FavoritedAt is when the series was followed here; zero for one followed
