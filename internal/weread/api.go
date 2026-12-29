@@ -423,6 +423,7 @@ func (c *Client) PollLogin(ctx context.Context, uid, otp string, wait time.Durat
 		LogicCode string `json:"logicCode"`
 		VID       id     `json:"webLoginVid"`
 		Token     string `json:"accessToken"`
+		Refresh   string `json:"refreshToken"`
 	}
 	err := c.get(pctx, "/api/auth/getLoginInfo", url.Values{"uid": {uid}, "otp": {otp}}, &out)
 	switch {
@@ -433,7 +434,11 @@ func (c *Client) PollLogin(ctx context.Context, uid, otp string, wait time.Durat
 	case err != nil:
 		return LoginWaiting, err
 	case bool(out.Succeed) && out.VID != "" && out.Token != "":
-		return LoginDone, c.signIn(out.VID.String(), out.Token)
+		if err := c.signIn(out.VID.String(), out.Token); err != nil {
+			return LoginDone, err
+		}
+		c.keepRefresh(ctx, out.VID.String(), out.Token, out.Refresh)
+		return LoginDone, nil
 	}
 	switch out.LogicCode {
 	case "LOGIN_TIMEOUT":

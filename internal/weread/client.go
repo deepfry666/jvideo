@@ -128,7 +128,7 @@ func (c *Client) SignedIn() bool {
 }
 
 func (c *Client) signedInLocked() bool {
-	return c.cookies["wr_vid"] != "" && c.cookies["wr_skey"] != ""
+	return c.cookies["wr_vid"] != "" && (c.cookies["wr_skey"] != "" || c.cookies["wr_rt"] != "") // wr_rt renews wr_skey (upstream #1754)
 }
 
 // SignOut forgets the sign-in.
@@ -144,6 +144,18 @@ func (c *Client) signIn(vid, key string) error {
 	defer c.mu.Unlock()
 	c.resetLocked(map[string]string{"wr_vid": vid, "wr_skey": key})
 	return c.saveLocked()
+}
+
+// keepRefresh trades the refresh token of a QR sign-in for wr_rt, which renews
+// wr_skey for a year; without it the sign-in ends with wr_skey, after 90
+// minutes. Failing leaves the sign-in as it is (upstream #1754).
+func (c *Client) keepRefresh(ctx context.Context, vid, key, refresh string) {
+	if refresh == "" {
+		return
+	}
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	_, _ = c.do(ctx, http.MethodPost, "/web/login/session/init", map[string]any{"vid": vid, "skey": key, "rt": refresh, "pf": 2, "ql": 0}, "")
 }
 
 func (c *Client) resetLocked(cookies map[string]string) {
