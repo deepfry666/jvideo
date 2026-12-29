@@ -487,6 +487,8 @@ func (c *Client) pageGet(path, query string) ([]byte, error) {
 	return c.pageFetch("GET", path, query)
 }
 
+const repliesPath = "/aweme/v1/web/comment/list/reply/"
+
 // pageFetch is pageGet with any method, and no body.
 func (c *Client) pageFetch(method, path, query string) ([]byte, error) {
 	writeGate.lock(true)
@@ -495,9 +497,16 @@ func (c *Client) pageFetch(method, path, query string) ([]byte, error) {
 		return nil, ErrVerify
 	}
 	args, _ := json.Marshal("https://www.douyin.com" + pagePath(path, query))
-	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	// A login's replies are answered only when signed, which the page does
+	// from 0.25-2 s after waitForPageJS lets a read go. Asked in between, they
+	// came back empty and passed for held back (upstream #1762).
+	wait, timeout := waitForPageJS, 20*time.Second
+	if path == repliesPath && imSession(c.cookies()) != "" {
+		wait, timeout = waitForPageJS+waitForSigningJS, 30*time.Second
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), timeout)
 	defer cancel()
-	b, err := c.web.Eval(ctx, "const url = "+string(args)+";\n"+waitForPageJS+`
+	b, err := c.web.Eval(ctx, "const url = "+string(args)+";\n"+wait+`
 const capEl = document.getElementById("captcha_container");
 const capBefore = capEl ? capEl.childElementCount : 0;
 const bodyBefore = document.body ? document.body.childElementCount : 0;
