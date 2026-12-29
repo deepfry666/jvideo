@@ -3940,8 +3940,8 @@ func (a *app) biliDrawer(c *ui.Context, b *biliApp, bp *biliPlayer, sideW float3
 // biliEpisodeRow is one row of 选集, read as 相关推荐's are: the cover with
 // its length on it where the episode has one, else the length under the
 // title; the one playing tinted, its title in the accent.
-func (a *app) biliEpisodeRow(c *ui.Context, b *biliApp, bp *biliPlayer, key, title, cover string, dur time.Duration, active bool) bool {
-	return a.biliSideRow(c, b, bp, key, title, cover, dur, active, func() {
+func (a *app) biliEpisodeRow(c *ui.Context, b *biliApp, bp *biliPlayer, key, bvid, title, cover string, dur time.Duration, active bool) bool {
+	return a.biliSideRow(c, b, bp, key, bvid, title, cover, dur, active, func() {
 		switch {
 		case active:
 			ui.Text(c, tl("正在播放")).FontSize(12).TextColor(pal.accent).SingleLine()
@@ -3952,7 +3952,7 @@ func (a *app) biliEpisodeRow(c *ui.Context, b *biliApp, bp *biliPlayer, key, tit
 }
 
 // biliSideRow is a video in the side panel, 选集's or 相关推荐's (sideRow).
-func (a *app) biliSideRow(c *ui.Context, b *biliApp, bp *biliPlayer, key, title, cover string, dur time.Duration, active bool, sub func()) bool {
+func (a *app) biliSideRow(c *ui.Context, b *biliApp, bp *biliPlayer, key, bvid, title, cover string, dur time.Duration, active bool, sub func()) bool {
 	var bmp *ui.Bitmap
 	if cover != "" && b != nil && b.img != nil {
 		bmp = b.img.getSized(bili.ResizeImageURL(cover, 384, 216), thumbEdge)
@@ -3961,7 +3961,7 @@ func (a *app) biliSideRow(c *ui.Context, b *biliApp, bp *biliPlayer, key, title,
 	if dur > 0 {
 		length = biliClock(dur)
 	}
-	return sideRow(c, key, title, cover != "", bmp, length, bp.drawerW, active, sub).Clicked()
+	return sideRow(c, key, title, cover != "", bmp, length, a.watchedOn(hub.Bili, bvid, 0), bp.drawerW, active, sub).Clicked()
 }
 
 func (a *app) biliPartsDrawerBody(c *ui.Context, b *biliApp, bp *biliPlayer) {
@@ -4059,7 +4059,7 @@ func (a *app) biliPartsDrawerBody(c *ui.Context, b *biliApp, bp *biliPlayer) {
 			if ep.Badge != "" {
 				title = ep.Badge + " · " + title
 			}
-			if a.biliEpisodeRow(c, b, bp, fmt.Sprintf("bpgcep:%d:%d", row, ep.EPID), title, ep.Cover, ep.Duration, active) {
+			if a.biliEpisodeRow(c, b, bp, fmt.Sprintf("bpgcep:%d:%d", row, ep.EPID), "", title, ep.Cover, ep.Duration, active) {
 				a.biliPlayPGCEpisodeFor(bp, row, 0)
 			}
 		}).Grow(1).Padding(2, 8, 12, 8)
@@ -4116,7 +4116,7 @@ func (a *app) biliPartsDrawerBody(c *ui.Context, b *biliApp, bp *biliPlayer) {
 		if r.seasonEp != nil {
 			ep := *r.seasonEp
 			active := r.seasonIdx == activeSeasonIdx
-			if a.biliEpisodeRow(c, b, bp, fmt.Sprintf("bseason:%d:%s", row, ep.BVID), biliFirstNonEmpty(ep.Title, ep.BVID), ep.Cover, ep.Duration, active) {
+			if a.biliEpisodeRow(c, b, bp, fmt.Sprintf("bseason:%d:%s", row, ep.BVID), ep.BVID, biliFirstNonEmpty(ep.Title, ep.BVID), ep.Cover, ep.Duration, active) {
 				a.biliPlaySeasonEpisodeFor(bp, ep)
 			}
 			return
@@ -4124,7 +4124,7 @@ func (a *app) biliPartsDrawerBody(c *ui.Context, b *biliApp, bp *biliPlayer) {
 		pg := bp.detail.Pages[r.pageIdx]
 		active := r.pageIdx == bp.partIdx
 		title := fmt.Sprintf("P%d  %s", pg.Index, biliFirstNonEmpty(pg.Part, fmt.Sprintf("第%d部分", pg.Index)))
-		if a.biliEpisodeRow(c, b, bp, fmt.Sprintf("bpart:%d:%d", r.pageIdx, pg.CID), title, "", pg.Duration, active) {
+		if a.biliEpisodeRow(c, b, bp, fmt.Sprintf("bpart:%d:%d", r.pageIdx, pg.CID), "", title, "", pg.Duration, active) {
 			a.biliPlayPartFor(bp, r.pageIdx)
 		}
 	}).Grow(1).Padding(4, 8, 12, 8)
@@ -4322,7 +4322,7 @@ func (a *app) biliRelatedDrawerBody(c *ui.Context, b *biliApp, bp *biliPlayer) {
 	bp.relatedList.Key = func(row int) any { return bp.related[row].BVID }
 	ui.List(c.Key("bili-rel-list"), &bp.relatedList, len(bp.related), func(row int) {
 		v := bp.related[row]
-		if a.biliSideRow(c, b, bp, "brel:"+v.BVID, v.Title, v.Cover, v.Duration, false, func() {
+		if a.biliSideRow(c, b, bp, "brel:"+v.BVID, v.BVID, v.Title, v.Cover, v.Duration, false, func() {
 			ui.Row(c).Gap(5).AlignItems(ui.Center).Children(func() {
 				biliPayBadge(c, v.PayBadge)
 				biliUPBadge(c)
