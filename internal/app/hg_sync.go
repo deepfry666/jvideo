@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"log"
 	"maps"
 	"math"
 	"os"
@@ -104,10 +105,8 @@ func (a *app) hgRemoveCloudHistoryCache() {
 }
 
 const (
-	hgCloudHistoryPage = 100
-	hgCloudHistoryCap  = 2000
-	hgWebLoginURL      = "https://hongguoduanju.com/"
-	hgWebCookieDomain  = "hongguoduanju.com"
+	hgWebLoginURL     = "https://hongguoduanju.com/"
+	hgWebCookieDomain = "hongguoduanju.com"
 
 	hgWebLoginScrollableDialog = `document.addEventListener("DOMContentLoaded", () => {
 	const style = document.createElement("style");
@@ -181,6 +180,8 @@ type hgAuth struct {
 	histLoaded     bool
 	histLoading    bool
 	histRead       *hgHistoryRead
+	histCancel     context.CancelFunc
+	histWholeAt    time.Time // when the whole history was last read
 	histErr        string
 	favs           []hg.CloudFavorite
 	favLoaded      bool
@@ -349,6 +350,21 @@ type hgHistoryRead struct {
 	items []hg.CloudProgress
 }
 
+// The account's history has no limit, and is read whole now and then: every
+// time while it is short, else at hgHistoryWholeEvery, with only what changed
+// since read in between.
+const (
+	hgHistoryShort      = 2000
+	hgHistoryWholeEvery = 30 * time.Minute
+	hgRecentProgress    = 50 // the latest rows asked for before the history
+)
+
+// hgRecentReader is an account that tells its latest progress of every kind
+// in one answer (#409).
+type hgRecentReader interface {
+	CloudReadProgress(ctx context.Context, bookTypes []int, limit int, lastMinReadTimestamps map[int]int64) (hg.CloudHistoryPage, error)
+}
+
 func (a *app) hgRefreshHistory() {
 	h := a.hg
 	if h == nil || !h.auth.signedIn || h.auth.api == nil || h.auth.histLoading {
@@ -356,60 +372,63 @@ func (a *app) hgRefreshHistory() {
 	}
 	au, api, gen := &h.auth, h.auth.api, h.auth.gen
 	read := &hgHistoryRead{done: make(chan struct{})}
-	au.histLoading, au.histRead = true, read
+	ctx, cancel := context.WithCancel(context.Background())
+	au.histLoading, au.histRead, au.histCancel = true, read, cancel
+	var known func(hg.CloudProgress) bool
+	if len(au.hist) > hgHistoryShort && time.Since(au.histWholeAt) < hgHistoryWholeEvery {
+		have := maps.Clone(au.histBy)
+		known = func(p hg.CloudProgress) bool {
+			q, ok := have[p.Series.ID]
+			return ok && !p.UpdatedAt.After(q.UpdatedAt)
+		}
+	}
+	stale := func() bool { return a.hg != h || h.auth.gen != gen }
 	go func() {
-		ctx, cancel := context.WithTimeout(context.Background(), 2*hgRequestTimeout)
-		items, err := hgReadCloudHistory(ctx, api)
-		cancel()
+		defer cancel()
+		// The latest rows first, so that what was watched on another device
+		// just now resumes here before the whole history is in. They only add
+		// to what is known: failing or empty, they change nothing.
+		if r, ok := api.(hgRecentReader); ok {
+			rctx, stop := context.WithTimeout(ctx, hgRequestTimeout)
+			page, err := r.CloudReadProgress(rctx, []int{hg.BookTypeSeries, hg.BookTypeAlbum, hg.BookTypeSingle}, hgRecentProgress, nil)
+			stop()
+			if err != nil {
+				log.Printf("hongguo: latest account progress: %v", err)
+			} else if len(page.Items) > 0 {
+				a.post(func() {
+					if !stale() {
+						au.addCloudHistory(page.Items)
+					}
+				})
+			}
+		}
+		items, whole, err := hg.ReadCloudHistory(ctx, api, known)
 		a.post(func() {
 			defer close(read.done)
-			if a.hg != h || h.auth.gen != gen {
+			if stale() {
 				return
 			}
-			au.histLoading, au.histRead = false, nil
+			au.histLoading, au.histRead, au.histCancel = false, nil, nil
 			au.histErr = errText(err)
 			if err == nil {
-				au.setCloudHistory(items)
-				a.hgSaveCloudHistoryCache(au.account.BizUserID, items)
+				if whole {
+					au.setCloudHistory(items)
+					au.histWholeAt = time.Now()
+				} else { // the rows not read stay as they were
+					au.addCloudHistory(items)
+				}
+				a.hgSaveCloudHistoryCache(au.account.BizUserID, au.hist)
 			}
 			read.items = slices.Clone(au.hist)
 		})
 	}()
 }
 
-// hgReadCloudHistory pages through the account's history of series, then of
-// single videos; the newest row of a series wins. Single videos are extra:
-// when they fail to load, the series still count.
-func hgReadCloudHistory(ctx context.Context, api hgAccountAPI) ([]hg.CloudProgress, error) {
-	var out []hg.CloudProgress
-	at := map[string]int{}
-	for _, bookType := range []int{hg.BookTypeSeries, hg.BookTypeSingle} {
-		read := 0
-		for offset := 0; read < hgCloudHistoryCap; {
-			page, err := api.CloudHistory(ctx, bookType, offset, hgCloudHistoryPage)
-			if err != nil {
-				if bookType == hg.BookTypeSeries && read == 0 {
-					return nil, err
-				}
-				break
-			}
-			read += len(page.Items)
-			for _, p := range page.Items {
-				if i, ok := at[p.Series.ID]; !ok {
-					at[p.Series.ID] = len(out)
-					out = append(out, p)
-				} else if p.UpdatedAt.After(out[i].UpdatedAt) {
-					out[i] = p
-				}
-			}
-			if !page.HasMore || page.NextOffset <= offset {
-				break
-			}
-			offset = page.NextOffset
-		}
-	}
-	slices.SortStableFunc(out, func(x, y hg.CloudProgress) int { return y.UpdatedAt.Compare(x.UpdatedAt) })
-	return out, nil
+// addCloudHistory puts items over the rows known, the others staying.
+func (au *hgAuth) addCloudHistory(items []hg.CloudProgress) {
+	all := slices.Concat(items, au.hist)
+	hg.SortCloudHistory(all)
+	au.setCloudHistory(all)
 }
 
 func (au *hgAuth) setCloudHistory(items []hg.CloudProgress) {
@@ -448,6 +467,9 @@ func (a *app) hgLogout() {
 		return
 	}
 	a.hgCloseLogin()
+	if h.auth.histCancel != nil {
+		h.auth.histCancel()
+	}
 	if h.auth.upCancel != nil {
 		h.auth.upCancel()
 	}
@@ -1422,6 +1444,7 @@ func (a *app) hgSyncFavorite(series hg.Series, add bool) {
 	if h == nil || h.auth.api == nil || !h.auth.signedIn || series.ID == "" {
 		return
 	}
+	hgNoteContentType(h, series)
 	au, api, gen := &h.auth, h.auth.api, h.auth.gen
 	before := au.favs
 	if !add {
@@ -1760,6 +1783,9 @@ func (a *app) hgOnLoginSuccess(acc hg.Account) {
 	a.hgStopQR()
 	a.hgStopWebLogin()
 	api := h.auth.api
+	if h.auth.histCancel != nil {
+		h.auth.histCancel() // another account's
+	}
 	h.auth = hgAuth{api: api, checked: true, gen: h.auth.gen + 1, signedIn: true, account: acc}
 	a.hgResetDiscover()
 	a.toast = "已登录红果账号：" + hgFirstNonEmpty(acc.Name, "红果用户")

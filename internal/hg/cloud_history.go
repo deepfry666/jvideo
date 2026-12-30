@@ -3,6 +3,7 @@ package hg
 import (
 	"context"
 	"slices"
+	"time"
 )
 
 // PreferCloudProgressRecord reports whether cand should replace cur when two
@@ -44,43 +45,78 @@ func MergeCloudProgressRecords(cur, cand CloudProgress) CloudProgress {
 	return best
 }
 
-// ReadCloudHistory pages through the account's history of series, long-form
-// albums, and single videos; the newest row of a series wins. Albums and
-// single videos are extra: when they fail to load, the series still count.
-func ReadCloudHistory(ctx context.Context, api interface {
+// CloudHistoryAPI is the account's history, a page at a time.
+type CloudHistoryAPI interface {
 	CloudHistory(ctx context.Context, bookType, offset, limit int) (CloudHistoryPage, error)
-}) ([]CloudProgress, error) {
-	const (
-		pageSize   = 100
-		historyCap = 2000
-	)
-	var out []CloudProgress
+}
+
+const (
+	cloudHistoryPage = 100
+	// cloudHistoryStale is how many pages in a row may bring no series not
+	// read before: offsets that go on without end repeat what they gave.
+	cloudHistoryStale = 3
+)
+
+// cloudHistoryPageTimeout bounds one page, as the history may have any number.
+var cloudHistoryPageTimeout = 20 * time.Second
+
+// ReadCloudHistory pages through the account's whole history of series,
+// long-form albums, and single videos, newest first; the best row of a series
+// wins. Albums and single videos are extra: when they fail to load, the series
+// still count. whole is false when a page failed or ctx ended on the way:
+// items are then not all there are.
+//
+// known, if not nil, tells a row the caller has as it is. The pages come
+// newest first, so one of those alone ends the reading of its book type, and
+// whole is false.
+func ReadCloudHistory(ctx context.Context, api CloudHistoryAPI, known func(CloudProgress) bool) (items []CloudProgress, whole bool, err error) {
 	at := map[string]int{}
+	whole = true
 	for _, bookType := range []int{BookTypeSeries, BookTypeAlbum, BookTypeSingle} {
-		read := 0
-		for offset := 0; read < historyCap; {
-			page, err := api.CloudHistory(ctx, bookType, offset, pageSize)
+		read, stale := 0, 0
+		seen := map[string]bool{}
+		for offset := 0; ; {
+			pctx, cancel := context.WithTimeout(ctx, cloudHistoryPageTimeout)
+			page, err := api.CloudHistory(pctx, bookType, offset, cloudHistoryPage)
+			cancel()
 			if err != nil {
 				if bookType == BookTypeSeries && read == 0 {
-					return nil, err
+					return nil, false, err
 				}
+				whole = false
 				break
 			}
 			read += len(page.Items)
+			fresh, unknown := false, false
 			for _, p := range page.Items {
+				fresh = fresh || !seen[p.Series.ID]
+				seen[p.Series.ID] = true
+				unknown = unknown || known == nil || !known(p)
 				if i, ok := at[p.Series.ID]; !ok {
-					at[p.Series.ID] = len(out)
-					out = append(out, p)
+					at[p.Series.ID] = len(items)
+					items = append(items, p)
 				} else {
-					out[i] = MergeCloudProgressRecords(out[i], p)
+					items[i] = MergeCloudProgressRecords(items[i], p)
 				}
 			}
-			if !page.HasMore || page.NextOffset <= offset {
+			if stale++; fresh {
+				stale = 0
+			}
+			if !page.HasMore || page.NextOffset <= offset || stale >= cloudHistoryStale {
+				break
+			}
+			if len(page.Items) > 0 && !unknown {
+				whole = false
 				break
 			}
 			offset = page.NextOffset
 		}
 	}
-	slices.SortStableFunc(out, func(x, y CloudProgress) int { return y.UpdatedAt.Compare(x.UpdatedAt) })
-	return out, nil
+	SortCloudHistory(items)
+	return items, whole, nil
+}
+
+// SortCloudHistory puts the newest first.
+func SortCloudHistory(items []CloudProgress) {
+	slices.SortStableFunc(items, func(x, y CloudProgress) int { return y.UpdatedAt.Compare(x.UpdatedAt) })
 }

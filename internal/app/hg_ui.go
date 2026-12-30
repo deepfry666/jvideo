@@ -896,6 +896,8 @@ func (a *app) hgTrackView(c *ui.Context, h *hgApp) {
 		tab = 1
 	}
 	au := &h.auth
+	producers := h.producers.List()
+	a.hgCheckProducers(c.Now(), false)
 	ui.Row(c.Key("hg-track-tabs")).Height(42).Padding(0, 24+barGutter, 0, 24).Gap(24).AlignItems(ui.Center).Children(func() {
 		ui.Row(c.Key("hg-fav-tab")).Gap(5).AlignItems(ui.Center).Children(func() {
 			if a.hgUnderlineTab(c, "track-fav", label("我的追剧", favTotal), tab == 0) {
@@ -915,6 +917,10 @@ func (a *app) hgTrackView(c *ui.Context, h *hgApp) {
 		if a.hgUnderlineTab(c, "track-res", resLabel, tab == 2) {
 			tab, h.trackTab, h.trackPicked = 2, 2, true
 			h.resWaterfallList = ui.ListState{}
+		}
+		if a.hgUnderlineTab(c, "track-producers", hgProducersLabel(producers), tab == hgTabProducers) {
+			tab, h.trackTab, h.trackPicked = hgTabProducers, hgTabProducers, true
+			h.producersList = ui.ListState{}
 		}
 		hgSignedIn := au.api != nil && au.signedIn
 		if !hgSignedIn && !fqSignedIn {
@@ -950,6 +956,11 @@ func (a *app) hgTrackView(c *ui.Context, h *hgApp) {
 		a.hgReservationsView(c, h, cache.resv, cache.resvGroups)
 		return
 	}
+	if tab == hgTabProducers {
+		a.hgProducersView(c, h, producers)
+		return
+	}
+	a.hgLoadProducers(c, h, cache.favs[0], cache.favs[hgTrackUpdated], recent)
 
 	split := cache.favs[:]
 	groupSplit := cache.favGroups[:]
@@ -1060,6 +1071,7 @@ func (a *app) hgTrackView(c *ui.Context, h *hgApp) {
 			if onlyHere {
 				hgTag(c, "仅本机", pal.muted)
 			}
+			a.hgFactsLabels(c, h, s.ID, 12)
 		}
 		actions := func() {
 			if st := hgTrackGroupStatus(g); ui.Button(c.Key("track-watch:"+s.ID), tl(st.label())).Clicked() {
@@ -1138,10 +1150,20 @@ func (a *app) hgSearchView(c *ui.Context, h *hgApp, p *hgPage) {
 			if a.hgPill(c, "sf:"+f.label, f.label, s.filter == f.value) {
 				a.hgSetSearchFilter(p, f.value)
 			}
+			if _, ok := h.svc.(hgTabSearcher); ok && f.value == hg.SearchAll && a.hgPill(c, "sf:dramas", "剧集", s.filter == hgSearchDramas) {
+				a.hgSetSearchFilter(p, hgSearchDramas)
+			}
+		}
+		ui.Box(c).Width(1).Height(18).Background(pal.hairline)
+		if a.hgPill(c, "sf:unseen", "只看未看", s.unseen) {
+			a.hgSetSearchUnseen(p, !s.unseen)
+		}
+		if s.unseen {
+			ui.Text(c, tl("按本机和已同步的账号观看记录筛选")).FontSize(12).TextColor(pal.faint).SingleLine().Shrink(1).MinWidth(0)
 		}
 	})
 	load := func() { a.hgLoadSearch(p) }
-	a.hgSeriesGrid(c, h, "search:"+s.query+":"+string(s.filter), s.active(), "没有找到相关短剧或漫剧", load, load)
+	a.hgSeriesGrid(c, h, "search:"+s.query+":"+string(s.scope()), s.active(), onOff(s.unseen, "没有找到没看过的短剧或漫剧", "没有找到相关短剧或漫剧"), load, load)
 }
 
 // hgSeriesTags is s's category, then its tags, each once.
@@ -1254,6 +1276,7 @@ func (a *app) hgDetailView(c *ui.Context, h *hgApp, p *hgPage) {
 			})
 
 			ui.Column(c).Gap(10).Grow(1).Shrink(1).MinWidth(0).Children(func() {
+				a.hgDetailProducerLine(c, p)
 				ui.Row(c).Gap(10).AlignItems(ui.Center).Children(func() {
 					ui.Text(c, tl(hgFirstNonEmpty(s.Title, "载入中…"))).FontSize(22).FontWeight(700).TextColor(pal.strong).MaxLines(2).Shrink(1).MinWidth(0)
 				})
@@ -1287,24 +1310,7 @@ func (a *app) hgDetailView(c *ui.Context, h *hgApp, p *hgPage) {
 				// Clickable author pill -> expandable 同作者其他剧集 (#1268)
 				a.hgDetailAuthorPill(c, h, p)
 
-				// Clickable actor pills -> hgPagePerson
-				if len(s.Actors) > 0 {
-					ui.Row(c.Key("hg-detail-actors")).Wrap().Gap(6).AlignItems(ui.Center).Children(func() {
-						ui.Text(c, tl("主演")).FontSize(12).FontWeight(600).TextColor(pal.faint)
-						for _, actor := range s.Actors {
-							ab := ui.ButtonBase(c.Key("actor:" + actor)).Height(26).PaddingX(10).Radius(13).Gap(4).
-								AlignItems(ui.Center).FocusRing(false).Label(tl("演员 " + actor))
-							ab.Background(onOff(ab.Hovered(), pal.pillHoverBg, pal.pillBg)).Border(1, pal.pillBorder)
-							ab.Children(func() {
-								ui.Icon(c, iconUser).Size(12, 12).TextColor(pal.muted)
-								ui.Text(c, tl(actor)).FontSize(12).TextColor(pal.text).SingleLine()
-							})
-							if ab.Clicked() {
-								a.hgOpenPerson("", actor, "")
-							}
-						}
-					})
-				}
+				a.hgDetailCast(c, p)
 
 				if s.Abstract != "" {
 					ui.Text(c, tl(s.Abstract)).FontSize(13).TextColor(pal.muted).MaxLines(4)
@@ -1484,13 +1490,22 @@ func (a *app) hgPersonView(c *ui.Context, h *hgApp, p *hgPage) {
 			a.hgAvatar(c, h, p.person.AvatarURL, p.person.Name, 68)
 			ui.Column(c).Gap(5).Grow(1).Shrink(1).MinWidth(0).Children(func() {
 				ui.Row(c).Gap(10).AlignItems(ui.Center).Children(func() {
-					ui.Text(c, tl(hgFirstNonEmpty(p.person.Name, "演员主页"))).FontSize(20).FontWeight(700).TextColor(pal.strong).SingleLine()
+					ui.Text(c, tl(hgFirstNonEmpty(p.person.Name, onOff(p.isProducer, "出品方", "演员主页")))).FontSize(20).FontWeight(700).TextColor(pal.strong).SingleLine()
 					if p.person.WorksCount > 0 {
 						ui.Text(c, tl(fmt.Sprintf("%d 部作品", p.person.WorksCount))).FontSize(12.5).TextColor(pal.muted).SingleLine()
+					}
+					if p.isProducer {
+						if meta := hgProducerMeta(p.person); meta != "" {
+							rawText(c, meta).FontSize(12.5).TextColor(pal.muted).SingleLine()
+						}
+						a.hgProducerFollowButton(c, p.producer(), p.person.AvatarURL)
 					}
 				})
 				if p.person.Intro != "" {
 					ui.Text(c, tl(p.person.Intro)).FontSize(12.5).TextColor(pal.faint).MaxLines(2)
+				}
+				if p.isProducer && p.person.UserID == "" && p.works.loaded {
+					ui.Text(c, tl("这家出品方没有官方账号，下面是按名称搜到的作品，关注后不提示上新")).FontSize(12.5).TextColor(pal.faint).MaxLines(2)
 				}
 			})
 		})

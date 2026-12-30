@@ -13,8 +13,6 @@ import (
 	"time"
 )
 
-const maxNonFavoriteHistory = 200
-
 // Ahead reports whether episode ep at pos is further into a series than
 // episode otherEp at otherPos: a later episode, or further into the same one.
 func Ahead(ep int, pos time.Duration, otherEp int, otherPos time.Duration) bool {
@@ -111,7 +109,6 @@ func (s *HistoryStore) MergeCloudHistory(items []CloudProgress) int {
 		}
 	}
 	if changed > 0 {
-		s.pruneLocked()
 		s.scheduleSaveLocked()
 	}
 	return changed
@@ -504,7 +501,6 @@ func (s *HistoryStore) recordProgressMemory(series Series, ep Episode, pos time.
 	}
 	delete(s.hidden, series.ID)
 	s.entries[series.ID] = entry
-	s.pruneLocked()
 	if async {
 		s.scheduleSaveLocked()
 	} else {
@@ -604,7 +600,6 @@ func (s *HistoryStore) ToggleFavorite(series Series) (bool, error) {
 			entry.Positions = map[string]time.Duration{}
 		}
 		s.entries[series.ID] = entry
-		s.pruneLocked()
 	}
 	s.dirty = true
 	favorited := entry.Favorited
@@ -809,22 +804,6 @@ func atomicWriteFile(path string, data []byte) error {
 		return err
 	}
 	return os.Rename(tmpName, path)
-}
-
-func (s *HistoryStore) pruneLocked() {
-	nonFav := make([]WatchEntry, 0)
-	for _, entry := range s.entries {
-		if !entry.Favorited {
-			nonFav = append(nonFav, entry)
-		}
-	}
-	if len(nonFav) <= maxNonFavoriteHistory {
-		return
-	}
-	sortEntriesNewestFirst(nonFav)
-	for _, drop := range nonFav[maxNonFavoriteHistory:] {
-		delete(s.entries, drop.SeriesID)
-	}
 }
 
 func mergeSeriesMeta(entry *WatchEntry, series Series) {
