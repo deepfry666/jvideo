@@ -195,6 +195,7 @@ func (s settings) equal(other settings) bool {
 		s.CommentsBelow == other.CommentsBelow &&
 		s.CommentsHeight == other.CommentsHeight &&
 		s.BlurAction == other.BlurAction &&
+		s.HideMusic == other.HideMusic &&
 		s.ExtLocalDefault == other.ExtLocalDefault &&
 		normalizeSearchRetentionDays(s.SearchRetentionDays) == normalizeSearchRetentionDays(other.SearchRetentionDays) &&
 		s.HideDouyinGuess == other.HideDouyinGuess &&
@@ -560,7 +561,7 @@ func (a *app) loadSettings(file string) {
 	}
 	a.defaultSpeeds = [modeCount]float64{}
 	a.douyinDoubleClick = dyDoubleClick(s.DouyinDoubleClick)
-	if a.douyinDoubleClick < doubleLike || a.douyinDoubleClick > doubleNone {
+	if a.douyinDoubleClick < doubleLike || a.douyinDoubleClick > doubleLocalBookmark {
 		a.douyinDoubleClick = doubleLike
 	}
 	if s.DouyinDefaultSpeed > 0 && !math.IsNaN(s.DouyinDefaultSpeed) && !math.IsInf(s.DouyinDefaultSpeed, 0) {
@@ -645,6 +646,7 @@ func (a *app) loadSettings(file string) {
 	if slices.ContainsFunc(blurActions, func(b struct{ value, label string }) bool { return b.value == s.BlurAction }) {
 		a.blurAction = s.BlurAction
 	}
+	a.hideMusic = s.HideMusic
 	a.setClear(s.ClearScreen)
 	a.clearDanmaku = s.ClearDanmaku
 	a.dockLabels = s.DockLabels
@@ -853,6 +855,7 @@ func (a *app) current() settings {
 		SearchRetentionDays:    a.effectiveSearchRetentionDays(),
 		ExtLocalDefault:        a.ext.localDefault,
 		BlurAction:             a.blurAction,
+		HideMusic:              a.hideMusic,
 		BookOverlap:            a.bookOverlap,
 		ClearScreen:            a.clear,
 		ClearDanmaku:           a.clearDanmaku,
@@ -2690,7 +2693,7 @@ func (a *app) settingsBody(c *ui.Context) {
 					qualityRow("douyinQuality", "视频清晰度", "视频清晰度选择", a.quality, qualityChoices, a.setQuality)
 					qualityRow("douyinLiveQuality", "直播清晰度", "直播清晰度选择", a.liveQuality, dyLiveQualityChoices, a.setLiveQuality)
 					row("双击视频画面", "仅影响鼠标左键，双击空格仍为点赞", func() {
-						labels := []string{doubleLike: "点赞", doubleFullscreen: "全屏", doublePlayPause: "播放/暂停", doubleNone: "无"}
+						labels := []string{doubleLike: "点赞", doubleFullscreen: "全屏", doublePlayPause: "播放/暂停", doubleNone: "无", doubleLocalBookmark: "加入本地收藏夹"}
 						seg("douyinDoubleClick", "双击视频画面", labels[a.douyinDoubleClick], labels, func(v string) {
 							a.douyinDoubleClick = dyDoubleClick(slices.Index(labels, v))
 						})

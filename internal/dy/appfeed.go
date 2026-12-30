@@ -33,7 +33,7 @@ type appFeed struct {
 }
 
 // appFeedEmptyPages is how many pages in a row may bring nothing to show
-// before the list ends: the desktop takes one empty batch for the end.
+// before the list stops, with the reason: App 推荐 never ends (#388).
 const appFeedEmptyPages = 8
 
 // sessionFor is the feed of the login l, a guest's if it holds none. Another
@@ -80,7 +80,8 @@ func (f *appFeed) page(l login, refresh bool) ([]Video, error) {
 		}
 		next = s.Next
 	}
-	return nil, nil
+	log.Printf("dy: App 推荐: %d pages in a row with nothing to show", appFeedEmptyPages)
+	return nil, errors.New("App 推荐接连返回空内容，请稍后重试，或先看「推荐」")
 }
 
 // appFeedError is what the user reads for err, whose own text names the SDK's

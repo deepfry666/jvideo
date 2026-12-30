@@ -199,6 +199,7 @@ type Profile[Enhance, TTS, Subtitle any] struct {
 	SearchRetentionDays  int       `json:"searchRetentionDays,omitempty"` // 搜索历史保留天数: 0/365=1年, -1=长期保存 (#223)
 	ExtLocalDefault      bool      `json:"extLocalDefault,omitempty"`     // 本地视频默认用外部播放器打开 (#228)
 	BlurAction           string    `json:"blurAction,omitempty"`          // 切走窗口时: "", "pause" or "pip" (#220)
+	HideMusic            bool      `json:"hideMusic,omitempty"`           // 音乐标签 off (#397)
 	ClearScreen          bool      `json:"clearScreen,omitempty"`         // 清屏模式: video alone, no title/rail/danmaku or bar flash on switch (#247)
 	ClearDanmaku         bool      `json:"clearDanmaku,omitempty"`        // 清屏时保留弹幕 (#902)
 	DockLabels           bool      `json:"dockLabels,omitempty"`          // 侧栏显示文字: each dock entry's name under its icon (#151)
