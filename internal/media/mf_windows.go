@@ -440,6 +440,12 @@ func (l *Live) LoopbackMediaUnreached() bool {
 	return l.loopbackRoute().mediaUnreached()
 }
 
+// LoopbackReceived is how many bytes of the media the proxy has had from upstream.
+func (l *Live) LoopbackReceived() int64 {
+	n, _ := l.loopbackRoute().progress()
+	return n
+}
+
 func (l *Live) LoopbackStallDiagnostic(reason string) (diagLine, userHint string) {
 	return l.loopbackRoute().stallDiagnostic(reason)
 }
