@@ -1409,6 +1409,9 @@ func openStreamPlayers(ctx context.Context, rawURL string, opts media.StreamOpti
 		pl.live, err = media.OpenLiveWithOptions(ctx, rawURL, opts)
 	}
 	if err != nil {
+		if errors.Is(err, context.DeadlineExceeded) {
+			log.Print(openTimeoutLine(0, "")) // not err, whose address holds the stream's signature
+		}
 		return players{}, err
 	}
 	stream := pl.live
@@ -1424,6 +1427,10 @@ func openStreamPlayers(ctx context.Context, rawURL string, opts media.StreamOpti
 		err = ctx.Err()
 	} else if ctx.Err() != nil {
 		err = ctx.Err()
+		if errors.Is(err, context.DeadlineExceeded) {
+			diag, _ := stream.LoopbackStallDiagnostic("not ready in time")
+			log.Print(openTimeoutLine(stream.LoopbackReceived(), diag))
+		}
 	}
 	if err != nil {
 		pl.close()
@@ -1432,6 +1439,19 @@ func openStreamPlayers(ctx context.Context, rawURL string, opts media.StreamOpti
 	pl.vp.Pause()
 	stream.Pause()
 	return pl, nil
+}
+
+// openTimeoutLine is the log's word on a stream that was not ready in time:
+// whether the CDN sent nothing, or the system's player made nothing of what it
+// sent. diag has the counts, and only the loopback address.
+func openTimeoutLine(received int64, diag string) string {
+	what := "no media data arrived"
+	if diag == "" {
+		what = "the head of the stream did not arrive"
+	} else if received > 0 {
+		what = "media data arrived, no picture came of it"
+	}
+	return strings.TrimSpace("media: open timed out: " + what + " " + diag)
 }
 
 func (a *app) openHGStreamFromWarm(ctx context.Context, warm *media.WarmVideo, native bool) (players, error) {
