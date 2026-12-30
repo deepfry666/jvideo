@@ -62,6 +62,7 @@ type Profile[Enhance, TTS, Subtitle any] struct {
 	Theme                  string              `json:"theme,omitempty"`              // "", "light", or "dark"
 	StartPage              string              `json:"startPage,omitempty"`          // Douyin: "" (推荐), "picks", "follow", "friends", "live", "drama"
 	DownloadDir            string              `json:"downloadDir,omitempty"`        // Douyin download directory; "" for ~/Downloads
+	WebCacheClearNext      bool                `json:"webCacheClearNext,omitempty"`  // 网页缓存: cleared at the next launch (#396)
 	DownloadConfirm        *bool               `json:"downloadConfirm,omitempty"`    // nil or true: confirm before starting a download
 	DownloadCover          bool                `json:"downloadCover,omitempty"`      // 下载时保存封面 (#473)
 	DownloadDanmakuSub     bool                `json:"downloadDanmakuSub,omitempty"` // 下载时保存字幕与弹幕 (#473)

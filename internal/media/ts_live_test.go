@@ -141,3 +141,29 @@ func testTSLiveRecoveryRenditions(t *testing.T, mfRawMP2 bool) {
 		t.Fatalf("audio segment %q has %d audio packets, types %x", audioLeaf, a, types)
 	}
 }
+
+// A server that sends the same few seconds on every connection is not asked
+// for them over and over at once (#403).
+func TestTSLiveReopensInItsOwnTime(t *testing.T) {
+	if testing.Short() {
+		t.Skip("skipping slow integration test in short mode")
+	}
+	t.Parallel()
+	file := readTSFixture(t, "avc_aac.ts")
+	var conns atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		conns.Add(1)
+		w.Header().Set("Content-Type", "video/mp2t")
+		_, _ = w.Write(file)
+	}))
+	t.Cleanup(srv.Close)
+	_, release, err := localProxy.registerOptions(t.Context(), srv.URL+"/live/88.ts", StreamOptions{Client: srv.Client()}, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(release)
+	time.Sleep(2500 * time.Millisecond)
+	if n := conns.Load(); n < 2 || n > 4 {
+		t.Errorf("%d connections in 2.5 s, want about one a second", n)
+	}
+}

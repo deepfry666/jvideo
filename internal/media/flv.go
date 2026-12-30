@@ -602,6 +602,9 @@ type flvPlan struct {
 
 	// reader reads the source again, once a live stream broke.
 	reader func(io.Reader) (frameReader, error)
+	// refresh, under mu, gives a live source a fresh address in place of
+	// one refused (StreamOptions.RefreshLive).
+	refresh func(context.Context) (string, error)
 
 	mu       sync.Mutex
 	remux    *tsFMP4Plan
@@ -862,16 +865,16 @@ func (p *flvPlan) follow(cut liveCutter, d frameReader, pending []flvFrame, body
 		cut, done = boostLive(p, cut)
 		defer done()
 	}
-	fails := 0
+	fails, stale := 0, 0 // failed opens; connections in a row with nothing new
+	moved := false       // this connection ended a segment
+	opened := time.Now()
 	var err error
 	feed := func(f flvFrame) bool {
 		if live {
 			p.hearLevel(f, d)
 		}
 		ended, ferr := cut.add(f, d)
-		if ended {
-			fails = 0
-		}
+		moved = moved || ended
 		err = ferr
 		return ferr == nil
 	}
@@ -904,34 +907,79 @@ func (p *flvPlan) follow(cut liveCutter, d frameReader, pending []flvFrame, body
 			p.finish(err)
 			return
 		}
+		// A connection that moved the stream on is opened again at once, but
+		// not sooner than liveReplayWait after it was itself: a server that
+		// sends the same few seconds each time would be asked without end.
+		// One that only sent again what was out waits a moment: some CDNs
+		// close every connection after its GOP cache (#403), so the stream
+		// goes on as the next GOP comes, for as long as one comes.
+		wait := liveReplayWait
+		if moved {
+			fails, stale, wait = 0, 0, liveReplayWait-time.Since(opened)
+		} else if stale++; stale > liveReplayMax {
+			p.finish(err)
+			return
+		}
+		moved = false
 		for {
-			fails++
-			if fails > 5 {
-				p.finish(err)
+			if wait > 0 && !sleepCtx(p.ctx, wait) {
 				return
 			}
-			if !sleepCtx(p.ctx, time.Duration(fails)*time.Second) {
-				return
+			opened = time.Now()
+			b, oerr := p.reopenLive()
+			var nd frameReader
+			if err = oerr; err == nil {
+				if nd, err = p.reader(bufio.NewReaderSize(b, 64<<10)); err != nil {
+					b.Close()
+				}
 			}
-			var b io.ReadCloser
-			if b, err = p.open(-1); err != nil {
+			if err != nil {
 				if p.ctx.Err() != nil {
 					return
 				}
-				continue
-			}
-			nd, rerr := p.reader(bufio.NewReaderSize(b, 64<<10))
-			if err = rerr; err != nil {
-				b.Close()
-				if p.ctx.Err() != nil {
+				if fails++; fails > 5 {
+					p.finish(err)
 					return
 				}
+				wait = time.Duration(fails) * time.Second
 				continue
 			}
 			d, body = nd, b
 			break
 		}
 	}
+}
+
+func (p *flvPlan) setRefresh(refresh func(context.Context) (string, error)) {
+	p.mu.Lock()
+	p.refresh = refresh
+	p.mu.Unlock()
+}
+
+// A live stream whose last connection brought nothing new waits
+// liveReplayWait before the next, and ends after liveReplayMax in a row.
+const (
+	liveReplayWait = time.Second
+	liveReplayMax  = 30
+)
+
+// reopenLive opens a live source again. A source that refuses its address
+// (HTTP 403), as a CDN does a signed one it served once (#403), is asked
+// for a fresh one, where the stream's owner gave a way to.
+func (p *flvPlan) reopenLive() (io.ReadCloser, error) {
+	b, err := p.open(-1)
+	p.mu.Lock()
+	refresh := p.refresh
+	p.mu.Unlock()
+	if !errors.Is(err, ErrSourceForbidden) || refresh == nil {
+		return b, err
+	}
+	source, rerr := refresh(p.ctx)
+	if rerr != nil || source == "" {
+		return nil, err
+	}
+	p.source = source
+	return p.open(-1)
 }
 
 const (
@@ -1025,6 +1073,9 @@ func (p *flvPlan) open(at int64) (io.ReadCloser, error) {
 	}
 	if resp.StatusCode/100 != 2 || at > 0 && resp.StatusCode != http.StatusPartialContent {
 		resp.Body.Close()
+		if resp.StatusCode == http.StatusForbidden {
+			return nil, ErrSourceForbidden
+		}
 		return nil, fmt.Errorf("media: FLV HTTP %d", resp.StatusCode)
 	}
 	return resp.Body, nil

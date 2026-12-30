@@ -213,7 +213,13 @@ func watchLive(t *testing.T, file []byte, done func(w *liveWatch) bool, conns ..
 	t.Helper()
 	srv := httptest.NewServer(cdnFLV(file, conns...))
 	t.Cleanup(srv.Close)
-	pu, release, err := localProxy.register(context.Background(), srv.URL+"/live/room.flv", nil, false)
+	return watchLiveSource(t, srv.URL+"/live/room.flv", StreamOptions{}, done)
+}
+
+// watchLiveSource is watchLive of a source served as the caller likes.
+func watchLiveSource(t *testing.T, source string, opts StreamOptions, done func(w *liveWatch) bool) *liveWatch {
+	t.Helper()
+	pu, release, err := localProxy.registerOptions(context.Background(), source, opts, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -239,6 +245,9 @@ func watchLive(t *testing.T, file []byte, done func(w *liveWatch) bool, conns ..
 				w.frags[seq] = get(t, base+m[0])
 			}
 		}
+	}
+	if n, at := localProxy.routeOf(pu).progress(); n == 0 || at.IsZero() {
+		t.Error("the route counted no upstream bytes") // upstream_bytes=0 in every stall's log (#403)
 	}
 	return w
 }
@@ -412,42 +421,91 @@ func abs64(v int64) int64 {
 }
 
 // Where a live FLV breaks, it is opened again: the CDN sends its GOP cache
-// first, frames already out, which are left out; the timeline goes on after
-// a discontinuity, as the stream's clock does.
+// first, frames already out, which are left out; the frames past them go
+// on where the last connection stopped, with no discontinuity.
 func TestLiveFLVReconnect(t *testing.T) {
 	if testing.Short() {
 		t.Skip("skipping slow integration test in short mode")
 	}
 	t.Parallel()
 	file := readFLVFixture(t, "avc_aac.flv")
-	w := watchLive(t, file, func(w *liveWatch) bool {
-		run, _ := w.video(t)
-		return len(run.dts) > 0 && run.dts[len(run.dts)-1] >= 6000*90
-	}, flvConn{0, 5000, 2000}, flvConn{3000, 8000, 2000})
+	w := watchLive(t, file, reachedMs(t, 6000), flvConn{0, 5000, 2000}, flvConn{3000, 8000, 2000})
+	w.wantSeamless(t)
+}
 
+// Regression for #403: a CDN that closes every connection once it sent
+// its GOP cache, sometimes with nothing new, plays on without a break.
+func TestLiveFLVOneGOPConnections(t *testing.T) {
+	if testing.Short() {
+		t.Skip("skipping slow integration test in short mode")
+	}
+	t.Parallel()
+	file := readFLVFixture(t, "avc_aac.flv")
+	conns := []flvConn{{0, 1500, 1000}, {1000, 2500, 1000}, {1000, 2500, 1000}}
+	for k := int64(2000); k < 8000; k += 1000 {
+		conns = append(conns, flvConn{k, k + 1500, 1000})
+	}
+	w := watchLive(t, file, reachedMs(t, 7900), conns...)
+	w.wantSeamless(t)
+}
+
+// Regression for #403: a CDN that serves a signed address once refuses it
+// when it is opened again; the stream goes on from a fresh one.
+func TestLiveFLVRefreshesRefusedAddress(t *testing.T) {
+	if testing.Short() {
+		t.Skip("skipping slow integration test in short mode")
+	}
+	t.Parallel()
+	file := readFLVFixture(t, "avc_aac.flv")
+	once := cdnFLV(file, flvConn{0, 3000, 1000})
+	var served atomic.Int32
+	mux := http.NewServeMux()
+	mux.HandleFunc("/old.flv", func(w http.ResponseWriter, r *http.Request) {
+		if served.Add(1) > 1 {
+			http.Error(w, "signature used", http.StatusForbidden)
+			return
+		}
+		once(w, r)
+	})
+	mux.Handle("/new.flv", cdnFLV(file, flvConn{2000, 8000, 1000}))
+	srv := httptest.NewServer(mux)
+	t.Cleanup(srv.Close)
+	var refreshed atomic.Int32
+	opts := StreamOptions{RefreshLive: func(context.Context) (string, error) {
+		refreshed.Add(1)
+		return srv.URL + "/new.flv", nil
+	}}
+	w := watchLiveSource(t, srv.URL+"/old.flv", opts, reachedMs(t, 7000))
+	w.wantSeamless(t)
+	if n := refreshed.Load(); n != 1 {
+		t.Errorf("refreshed %d times, want 1", n)
+	}
+}
+
+func reachedMs(t *testing.T, ms int64) func(w *liveWatch) bool {
+	return func(w *liveWatch) bool {
+		run, _ := w.video(t)
+		return len(run.dts) > 0 && run.dts[len(run.dts)-1] >= ms*90
+	}
+}
+
+// wantSeamless fails unless every frame seen follows the one before by
+// the fixture's 40 ms, on one init and with no discontinuity.
+func (w *liveWatch) wantSeamless(t *testing.T) {
+	t.Helper()
 	run, _ := w.video(t)
 	for i := 1; i < len(run.dts); i++ {
-		if run.dts[i] <= run.dts[i-1] {
-			t.Fatalf("DTS %d after %d: frames sent again", run.dts[i], run.dts[i-1])
-		}
 		if gap := run.dts[i] - run.dts[i-1]; gap != 40*90 {
 			t.Fatalf("a gap of %d ms at %d ms", gap/90, run.dts[i]/90)
 		}
 	}
-	var disc string
 	for _, pl := range w.playlists {
 		if strings.Contains(pl, "#EXT-X-DISCONTINUITY\n") {
-			disc = pl
-			break
+			t.Fatalf("a discontinuity:\n%s", pl)
 		}
 	}
-	if disc == "" || len(w.inits) != 1 {
-		t.Fatalf("no discontinuity, or %d inits:\n%s", len(w.inits), w.playlists[len(w.playlists)-1])
-	}
-	after := regexp.MustCompile(`#EXT-X-DISCONTINUITY\n#EXTINF:[\d.]+,\nflv/(\d+)\.m4s`).FindStringSubmatch(disc)
-	seq, _ := strconv.Atoi(after[1])
-	if v := readFragment(t, w.frags[seq])[1]; v.tfdt != 5000*90 || !v.samples[0].sync {
-		t.Fatalf("after the break: tfdt %d sync %v, want the keyframe at 5000 ms", v.tfdt/90, v.samples[0].sync)
+	if len(w.inits) != 1 {
+		t.Fatalf("%d inits", len(w.inits))
 	}
 }
 
@@ -646,5 +704,57 @@ func TestFragInitDeclaresHEAACAsItsBase(t *testing.T) {
 	}
 	if asc, ok := findAudioSpecificConfig(init[at+8:]); !ok || !bytes.Equal(asc, []byte{0x13, 0x10}) {
 		t.Fatalf("declared as % x, want AAC-LC at 24 kHz, stereo: 13 10", asc)
+	}
+}
+
+// A CDN may close every connection after its GOP cache, and a room's GOPs may
+// be over 10 s (#403). Taken for a clock that started over, the cache went out
+// again as new, and pushed what the player was to play next out of the window.
+func TestLiveFLVGOPReplay(t *testing.T) {
+	t.Parallel()
+	d, err := openFLVReader(bytes.NewReader(readFLVFixture(t, "avc_aac.flv")))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for v, a := d.tracks(); v == nil || a == nil; v, a = d.tracks() {
+		if _, err := d.next(); err != nil {
+			t.Fatal(err)
+		}
+	}
+	const frame, length = 40, 24000
+	for _, gop := range []int64{4000, 12000} {
+		p := &flvPlan{live: true, frag: true, grew: make(chan struct{})} // not started: every fragment stays
+		c := newFragCutter(p)
+		send := func(from, end, clock int64) {
+			for at := from; at < end; at += frame {
+				for _, video := range []bool{true, false} {
+					if _, err := c.add(flvFrame{video: video, key: video && at%gop == 0, dts: clock + at, pts: clock + at, data: []byte{1}}, d); err != nil {
+						t.Fatal(err)
+					}
+				}
+			}
+			c.broke()
+		}
+		out := func() (total int64) {
+			for _, s := range p.segs {
+				total += s.dur
+			}
+			return total
+		}
+		const clock = 1_000_000
+		for end := int64(2000); end <= length; end += 1000 {
+			send((end-1001)/gop*gop, end, clock) // the cache of an edge a second behind
+		}
+		if pl := p.playlist(false); strings.Contains(pl, "#EXT-X-DISCONTINUITY\n") {
+			t.Fatalf("GOPs of %d ms: a replay broke the stream:\n%s", gop, pl)
+		}
+		if got := out(); got != length {
+			t.Fatalf("GOPs of %d ms: %d ms went out of a stream of %d", gop, got, length)
+		}
+		// A clock that did start over is new, and goes on after a break.
+		send(0, gop, 0)
+		if pl, got := p.playlist(false), out(); !strings.Contains(pl, "#EXT-X-DISCONTINUITY\n") || got != length+gop {
+			t.Fatalf("GOPs of %d ms: after the clock started over %d ms went out, want %d:\n%s", gop, got, length+gop, pl)
+		}
 	}
 }
