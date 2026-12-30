@@ -36,7 +36,7 @@ func (s *slot) portrait() bool {
 // three columns show. Showing, the comments are open, on 评论 or TA的作品,
 // and the left column has 相关推荐 or 合集.
 func (a *app) threeColumns(p *page, winW, winH, rightW float32) (float32, bool) {
-	if !a.threeCol || a.mode != modeDouyin || !p.plays() || p.idx >= len(p.list) ||
+	if !a.threeCol || a.pipComments.on || a.mode != modeDouyin || !p.plays() || p.idx >= len(p.list) ||
 		a.theater || a.clear || a.commentsBelow || a.split.on || a.notes != nil || a.dms != nil {
 		return 0, false
 	}

@@ -42,6 +42,7 @@ const (
 	doubleFullscreen
 	doublePlayPause
 	doubleNone
+	doubleLocalBookmark
 )
 
 // lastPictureToggle records a single-click play/pause that just settled, so a
@@ -230,6 +231,14 @@ func (a *app) handlePictureClick(p *page, s *slot, downAt time.Time, ev ui.Input
 		}
 	}
 
+	// Nor do they pause a video just put in 本地收藏.
+	if action == doubleLocalBookmark {
+		if b := &a.likeBurst; !b.until.IsZero() && b.page == p && b.slot == s && b.nav == nav && downAt.Before(b.until) {
+			b.until = now.Add(pictureLikeBurstWindow)
+			return
+		}
+	}
+
 	// Second click matching a pending single click: cancel the deferred pause and run action.
 	if pc := a.pendingPictureClick; !pc.due.IsZero() && pc.page == p && pc.slot == s && pc.nav == nav && !downAt.After(pc.due) {
 		ddx, ddy := float64(ev.X-pc.x), float64(ev.Y-pc.y)
@@ -241,6 +250,8 @@ func (a *app) handlePictureClick(p *page, s *slot, downAt time.Time, ev ui.Input
 				a.toggleFullScreen()
 			case doublePlayPause:
 				a.toggle()
+			case doubleLocalBookmark:
+				a.doubleClickBookmark(p, s, now)
 			default:
 				a.triggerDoubleClickLike(p, s, ev.X, ev.Y, now)
 			}
@@ -264,6 +275,11 @@ func (a *app) handlePictureClick(p *page, s *slot, downAt time.Time, ev ui.Input
 					a.toggle()
 				}
 				a.toggleFullScreen()
+			case doubleLocalBookmark:
+				if lt.toggled {
+					a.toggle()
+				}
+				a.doubleClickBookmark(p, s, now)
 			}
 			return
 		}
@@ -308,6 +324,12 @@ func (a *app) absorbPictureClick(p *page, s *slot, ev ui.InputEvent) {
 		due:      a.pictureEventNow(ev).Add(pictureDoubleClickDelay),
 		absorbed: true,
 	}
+}
+
+// doubleClickBookmark puts s in 本地收藏, and has the clicks right after do no more.
+func (a *app) doubleClickBookmark(p *page, s *slot, now time.Time) {
+	a.likeBurst = likeHeartBurst{page: p, slot: s, nav: a.lastNav, until: now.Add(pictureLikeBurstWindow)}
+	a.localBookmarkOn(s)
 }
 
 // triggerDoubleClickLike arms the follow-up mouse-click burst window and

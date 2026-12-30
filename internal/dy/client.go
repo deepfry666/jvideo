@@ -2230,6 +2230,32 @@ func searchVideos(es []searchEntry) []Video {
 	return videos(list)
 }
 
+const postsSearchPath = "/aweme/v1/web/home/search/item/"
+
+func postsSearchQuery(uid, keyword string, offset int) string {
+	return fmt.Sprintf("search_channel=aweme_personal_home_video&search_source=normal_search&search_scene=douyin_search&sort_type=0&publish_time=0&is_filter_search=0&query_correct_type=1&keyword=%s&enable_history=1&offset=%d&count=10&from_user=%s", url.QueryEscape(keyword), offset, url.QueryEscape(uid))
+}
+
+// SearchPostsVerifyPath is SearchPosts's first page as the app's page asks it.
+func SearchPostsVerifyPath(uid, keyword string) string {
+	return pagePath(postsSearchPath, postsSearchQuery(uid, keyword, 0))
+}
+
+// SearchPosts pages through the works found for keyword among those of the
+// user uid (User.UID, not the sec_uid), as the search on their page does.
+func (c *Client) SearchPosts(uid, keyword string) Pager[Video] {
+	type entry struct {
+		Item aweme `json:"item"`
+	}
+	return searchPager(c, postsSearchPath, func(offset int) string { return postsSearchQuery(uid, keyword, offset) }, func(es []entry) []Video {
+		list := make([]aweme, len(es))
+		for i, e := range es {
+			list[i] = e.Item
+		}
+		return videos(list)
+	})
+}
+
 const liveSearchPath = "/aweme/v1/web/live/search/"
 
 func liveSearchQuery(keyword string, offset int) string {
@@ -2326,6 +2352,7 @@ func searchPager[T any](c *Client, path string, query func(offset int) string, k
 		var r struct {
 			searchStatus
 			Data    []T
+			List    []T `json:"aweme_list"` // where an author's page's search has its entries
 			HasMore int `json:"has_more"`
 			Cursor  int `json:"cursor"`
 			Extra   struct {
@@ -2342,7 +2369,7 @@ func searchPager[T any](c *Client, path string, query func(offset int) string, k
 		if r.heldBack() {
 			return nil, false, ErrVerify
 		}
-		out := keep(r.Data)
+		out := keep(append(r.Data, r.List...))
 		if len(out) == 0 {
 			empty++
 		} else {
@@ -2964,6 +2991,7 @@ type Comment struct {
 	Avatar                  string // the author's picture
 	ReplyTo                 string // in a reply to a reply, whom it answers
 	ReplyToID               string // the answered user's sec_uid, when Douyin includes it
+	ReplyToReplyID          string // the comment/reply this reply answers (reply_to_reply_id), for nesting
 	Likes, Replies          int
 	Time                    time.Time
 	Liked                   bool         // the user logged in has liked it
@@ -2985,14 +3013,15 @@ type comment struct {
 		SecUID   string `json:"sec_uid"`
 		Avatar   addr   `json:"avatar_thumb"`
 	}
-	Likes         int    `json:"digg_count"`
-	Replies       int    `json:"reply_comment_total"`
-	Time          int64  `json:"create_time"`
-	Place         string `json:"ip_label"`
-	ReplyTo       string `json:"reply_to_username"`
-	ReplyToSecUID string `json:"reply_to_user_sec_id"`
-	Digged        int    `json:"user_digged"`
-	Images        []struct {
+	Likes          int    `json:"digg_count"`
+	Replies        int    `json:"reply_comment_total"`
+	Time           int64  `json:"create_time"`
+	Place          string `json:"ip_label"`
+	ReplyTo        string `json:"reply_to_username"`
+	ReplyToSecUID  string `json:"reply_to_user_sec_id"`
+	ReplyToReplyID flexID `json:"reply_to_reply_id"`
+	Digged         int    `json:"user_digged"`
+	Images         []struct {
 		Medium addr `json:"medium_url"`
 		Thumb  addr `json:"thumb_url"`
 		Origin addr `json:"origin_url"`
@@ -3002,8 +3031,11 @@ type comment struct {
 }
 
 func (x comment) comment() Comment {
+	if x.ReplyToReplyID == "0" { // a reply to the thread's own comment
+		x.ReplyToReplyID = ""
+	}
 	cm := Comment{ID: string(x.CID), Author: x.User.Nickname, AuthorID: x.User.SecUID, Avatar: x.User.Avatar.first(), Text: x.Text, Place: x.Place,
-		ReplyTo: x.ReplyTo, ReplyToID: x.ReplyToSecUID,
+		ReplyTo: x.ReplyTo, ReplyToID: x.ReplyToSecUID, ReplyToReplyID: string(x.ReplyToReplyID),
 		Likes: x.Likes, Replies: x.Replies, Time: time.Unix(x.Time, 0), Liked: x.Digged != 0, Links: x.links()}
 	for _, r := range x.Shown {
 		cm.Shown = append(cm.Shown, string(r.CID))

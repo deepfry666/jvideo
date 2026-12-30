@@ -671,14 +671,14 @@ func (a *app) view(c *ui.Context) {
 				a.dock(c, h)
 				// sh, not a.sheet, goes under the video: the rail laid out
 				// before it may close a.sheet this frame (#299).
-				if sh := a.sheet; sh != nil && a.commentsBelow {
+				if sh := a.mainSheet(); sh != nil && a.commentsBelow {
 					w, _ := a.roomSize(c)
 					a.theaterBelow(c, "theater-comments", func() { a.stage(c, p) }, func() { a.commentPanel(c, sh, w-32) })
 					return
 				}
 				ui.Row(c.Key("theater-row")).Fill().AlignItems(ui.Stretch).Children(func() {
 					a.stage(c, p)
-					if a.sheet != nil {
+					if a.mainSheet() != nil {
 						w, _ := a.roomSize(c)
 						side, resizing := a.commentsSideW(w, w-16), false
 						panel := a.theaterSide(c, "theater-comments", side, func() { resizing = a.commentPanel(c, a.sheet, side) })
@@ -868,7 +868,7 @@ func (a *app) pageBody(c *ui.Context, p *page, beside bool) {
 	ui.Row(c).Grow(1).Padding(0, 16, 16, 0).Gap(16).AlignItems(ui.Stretch).Children(func() {
 		if p.plays() && a.commentsBelow && a.notes == nil && a.dms == nil {
 			stage := func() { a.stage(c, p) }
-			if sh := a.sheet; sh != nil {
+			if sh := a.mainSheet(); sh != nil {
 				w, _ := a.roomSize(c)
 				a.belowSplit(c, "comments-below", 240, stage, func() { a.commentPanel(c, sh, w-a.pageLeft()-16) })
 				return
@@ -901,7 +901,7 @@ func (a *app) pageBody(c *ui.Context, p *page, beside bool) {
 			a.notePanel(c, a.notes)
 		case a.dms != nil:
 			a.dmPanel(c, a.dms)
-		case a.sheet != nil && p.plays():
+		case a.mainSheet() != nil && p.plays():
 			a.commentPanel(c, a.sheet, rightW)
 		case a.liveChat != nil && !a.liveChat.hidden && !a.clear:
 			a.liveMessagePanel(c, a.liveChat)
@@ -2094,8 +2094,20 @@ func (a *app) stage(c *ui.Context, p *page) {
 			case p.done:
 				text = "没有结果"
 			}
-			picture.Center().Children(func() {
+			// Over the picture, not in it: picture takes every press on it.
+			ui.Column(c.Key("stage-note")).Absolute().Top(0).Left(0).Right(0).Bottom(0).Center().Gap(12).PassThrough().Children(func() {
 				ui.Text(c, tl(text)).FontSize(13).TextColor(vid.muted)
+				switch {
+				case p.needsLogin():
+					if ui.Button(c.Key("feed-login"), tl("登录抖音")).Clicked() {
+						a.openLogin()
+					}
+				case p.msg != "" && !p.verifying && !p.fetching && p.next != nil:
+					if ui.Button(c.Key("feed-retry"), tl("重试")).Clicked() {
+						p.msg, p.verifyHold = "", false
+						a.more(p)
+					}
+				}
 			})
 			return
 		}
@@ -2124,11 +2136,19 @@ func (a *app) stage(c *ui.Context, p *page) {
 		overBar := over && bounds.H > 0 && py >= bounds.H-barH-6
 		overOverlay := over && !a.clear && a.stageHUD.overlayHovered
 		autoHide := a.autoHideHUD || a.clear
-		pinned := !autoHide || (!a.clear && s.descOpen) || a.paused || a.dragging || a.listen || a.pipOn || a.liveFullscreenCompose ||
+		held := (!a.clear && s.descOpen) || a.paused || a.dragging || a.listen || a.pipOn || a.liveFullscreenCompose ||
 			a.qualityOpen || a.speedOpen || a.volumeOpen || a.subtitleOpen || a.dmSettingsOpen || a.chaptersOpen || a.scaleOpen || a.barMoreOpen || a.moreOpen || a.shareOpen ||
 			a.collectFolders != nil && a.collectFolders.open || a.lv.catOpen ||
 			c.Focused(a.dmBox) || a.theater && c.Focused(a.searchBox) || overBar || overOverlay
+		pinned := !autoHide || held
 		wantControls, hideIn := a.stageHUD.want(now, px, py, over, pinned, a.clear)
+		// In 隐身模式 the pointer on the upper half leaves the picture alone (#1848),
+		// but for where the rail is and, in 网页全屏, the bar at the top.
+		bare := a.stealth.on && over && !held && py < bounds.H/2 && px < bounds.W-railShadeW && (!a.theater || py > stageTopH)
+		a.stageHUD.bare = bare
+		if bare {
+			wantControls, hideIn = false, 0
+		}
 		a.clearStage = true
 		if hideIn > 0 {
 			c.After(hideIn)
@@ -2341,7 +2361,7 @@ func (a *app) stage(c *ui.Context, p *page) {
 		if autoHide && overOverlay && !overlayHovered {
 			c.After(controlsHideAfter)
 		}
-		if !s.v.IsAlbum() && s.v.Live == nil {
+		if !s.v.IsAlbum() && s.v.Live == nil && !bare {
 			a.miniProgress(c, "mini-progress", func() time.Duration {
 				if s.vp != nil {
 					return s.at()
@@ -2373,6 +2393,10 @@ func (a *app) startMutedPill(c *ui.Context) {
 		})
 	})
 }
+
+// stageTopH is how far down stageTopOverlay reaches, its search field and the
+// shade under it.
+const stageTopH = 76
 
 // stageTopOverlay draws the top-left back button (theaterBack) and the search
 // field (#1636) over the short-video stage in 网页全屏 (#549), as
@@ -2546,7 +2570,7 @@ func (s *slot) clearDanmaku() {
 
 func (a *app) briefCaption(s *slot, alpha float32, active bool) bool {
 	return a.keepIdleCaption && a.mode == modeDouyin && !isLocalVideo(s.v) && s.v.Live == nil && !s.v.IsAlbum() &&
-		!active && alpha <= 0.01
+		!active && alpha <= 0.01 && !a.stageHUD.bare
 }
 
 var captionShade = ui.RGBA(0, 0, 0, 0.55)
@@ -2645,7 +2669,7 @@ func (a *app) caption(c *ui.Context, p *page, s *slot, stageH, alpha float32, ac
 					a.toggleVideoSheet(s, sheetTabMix)
 				}
 			}
-			if !compact && a.mode == modeDouyin && s.v.Live == nil && s.v.Music.ID != "" {
+			if !compact && a.mode == modeDouyin && s.v.Live == nil && s.v.Music.ID != "" && !a.hideMusic {
 				ui.Box(c).Grow(1)
 				a.musicChip(c, s, &hovered)
 			}
@@ -2664,19 +2688,23 @@ func (a *app) caption(c *ui.Context, p *page, s *slot, stageH, alpha float32, ac
 			if m.Updated > 0 {
 				text += fmt.Sprintf("，更新至第%d集", m.Updated)
 			}
-			b := ui.ButtonBase(c.Key("mix")).AlignSelf(ui.Start).Height(30).PaddingX(12).Gap(6).Radius(8).AlignItems(ui.Center).FocusRing(false).Label(tl("合集："+m.Name)).Margin(4, 0, 0, 0)
-			bg := ui.RGBA(255, 255, 255, 0.14)
-			if b.Hovered() {
-				hovered = true
-				bg = ui.RGBA(255, 255, 255, 0.22)
-			}
-			b.Background(bg).Children(func() {
-				ui.Icon(c, iconLayers).Size(14, 14).TextColor(white)
-				ui.Text(c, tl(text)).FontSize(12.5).FontWeight(500).TextColor(white).SingleLine()
+			ui.Row(c).Gap(8).Margin(4, 0, 0, 0).AlignItems(ui.Center).Children(func() {
+				chip := func(key, label, text string, icon *ui.SVG) ui.Element {
+					b := ui.ButtonBase(c.Key(key)).Height(30).PaddingX(12).Gap(6).Radius(8).AlignItems(ui.Center).FocusRing(false).Label(tl(label))
+					hovered = hovered || b.Hovered()
+					b.Background(ui.RGBA(255, 255, 255, onOff[float32](b.Hovered(), 0.22, 0.14))).Children(func() {
+						ui.Icon(c, icon).Size(14, 14).TextColor(white)
+						ui.Text(c, tl(text)).FontSize(12.5).FontWeight(500).TextColor(white).SingleLine()
+					})
+					return b
+				}
+				if chip("mix", "合集："+m.Name, text, iconLayers).Shrink(1).MinWidth(0).Clicked() { // 合集 beside the video, as the avatar opens TA的作品 (#266)
+					a.toggleVideoSheet(s, sheetTabMix)
+				}
+				if m.Episode > 0 && m.Episode < m.Updated && chip("mix-next", "下一集", "下一集", iconNext).Shrink(0).Clicked() {
+					a.playNextEpisode(p, s)
+				}
 			})
-			if b.Clicked() { // 合集 beside the video, as the avatar opens TA的作品 (#266)
-				a.toggleVideoSheet(s, sheetTabMix)
-			}
 		}
 	})
 	return hovered
@@ -3052,6 +3080,13 @@ func (a *app) controls(c *ui.Context, s *slot, at time.Duration, w, alpha float3
 					}
 				})
 			})
+			if single && s.v.Music.ID != "" { // always in 更多, which windowButtons draws
+				extra = append(extra, func() {
+					if toggleChip(c.Key("music-tag"), "音乐标签", !a.hideMusic).Clicked() {
+						a.hideMusic = !a.hideMusic
+					}
+				})
+			}
 			if !compact {
 				windowButtons()
 			}
@@ -3082,7 +3117,7 @@ func (a *app) barMore(c *ui.Context, extra []func()) {
 
 // commentsPanel is the comments theaterSide shows beside a short video.
 func (a *app) commentsPanel(c *ui.Context) theaterPanel {
-	if a.sheet == nil || a.commentsBelow {
+	if a.mainSheet() == nil || a.commentsBelow {
 		return theaterPanel{}
 	}
 	w, _ := a.roomSize(c)
@@ -3130,7 +3165,9 @@ func (a *app) inPip(c *ui.Context, cover *ui.Bitmap) {
 // them. Under the pointer the progress, the previous and next video or
 // episode, a play button, 回到主窗口 and a close one, which pauses as it
 // leaves the main window minimized (#177), as a browser's
-// picture-in-picture does (#178). Escape is 回到主窗口.
+// picture-in-picture does (#178). Escape is 回到主窗口. 抖音's comments show
+// beside the video once asked for (#1813), and its picture shows alone while
+// the pointer is on the upper half (#1848).
 func (a *app) pipView(c *ui.Context) {
 	a.beginMenus(&a.pipMenus)
 	s := a.shownVideo()
@@ -3149,7 +3186,14 @@ func (a *app) pipView(c *ui.Context) {
 		toggle = a.hgTogglePlay
 	}
 	c.OnShortcut(0, ui.KeyEscape, func() {
-		if !a.pipMenus.dismiss() {
+		switch sh := a.sheet; {
+		case a.pipMenus.dismiss():
+		case a.pipComments.on && sh != nil && (sh.draft.emojiOpen || sh.draft.mention.open):
+			sh.draft.emojiOpen = false
+			sh.draft.dismissMention()
+		case a.pipComments.on && sh != nil && sh.findBar != nil:
+			sh.findBar = nil
+		default:
 			a.leavePip()
 		}
 		a.redraw()
@@ -3159,27 +3203,30 @@ func (a *app) pipView(c *ui.Context) {
 			a.togglePipAlwaysOnTop()
 		}
 	})
-	for _, k := range a.bound(actPlayPause).combos {
-		c.OnShortcut(k.mods, k.key, func() {
-			switch {
-			case a.mode == modeBili && a.bili != nil && a.bili.player != nil:
-				a.biliTogglePlay()
-			case a.mode == modeBili && a.bili != nil && a.bili.live != nil:
-				a.biliToggleLivePlay()
-			default:
-				toggle()
-			}
-			a.redraw()
-		})
-	}
 	var nav func(d int)
-	a.stepKeys(c, func(d int) {
-		if nav != nil {
-			a.pipStep(nav, d)
+	typing := c.FocusTakesText() // a comment
+	if !typing {
+		for _, k := range a.bound(actPlayPause).combos {
+			c.OnShortcut(k.mods, k.key, func() {
+				switch {
+				case a.mode == modeBili && a.bili != nil && a.bili.player != nil:
+					a.biliTogglePlay()
+				case a.mode == modeBili && a.bili != nil && a.bili.live != nil:
+					a.biliToggleLivePlay()
+				default:
+					toggle()
+				}
+				a.redraw()
+			})
 		}
-	})
-	a.playerKeys(c, false, true)
-	a.appMuteKeys(c)
+		a.stepKeys(c, func(d int) {
+			if nav != nil {
+				a.pipStep(nav, d)
+			}
+		})
+		a.appMuteKeys(c)
+	}
+	a.playerKeys(c, typing, true)
 	c.OnShortcut(ui.Cmd|ui.Shift, ui.KeyBracketLeft, func() { a.pickSeeThrough(a.seeThrough - 0.1); a.redraw() })
 	c.OnShortcut(ui.Cmd|ui.Shift, ui.KeyBracketRight, func() { a.pickSeeThrough(a.seeThrough + 0.1); a.redraw() })
 	t := *ui.DarkTheme()
@@ -3192,7 +3239,8 @@ func (a *app) pipView(c *ui.Context) {
 	a.syncNowPlaying()
 	a.pipVideo.begin(a.pip)
 	defer a.pipVideo.end()
-	box := ui.Box(c).Fill().Font(t.Font).HandleInput(func(ev ui.InputEvent) bool {
+	commentsW := a.syncPipComments(s)
+	box := ui.Box(c.Key("pip-video")).Absolute().Top(0).Left(0).Right(commentsW).Bottom(0).Font(t.Font).HandleInput(func(ev ui.InputEvent) bool {
 		delta, ok := a.wheelVolume(ev)
 		if !ok {
 			return false
@@ -3352,10 +3400,19 @@ func (a *app) pipView(c *ui.Context) {
 		} else {
 			*speedOpen = false
 		}
-		a.pipPicture(c, toggle)
-		showControls := box.Hovered() || paused || *speedOpen
+		picture := a.pipPicture(c, toggle)
+		showControls, bare := box.Hovered() || paused || *speedOpen, false
+		// 抖音's picture is left alone while the pointer is on its upper half,
+		// above the bar where that reaches higher and off 关闭小窗 (#398).
+		bar := ui.Local(box, "pip-bar", func() ui.Handle { return ui.Handle{} })
+		size := box.Bounds()
+		if x, y, over := box.PointerPosition(); over && a.isShortVideo() && !paused && !*speedOpen && !a.dragging &&
+			y < min(size.H/2, size.H-bar.Bounds(c).H) && !(x > size.W-pipCloseReach && y < pipCloseReach) {
+			picture.Cursor(ui.CursorNone)
+			showControls, bare = false, true
+		}
 		if showControls {
-			ui.Column(c).Absolute().Left(0).Right(0).Bottom(0).Gradient(ui.RGBA(0, 0, 0, 0), ui.RGBA(0, 0, 0, 0.6), 180).Children(func() {
+			ui.Column(c).Bind(bar).Absolute().Left(0).Right(0).Bottom(0).Gradient(ui.RGBA(0, 0, 0, 0), ui.RGBA(0, 0, 0, 0.6), 180).Children(func() {
 				if progress != nil {
 					progress()
 				}
@@ -3386,6 +3443,12 @@ func (a *app) pipView(c *ui.Context) {
 					ui.Row(c).Wrap().GapX(4).AlignItems(ui.Center).Justify(ui.Center).Children(func() {
 						a.pipShapeButton(c)
 						a.pipPinButton(c)
+						if a.mode == modeDouyin && s != nil && pipCommentsFor(s) {
+							label := onOff(a.pipComments.on, "隐藏评论", "显示评论")
+							if iconButton(c.Key("pip-comments-toggle"), iconComment, 16, onOff(a.pipComments.on, vid.accent, white), label).Tooltip(tl(label)).Clicked() {
+								a.setPipComments(!a.pipComments.on)
+							}
+						}
 						if iconButton(c.Key("pip-stealth"), iconEyeOff, 16, onOff(a.stealth.on, vid.accent, white), onOff(a.stealth.on, "关闭隐身模式", "隐身模式")).Clicked() {
 							a.toggleStealth()
 							a.redraw()
@@ -3398,15 +3461,24 @@ func (a *app) pipView(c *ui.Context) {
 				})
 			})
 		}
-		a.pipCloseButton(c, showControls, func() {
-			if !paused {
-				toggle()
-			}
-			a.setPip(false)
-			a.redraw()
-		})
+		if !bare {
+			a.pipCloseButton(c, showControls, func() {
+				if !paused {
+					toggle()
+				}
+				a.setPip(false)
+				a.redraw()
+			})
+		}
 	})
+	if commentsW > 0 && a.pipOn {
+		a.pipCommentsPanel(c, commentsW)
+	}
 }
+
+// pipCloseReach is how near 小窗's top right corner the pointer brings its
+// close button back over the picture alone.
+const pipCloseReach = 56
 
 // pipCloseButton renders a high-contrast circular close button pinned to the
 // top-right corner of 小窗 so it stays unmistakable over bright, dark, or busy
@@ -3459,8 +3531,8 @@ type pipPress struct {
 
 // pipPicture is the picture's own input in 小窗: a click runs toggle, nil for
 // none, a double click returns to the main window, and a drag moves the window.
-func (a *app) pipPicture(c *ui.Context, toggle func()) {
-	ui.Box(c.Key("pip-picture")).Absolute().Top(0).Left(0).Right(0).Bottom(0).HandleInput(func(ev ui.InputEvent) bool {
+func (a *app) pipPicture(c *ui.Context, toggle func()) ui.Element {
+	return ui.Box(c.Key("pip-picture")).Absolute().Top(0).Left(0).Right(0).Bottom(0).HandleInput(func(ev ui.InputEvent) bool {
 		return a.pipPictureInput(ev, toggle, startPipSystemDrag)
 	})
 }
@@ -5150,35 +5222,7 @@ func (a *app) commentPanel(c *ui.Context, sh *sheet, panelW float32) (resizing b
 	}
 	panel := a.panelWidth(ui.Column(c.Key("comments")).Radius(12).Clip().Background(pal.raised), panelW)
 	panel.Children(func() {
-		a.sheetTabsRow(c, sh)
-		dissolve := ui.Animation{Duration: 150 * time.Millisecond, Ease: smoothstep, NonMotion: true}
-		body := ui.Column(c.Key("sheet-body")).Grow(1).MinHeight(0)
-		vis := body.AnimateTo("vis", onOff[float32](sh.fading, 0, 1), dissolve)
-		if sh.fading && vis <= 0.02 { // faded out: the tab asked for fades in
-			sh.fading = false
-			vis = body.AnimateTo("vis", 1, dissolve)
-		}
-		if vis < 1 {
-			body.Opacity(vis)
-		}
-		body.Children(func() {
-			switch t := sh.shown(); t {
-			case sheetTabComments:
-				a.commentList(c, sh)
-			case sheetTabAuthor:
-				a.worksTab(c, sh, panelW)
-			case sheetTabSubtitles:
-				a.subtitlePanel(c, "dy-subs")
-			default:
-				if t == sheetTabMix {
-					a.mixHead(c, sh)
-				}
-				ui.Column(c).Grow(1).MinHeight(0).Children(func() {
-					listFoot(c)
-					a.sheetVideoList(c, sh, t, panelW)
-				})
-			}
-		})
+		a.sheetContent(c, sh, panelW)
 		if !a.commentsBelow {
 			resizing = a.commentsResizer(c, panelW)
 		}
@@ -5187,6 +5231,40 @@ func (a *app) commentPanel(c *ui.Context, sh *sheet, panelW float32) (resizing b
 		panel.Transition(onOff(a.commentsBelow, commentsBelowMotion, videoSheetMotion))
 	}
 	return resizing
+}
+
+// sheetContent is commentPanel's tabs and the one on screen, which 小窗
+// shows too (#1813).
+func (a *app) sheetContent(c *ui.Context, sh *sheet, panelW float32) {
+	a.sheetTabsRow(c, sh)
+	dissolve := ui.Animation{Duration: 150 * time.Millisecond, Ease: smoothstep, NonMotion: true}
+	body := ui.Column(c.Key("sheet-body")).Grow(1).MinHeight(0)
+	vis := body.AnimateTo("vis", onOff[float32](sh.fading, 0, 1), dissolve)
+	if sh.fading && vis <= 0.02 { // faded out: the tab asked for fades in
+		sh.fading = false
+		vis = body.AnimateTo("vis", 1, dissolve)
+	}
+	if vis < 1 {
+		body.Opacity(vis)
+	}
+	body.Children(func() {
+		switch t := sh.shown(); t {
+		case sheetTabComments:
+			a.commentList(c, sh)
+		case sheetTabAuthor:
+			a.worksTab(c, sh, panelW)
+		case sheetTabSubtitles:
+			a.subtitlePanel(c, "dy-subs")
+		default:
+			if t == sheetTabMix {
+				a.mixHead(c, sh)
+			}
+			ui.Column(c).Grow(1).MinHeight(0).Children(func() {
+				listFoot(c)
+				a.sheetVideoList(c, sh, t, panelW)
+			})
+		}
+	})
 }
 
 // smoothstep eases a motion in and out.
@@ -5261,8 +5339,12 @@ func (a *app) commentList(c *ui.Context, sh *sheet) {
 		if cm.Replies > 0 {
 			if th := sh.threads[cm.ID]; th != nil && th.open {
 				n := th.visibleReplies()
-				for j := range n {
-					sh.rows = append(sh.rows, commentRow{kind: rowReply, ci: i, ri: j})
+				// Nest replies by reply_to_reply_id in place: every other reader
+				// of th.items indexes the same visible prefix.
+				ordered, depths := orderReplyTree(th.items[:n])
+				copy(th.items[:n], ordered)
+				for j, depth := range depths {
+					sh.rows = append(sh.rows, commentRow{kind: rowReply, ci: i, ri: j, depth: depth})
 				}
 			}
 			sh.rows = append(sh.rows, commentRow{kind: rowReplyActions, ci: i})
@@ -5328,7 +5410,8 @@ func (a *app) commentList(c *ui.Context, sh *sheet) {
 				cm := sh.items[r.ci]
 				th := sh.threads[cm.ID]
 				rep := th.items[r.ri]
-				ui.Row(c).Background(sh.commentRowColor(i, rep.ID)).Padding(8, cmPadX, 0, cmReplyIndent).Gap(10).AlignItems(ui.Start).Children(func() {
+				indent := cmReplyIndent + float32(min(r.depth, 4))*14
+				ui.Row(c).Background(sh.commentRowColor(i, rep.ID)).Padding(8, cmPadX, 0, indent).Gap(10).AlignItems(ui.Start).Children(func() {
 					a.commentAvatar(c, rep, cmReplyAvatar)
 					ui.Column(c).Gap(4).Grow(1).Shrink(1).MinWidth(0).Children(func() {
 						a.commentText(c, sh, rep, cmReplyText, true, cm.ID)
@@ -5727,6 +5810,9 @@ func (a *app) sheetVideoList(c *ui.Context, sh *sheet, t sheetTab, panelW float3
 			a.moreFeed(sh, t)
 		}
 	}
+	if t == sheetTabMix {
+		a.locateEpisode(sh, vs, busy, done, msg)
+	}
 	ui.List(c.Key(t), &f.list, len(vs)+1, func(i int) {
 		if i == len(vs) {
 			ui.Column(c).Padding(0, 0, listFade, 0).Children(func() {
@@ -5767,6 +5853,7 @@ func (a *app) sheetVideoList(c *ui.Context, sh *sheet, t sheetTab, panelW float3
 					vMix.Mix.Name = sh.v.Mix.Name
 				}
 				a.recordMixWatched(vMix)
+				f.at = v.ID // pressed where it is: the list stays put
 			}
 			a.playSheetVideo(sh, t, i)
 		}
