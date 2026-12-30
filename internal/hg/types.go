@@ -87,9 +87,15 @@ type Series struct {
 	ReleaseStatus ReleaseStatus
 	Author        string
 	AuthorID      string
-	Actors        []string
-	Tags          []string
-	ContentType   int
+	// Producer is the 出品方. Detail gives its account, ProducerID, and the
+	// account's name; search results have only the company that holds the
+	// copyright.
+	Producer       string
+	ProducerID     string
+	ProducerAvatar string // with ProducerID
+	Actors         []string
+	Tags           []string
+	ContentType    int
 	// FollowCount is how many people 追剧 the series (video_detail's
 	// followed_cnt); only series detail carries it, zero elsewhere.
 	FollowCount int64
@@ -323,10 +329,32 @@ func (s Season) DisplayStatus() string {
 
 type Person struct {
 	UserID     string
+	HongguoID  string // 红果号, as the app shows it
 	Name       string
 	AvatarURL  string
 	Intro      string
 	WorksCount int
+	Followers  int64
+	// EncryptedID is 红果's encrypted_celebrity_id (e.g. "#c8662_...") when the
+	// celebrity endpoints supplied one; empty for plain UGC accounts.
+	EncryptedID string
+	// Role is what the person did in the series SeriesCast was asked about, as
+	// "饰 李青" or 导演.
+	Role string
+}
+
+// CastLister is a Service that knows who made a series, beyond the two names
+// its detail gives.
+type CastLister interface {
+	SeriesCast(ctx context.Context, seriesID string, offset, count int) ([]Person, error)
+}
+
+// ProducerLister is a Service that knows what a 出品方 put out.
+type ProducerLister interface {
+	// ProducerWorks is a page of what the 出品方 put out, newest first, and on
+	// the first page its account. With userID "" it is looked for by name, and
+	// one that has no account comes without a UserID.
+	ProducerWorks(ctx context.Context, userID, name, cursor string) (Person, Page[Series], error)
 }
 
 type Page[T any] struct {

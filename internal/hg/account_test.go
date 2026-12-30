@@ -547,7 +547,7 @@ func TestReadCloudHistoryIncludesAlbumAndMapsContentType(t *testing.T) {
 			writeJSON(w, map[string]any{"code": 0, "data": map[string]any{"has_more": false, "data_list": []any{}}})
 		}
 	})
-	items, err := ReadCloudHistory(context.Background(), s)
+	items, _, err := ReadCloudHistory(context.Background(), s, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -607,7 +607,7 @@ func TestReadCloudHistoryDeduplicatesEqualTimestampAndFallsBackFields(t *testing
 		}
 	})
 
-	items, err := ReadCloudHistory(context.Background(), s)
+	items, _, err := ReadCloudHistory(context.Background(), s, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

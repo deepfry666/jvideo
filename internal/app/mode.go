@@ -655,6 +655,9 @@ func (a *app) hgSuspend() {
 func (a *app) hgClose() {
 	a.hgSuspend()
 	if a.hg != nil {
+		if a.hg.auth.histCancel != nil {
+			a.hg.auth.histCancel()
+		}
 		a.hgFlushSyncUploads(hgCloseFlushTimeout)
 		a.hg.discardStack()
 		if a.hg.hist != nil {

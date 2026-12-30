@@ -71,6 +71,8 @@ type hgCommentFeed struct {
 	threads    map[string]*hgReplyThread
 	list       ui.ListState
 	auto       autoPager
+	draft      hgCommentDraft
+	likes      hgLikes
 }
 
 func newHGCommentFeed(seriesID, episodeID string) *hgCommentFeed {
@@ -415,7 +417,7 @@ func (a *app) hgCommentsDrawerBody(c *ui.Context, h *hgApp, hp *hgPlayer) {
 			ui.Row(c.Key("hgcm:"+cm.ID)).Padding(topPad, cmPadX, 6, cmPadX).Gap(cmGap).AlignItems(ui.Start).Children(func() {
 				a.hgAvatar(c, h, cm.AvatarURL, cm.Author, cmAvatar)
 				ui.Column(c).Gap(6).Grow(1).Shrink(1).MinWidth(0).Children(func() {
-					a.hgCommentContent(c, cm, cmText, false)
+					a.hgCommentContent(c, cm, cmText, false, a.hgCommentActs(feed, cm, nil))
 				})
 			})
 		case hgRowReply:
@@ -428,7 +430,7 @@ func (a *app) hgCommentsDrawerBody(c *ui.Context, h *hgApp, hp *hgPlayer) {
 			ui.Row(c.Key("hgrep:"+rep.ID)).Padding(8, cmPadX, 2, cmReplyIndent).Gap(10).AlignItems(ui.Start).Children(func() {
 				a.hgAvatar(c, h, rep.AvatarURL, rep.Author, cmReplyAvatar)
 				ui.Column(c).Gap(4).Grow(1).Shrink(1).MinWidth(0).Children(func() {
-					a.hgCommentContent(c, rep, cmReplyText, true)
+					a.hgCommentContent(c, rep, cmReplyText, true, a.hgCommentActs(feed, cm, &rep))
 				})
 			})
 		case hgRowReplyActions:
@@ -461,9 +463,11 @@ func (a *app) hgCommentsDrawerBody(c *ui.Context, h *hgApp, hp *hgPlayer) {
 			feed.auto.load(c, foot, len(feed.items), feed.canLoadMore(), func() { a.hgLoadCommentFeed(feed, false) })
 		}
 	}).Grow(1)
+	ui.Box(c).FillWidth().Height(1).Shrink(0).Background(pal.hairline)
+	a.hgComposer(c, feed)
 }
 
-func (a *app) hgCommentContent(c *ui.Context, cm hg.Comment, size float32, isReply bool) {
+func (a *app) hgCommentContent(c *ui.Context, cm hg.Comment, size float32, isReply bool, acts hgCommentActs) {
 	nameSize := size - 2
 	ui.Row(c).Gap(6).AlignItems(ui.Center).Children(func() {
 		who := hgFirstNonEmpty(cm.Author, "红果用户")
@@ -494,11 +498,30 @@ func (a *app) hgCommentContent(c *ui.Context, cm hg.Comment, size float32, isRep
 		} else {
 			ui.Spacer(c)
 		}
-		if cm.Likes > 0 {
-			ui.Row(c).Gap(3).AlignItems(ui.Center).Children(func() {
-				ui.Icon(c, iconHeart).Size(13, 13).TextColor(pal.faint)
-				ui.Text(c, tl(count(int(cm.Likes)))).FontSize(cmSmall).TextColor(pal.faint).SingleLine()
+		if acts.reply != nil {
+			b := ui.ButtonBase(c.Key("reply")).Padding(2, 4).Radius(4).FocusRing(false).Label(tl("回复"))
+			b.Children(func() {
+				ui.Text(c, tl("回复")).FontSize(cmSmall).TextColor(onOff(b.Hovered(), pal.accent, pal.faint)).SingleLine()
 			})
+			if b.Clicked() {
+				acts.reply()
+			}
+		}
+		heart := func(tone ui.Color) {
+			ui.Icon(c, onOff(acts.liked, iconHeartFill, iconHeart)).Size(13, 13).TextColor(tone)
+			if cm.Likes > 0 {
+				ui.Text(c, tl(count(int(cm.Likes)))).FontSize(cmSmall).TextColor(tone).SingleLine()
+			}
+		}
+		if acts.like != nil {
+			b := ui.ButtonBase(c.Key("like")).Row().Gap(3).Padding(2, 4).Radius(4).AlignItems(ui.Center).FocusRing(false).
+				Label(tl(onOff(acts.liked, "取消点赞这条评论", "点赞这条评论")))
+			b.Children(func() { heart(onOff(acts.liked || b.Hovered(), pal.accent, pal.faint)) })
+			if b.Clicked() {
+				acts.like()
+			}
+		} else if cm.Likes > 0 {
+			ui.Row(c).Gap(3).AlignItems(ui.Center).Children(func() { heart(pal.faint) })
 		}
 	})
 }
@@ -581,6 +604,8 @@ func (a *app) hgDetailReviewsSection(c *ui.Context, h *hgApp, p *hgPage) {
 			}
 		})
 
+		a.hgComposer(c, f)
+
 		if f.err != "" && len(f.items) == 0 {
 			ui.Row(c).Gap(10).AlignItems(ui.Center).Padding(12).Radius(12).Background(pal.raised).Border(1, pal.hairline).Children(func() {
 				ui.Text(c, tl(f.err)).FontSize(12.5).TextColor(pal.muted).Grow(1)
@@ -606,7 +631,7 @@ func (a *app) hgDetailReviewsSection(c *ui.Context, h *hgApp, p *hgPage) {
 					ui.Row(c).Gap(10).AlignItems(ui.Start).Children(func() {
 						a.hgAvatar(c, h, cm.AvatarURL, cm.Author, 32)
 						ui.Column(c).Gap(4).Grow(1).Shrink(1).MinWidth(0).Children(func() {
-							a.hgCommentContent(c, cm, 13, false)
+							a.hgCommentContent(c, cm, 13, false, a.hgCommentActs(f, cm, nil))
 						})
 					})
 					th := f.threads[cm.ID]
@@ -616,7 +641,7 @@ func (a *app) hgDetailReviewsSection(c *ui.Context, h *hgApp, p *hgPage) {
 								ui.Row(c.Key("hgrevrep:" + rep.ID)).Gap(8).AlignItems(ui.Start).Children(func() {
 									a.hgAvatar(c, h, rep.AvatarURL, rep.Author, 22)
 									ui.Column(c).Gap(3).Grow(1).Shrink(1).MinWidth(0).Children(func() {
-										a.hgCommentContent(c, rep, 12.5, true)
+										a.hgCommentContent(c, rep, 12.5, true, hgCommentActs{})
 									})
 								})
 							}

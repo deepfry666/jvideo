@@ -423,6 +423,19 @@ func (c *Client) runPlaybackPass(ctx context.Context, dev deviceIdentity, episod
 		}
 	}
 
+	// One more route, not among the configured ones, once they and the codec
+	// negotiation all failed (#410). A content type yet to be tried comes
+	// first. Only its success is told, so that the errors and the attempts
+	// counted stay the configured routes' own.
+	if !contentMissing || isPUGC {
+		if pb, ok := c.tryVideoTabSingleRoute(ctx, dev, episodeID, ctKey, idType, cfg, prof, undecodable != nil); ok {
+			return playbackPassResult{pb: pb}
+		}
+		if err := ctx.Err(); err != nil {
+			return playbackPassResult{err: err}
+		}
+	}
+
 	// Keep empty responses visible alongside unsupported streams (#141).
 	// A network failure on another route can explain why fallback failed.
 	if len(attempts) > 0 && !contentMissing {
@@ -458,7 +471,7 @@ func (c *Client) doPlaybackRoute(
 	prof hgsign.SignProfile,
 	opts playbackRouteOpts,
 ) ([]byte, PlaybackAttempt, error) {
-	path := cfg.PathFor(route)
+	path := playbackAttemptPath(cfg, route)
 	if path == "" {
 		return nil, PlaybackAttempt{}, fmt.Errorf("hg: unsupported playback route %q", route)
 	}
@@ -501,7 +514,7 @@ func (c *Client) doPlaybackRoute(
 				"video_platform":            1024,
 			},
 			"mixed_video_id_map": map[string][]string{ctKey: ids},
-			"dr_scene":           "player",
+			"dr_scene":           cfg.DRSceneValue(),
 		})
 		if merr != nil {
 			return nil, PlaybackAttempt{}, merr
@@ -520,7 +533,7 @@ func (c *Client) doPlaybackRoute(
 			return nil, PlaybackAttempt{}, err
 		}
 
-	case RouteVideoTab:
+	case RouteVideoTab, routeVideoTabSingle:
 		method = http.MethodGet
 		pairs := playbackVideoTabPairs(dev, episodeID, strconv.Itoa(idType), cfg)
 		if opts.osPlayer {

@@ -207,6 +207,7 @@ func (a *app) hgUpdateTick(c *ui.Context, manual bool) {
 			for i, s := range series {
 				h.applyTrackUpdate(s, seasons[i], favs)
 			}
+			h.facts.noteProducers(ids, series)
 			h.saveTrackUpdates()
 			if manual {
 				a.toast = fmt.Sprintf("已检查 %d 部追剧", len(series))
