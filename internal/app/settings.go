@@ -118,6 +118,7 @@ func (s settings) equal(other settings) bool {
 		s.Theme == other.Theme &&
 		s.StartPage == other.StartPage &&
 		s.DownloadDir == other.DownloadDir &&
+		s.WebCacheClearNext == other.WebCacheClearNext &&
 		eqBoolPtr(s.DownloadConfirm, other.DownloadConfirm, true) &&
 		s.DownloadCover == other.DownloadCover &&
 		s.DownloadDanmakuSub == other.DownloadDanmakuSub &&
@@ -462,6 +463,7 @@ func (a *app) loadSettings(file string) {
 	a.theme = s.Theme
 	a.startPage = parseStartPage(s.StartPage)
 	a.downloadDir = strings.TrimSpace(s.DownloadDir)
+	a.webCache.clearNext = s.WebCacheClearNext
 	a.downloadConfirmOff = s.DownloadConfirm != nil && !*s.DownloadConfirm
 	a.dl.saveCover = s.DownloadCover
 	a.dl.saveDanmakuSub = s.DownloadDanmakuSub
@@ -748,6 +750,7 @@ func (a *app) current() settings {
 		Theme:                  a.theme,
 		StartPage:              a.startPage,
 		DownloadDir:            strings.TrimSpace(a.downloadDir),
+		WebCacheClearNext:      a.webCache.clearNext,
 		DownloadConfirm:        boolFalse(a.downloadConfirmOff),
 		DownloadCover:          a.dl.saveCover,
 		DownloadDanmakuSub:     a.dl.saveDanmakuSub,
@@ -3051,6 +3054,9 @@ func (a *app) settingsBody(c *ui.Context) {
 			a.backupInlineRows(c, row, disclosure)
 			a.portableModeRow(c, row)
 		})
+		if a.webCache.roots != nil {
+			group("存储空间", func() { a.webCacheRow(c, row) })
+		}
 
 		cur := a.currentAppVersion()
 		verTitle := "当前版本（开发版）"

@@ -54,6 +54,7 @@ func (s *settings) keepLocal(from settings) {
 	s.Mode = from.Mode
 	s.LastSeenVersion = from.LastSeenVersion
 	s.DownloadDir = from.DownloadDir
+	s.WebCacheClearNext = from.WebCacheClearNext
 	s.HGSignerToken = from.HGSignerToken
 	s.HGSourceReader = from.HGSourceReader
 	s.HGOneEngine = from.HGOneEngine

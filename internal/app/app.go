@@ -366,7 +366,8 @@ type app struct {
 	captureMu             sync.Mutex
 	c                     *dy.Client
 	dir                   string
-	cacheDir              string            // persistent cache root (empty in tests unless explicitly configured)
+	cacheDir              string // persistent cache root (empty in tests unless explicitly configured)
+	webCache              webCache
 	pages                 []*page           // the window shows the last
 	stacks                map[*page][]*page // each root's pages, as they were when another root was shown, by root
 	query                 string            // the search box every mode shows, one text for all
@@ -6718,6 +6719,7 @@ func Run() error {
 	a.openLivePhoto = a.openLiveClip
 	a.web.a = a
 	a.loadSettings(settingsFile())
+	a.startWebCache()                 // before the first web view
 	applyStagedLogins(a.profileDir()) // before any client reads its login
 	log.Printf("settings: portable=%v path=%s", portableConfigRoot() != "", a.settingsFile)
 	if applySoftwareRenderEnv(runtime.GOOS, a.softwareRender) {
