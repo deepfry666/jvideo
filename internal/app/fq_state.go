@@ -1599,7 +1599,7 @@ func (a *app) fqLoadMallCategory(reset bool) {
 		if len(fetchedCats) > 0 {
 			activeCats = fetchedCats
 		}
-		if reset && len(activeCats) > 0 && (catID == "" || !fqHasFilterOption(activeCats, catID)) {
+		if reset && len(activeCats) > 0 && catID != fq.AllCategoriesID && !fqHasFilterOption(activeCats, catID) {
 			catID = activeCats[0].Value
 			if len(filters) > 0 {
 				filters = nil
@@ -1610,7 +1610,7 @@ func (a *app) fqLoadMallCategory(reset bool) {
 			pg  *fq.CategoryPage
 			err error
 		)
-		if reset && !haveTabs && tab == "" && len(filters) == 0 {
+		if reset && !haveTabs && tab == "" && len(filters) == 0 && catID != fq.AllCategoriesID {
 			pg, err = svc.Categories(ctx, catID)
 		} else {
 			pg, err = svc.CategoryLanding(ctx, catID, tab, filters, cursor)
@@ -1685,7 +1685,7 @@ func (a *app) fqSelectMallCategoryTab(tab string) {
 	cat.activeTab = tab
 	if cached := cat.catsByTab[fqFirstNonEmpty(tab, "8")]; len(cached) > 0 {
 		cat.categories = cached
-		if !fqHasFilterOption(cached, cat.catID) {
+		if cat.catID != fq.AllCategoriesID && !fqHasFilterOption(cached, cat.catID) {
 			cat.catID = cached[0].Value
 			cat.filters = map[string]string{}
 		}

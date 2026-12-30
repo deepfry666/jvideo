@@ -120,12 +120,19 @@ func TestParseChapter(t *testing.T) {
 	if !reflect.DeepEqual(images, wantImages) {
 		t.Errorf("images %+v", images)
 	}
-	offs := paragraphOffsets(chapterXHTML, paras, images)
+	offs, ends := paragraphSpans(chapterXHTML, paras, images, false)
 	if !slices.IsSorted(offs) || offs[1] == offs[0] || offs[3] == offs[2] {
 		t.Errorf("offsets %v", offs)
 	}
+	units := func(s string) int { return utf16Len(chapterXHTML[:strings.Index(chapterXHTML, s)]) }
+	if want := []int{units("第一章"), units("他姓"), units("https://res.weread.qq.com/pic"), units("最后")}; !slices.Equal(offs, want) {
+		t.Errorf("offsets %v, want %v", offs, want)
+	}
+	if want := []int{units("</h1>"), units("</p>\n<p/>"), 0, units("</p></body>")}; !slices.Equal(ends, want) {
+		t.Errorf("ends %v, want %v", ends, want)
+	}
 	same := "<p>他说的第一句</p><p>他说的第一句，又说</p><p>他说的第一句。</p>"
-	if got := paragraphOffsets(same, []string{"他说的第一句", "他说的第一句，又说", "他说的第一句。"}, nil); !slices.Equal(got, []int{3, 16, 32}) {
+	if got, _ := paragraphSpans(same, []string{"他说的第一句", "他说的第一句，又说", "他说的第一句。"}, nil, false); !slices.Equal(got, []int{3, 16, 32}) {
 		t.Errorf("paragraphs that begin alike are at %v", got)
 	}
 	if got := paragraphAt(offs, offs[2]+3); got != 2 {
