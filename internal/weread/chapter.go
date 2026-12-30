@@ -7,6 +7,7 @@ import (
 	"strconv"
 	"strings"
 	"unicode"
+	"unicode/utf8"
 )
 
 // InlineMark stands in a paragraph's text for an inline picture (U+FFFC): a
@@ -365,42 +366,106 @@ func utf16Prefix(s string, n int) string {
 	return s
 }
 
-// paragraphOffsets finds where each paragraph starts in source, counted in
-// UTF-16 units: the unit of WeRead's reading positions.
-func paragraphOffsets(source string, paras []string, images []Image) []int {
-	probes := make([]string, len(paras))
-	for i, p := range paras {
-		p, _, _ = strings.Cut(p, InlineMark)
-		probes[i] = utf16Prefix(trim(p), 6)
-	}
-	for _, im := range images {
-		if !im.Inline {
-			probes[im.Index] = im.URL
+// paragraphSpans finds where each paragraph starts in source and, past its
+// last character, ends, counted in UTF-16 units: the unit of WeRead's reading
+// positions and highlights. It goes by the characters shown, so tags and
+// entities inside a paragraph make no difference; a picture goes by its
+// address. What is not found is where the paragraph before it is, its end 0.
+// plain is a source without markup.
+func paragraphSpans(source string, paras []string, images []Image, plain bool) (offsets, ends []int) {
+	// shown is the text without spaces; its byte i comes from
+	// source[from[i]:upto[i]].
+	var shown strings.Builder
+	var from, upto []int
+	put := func(text string, at, end int) {
+		text = withoutSpace(text)
+		shown.WriteString(text)
+		for range len(text) {
+			from, upto = append(from, at), append(upto, end)
 		}
 	}
-	out := make([]int, len(paras))
-	at, units := 0, 0 // how far source is searched, and that in UTF-16 units
-	skip := func(n int) {
-		units += utf16Len(source[at : at+n])
-		at += n
+	at := 0
+	if !plain {
+		at = max(0, strings.Index(source, "<body"))
 	}
-	for i, probe := range probes {
-		out[i] = units
-		if probe == "" {
+	for at < len(source) {
+		rest := source[at:]
+		if !plain && rest[0] == '<' {
+			end := tagEnd(rest)
+			if strings.HasPrefix(rest, "<!--") {
+				end = strings.Index(rest, "-->")
+				if end >= 0 {
+					end += 2
+				}
+			}
+			if end < 0 {
+				break
+			}
+			at += end + 1
 			continue
 		}
-		d := strings.Index(source[at:], probe)
-		if d < 0 {
-			probe = html.EscapeString(probe)
-			d = strings.Index(source[at:], probe)
+		if !plain && rest[0] == '&' {
+			if semi := strings.IndexByte(rest[:min(len(rest), 40)], ';'); semi > 0 {
+				if text := html.UnescapeString(rest[:semi+1]); text != rest[:semi+1] {
+					put(text, at, at+semi+1)
+					at += semi + 1
+					continue
+				}
+			}
 		}
-		if d >= 0 {
-			skip(d)
-			out[i] = units
-			skip(len(probe)) // the next paragraph may begin alike
+		_, n := utf8.DecodeRuneInString(rest)
+		put(rest[:n], at, at+n)
+		at += n
+	}
+
+	units := make([]int, len(source)+1) // before each byte of source
+	n := 0
+	for i := 0; i < len(source); {
+		r, size := utf8.DecodeRuneInString(source[i:])
+		for k := range size {
+			units[i+k] = n
+		}
+		n += utf16Len(string(r))
+		i += size
+	}
+	units[len(source)] = n
+
+	pictures := map[int]string{}
+	for _, im := range images {
+		if !im.Inline {
+			pictures[im.Index] = im.URL
 		}
 	}
-	return out
+	text, seen, last := shown.String(), 0, 0
+	offsets, ends = make([]int, len(paras)), make([]int, len(paras))
+	for i, p := range paras {
+		if want := withoutSpace(p); want != "" {
+			if d := strings.Index(text[seen:], want); d >= 0 {
+				last = from[seen+d]
+				seen += d + len(want)
+				ends[i] = units[upto[seen-1]]
+			}
+		} else if url := pictures[i]; url != "" {
+			for _, u := range []string{url, html.EscapeString(url), strings.TrimPrefix(url, "https:")} {
+				if d := strings.Index(source[last:], u); d >= 0 {
+					last += d
+					break
+				}
+			}
+		}
+		offsets[i] = units[last]
+	}
+	return offsets, ends
+}
+
+// withoutSpace is s without its spaces and the marks of inline pictures.
+func withoutSpace(s string) string {
+	return strings.Map(func(r rune) rune {
+		if unicode.IsSpace(r) || r == '\uFEFF' || r == '\uFFFC' || r == 0 {
+			return -1
+		}
+		return r
+	}, s)
 }
 
 // paragraphAt is the paragraph that position offset falls in.

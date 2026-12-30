@@ -64,6 +64,9 @@ type wrSite struct {
 	recent  bool  // 最近阅读 has a book off the shelf
 	length  int   // the book's chapters
 	reports []map[string]any
+	notes   []map[string]any // highlights and thoughts
+	made    int
+	refuse  bool // of what is added
 }
 
 func (s *wrSite) reported() []map[string]any {
@@ -174,7 +177,12 @@ func newWRTestApp(t *testing.T) (*app, *ui.Tester, *wrSite) {
 		site.mu.Unlock()
 		answer(w, map[string]any{"succ": 1})
 	})
+	site.serveNotes(authed, answer)
 	authed("GET /web/review/list", func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Query().Get("mine") == "1" {
+			answer(w, map[string]any{"reviews": site.thoughts()})
+			return
+		}
 		answer(w, map[string]any{"reviews": []any{map[string]any{"reviewId": "r1", "likesCount": 3, "review": map[string]any{"content": "写得真好", "newRatingLevel": 1, "author": map[string]any{"name": "书友"}}}}})
 	})
 	srv := httptest.NewServer(mux)

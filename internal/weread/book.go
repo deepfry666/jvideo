@@ -41,6 +41,7 @@ type Chapter struct {
 	Locked     bool
 	Notice     string // why it is locked
 	offsets    []int
+	ends       []int // past each paragraph's last character, 0 where that is not known
 }
 
 // Position is where a book was last read, on any device.
@@ -304,7 +305,7 @@ func (c *Client) loadText(ctx context.Context, bookID string, meta ChapterMeta, 
 			ch.Paragraphs[0] = meta.Title
 		}
 	}
-	ch.offsets = paragraphOffsets(source, ch.Paragraphs, ch.Images)
+	ch.offsets, ch.ends = paragraphSpans(source, ch.Paragraphs, ch.Images, txt || ch.Locked)
 	return ch, nil
 }
 
@@ -354,6 +355,20 @@ func (c *Client) LastPosition(ctx context.Context, bookID string) (*Position, er
 // ParagraphAt is the paragraph of ch a position's offset falls in.
 func (ch *Chapter) ParagraphAt(offset int) int { return paragraphAt(ch.offsets, offset) }
 
+// text is a chapter as it was read, loading it when it was read from the
+// reader's own cache: only WeRead's text places a paragraph.
+func (c *Client) text(ctx context.Context, bookID string, uid int) (*Chapter, error) {
+	c.mu.Lock()
+	for _, t := range c.book(bookID).texts {
+		if t.UID == uid {
+			c.mu.Unlock()
+			return t, nil
+		}
+	}
+	c.mu.Unlock()
+	return c.Chapter(ctx, bookID, uid)
+}
+
 // maxReadTime caps what one report counts: longer is a window left open.
 const maxReadTime = 30 * time.Minute
 
@@ -367,22 +382,12 @@ func (c *Client) SavePosition(ctx context.Context, bookID string, uid, paragraph
 	if err != nil {
 		return err
 	}
-	c.mu.Lock()
-	b := c.book(bookID)
-	var ch *Chapter
-	for _, t := range b.texts {
-		if t.UID == uid {
-			ch = t
-		}
+	ch, err := c.text(ctx, bookID, uid)
+	if err != nil {
+		return err
 	}
-	c.mu.Unlock()
-	if ch == nil { // read from the local cache: only its own text places a paragraph
-		if ch, err = c.Chapter(ctx, bookID, uid); err != nil {
-			return err
-		}
-		if ch.Locked {
-			return nil
-		}
+	if ch.Locked {
+		return nil
 	}
 	token, err := c.readerToken(ctx)
 	if err != nil {
@@ -391,7 +396,7 @@ func (c *Client) SavePosition(ctx context.Context, bookID string, uid, paragraph
 
 	now := c.now()
 	c.mu.Lock()
-	b = c.book(bookID)
+	b := c.book(bookID)
 	since := b.lastSent
 	b.lastSent = now
 	c.mu.Unlock()

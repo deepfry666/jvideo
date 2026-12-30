@@ -131,6 +131,16 @@ func (c *Client) signedInLocked() bool {
 	return c.cookies["wr_vid"] != "" && (c.cookies["wr_skey"] != "" || c.cookies["wr_rt"] != "") // wr_rt renews wr_skey (upstream #1754)
 }
 
+// Account is the ID of the user signed in, "" for none.
+func (c *Client) Account() string {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if !c.signedInLocked() {
+		return ""
+	}
+	return c.cookies["wr_vid"]
+}
+
 // SignOut forgets the sign-in.
 func (c *Client) SignOut() error {
 	c.mu.Lock()
