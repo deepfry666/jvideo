@@ -1062,6 +1062,7 @@ func longMoovMP4(pad int) ([]byte, int) {
 type countingCDN struct {
 	data   atomic.Pointer[[]byte]
 	sent   atomic.Int64
+	open   atomic.Int32 // connections being served
 	ranges chan string
 }
 
@@ -1069,11 +1070,24 @@ func newCountingCDN(t *testing.T, data []byte) (*countingCDN, *httptest.Server) 
 	c := &countingCDN{ranges: make(chan string, 64)}
 	c.data.Store(&data)
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		c.open.Add(1)
+		defer c.open.Add(-1)
 		c.ranges <- r.Header.Get("Range")
 		http.ServeContent(sentCounter{w, &c.sent}, r, "stream.mp4", time.Time{}, bytes.NewReader(*c.data.Load()))
 	}))
 	t.Cleanup(srv.Close)
 	return c, srv
+}
+
+// settle waits for the connections closed to end: what one was in the midst of
+// sending counts only once it notices, and would be the next one's.
+func (c *countingCDN) settle(t *testing.T) {
+	t.Helper()
+	for end := time.Now().Add(5 * time.Second); c.open.Load() > 0; time.Sleep(time.Millisecond) {
+		if time.Now().After(end) {
+			t.Fatal("a closed connection is still being served")
+		}
+	}
 }
 
 func (c *countingCDN) take() (ranges []string, sent int64) {
@@ -1200,6 +1214,7 @@ func TestMP4ReopenGoesOnPastKeptHead(t *testing.T) {
 
 	_, release = open()
 	release()
+	cdn.settle(t)
 	ranges, _ := cdn.take()
 	if want := fmt.Sprintf("bytes=%d-", moovEnd); len(ranges) == 0 || ranges[0] != want {
 		t.Fatalf("opened again asking %q, want %q first", ranges, want)
