@@ -458,7 +458,7 @@ func TestPageDoesNotReopenAfterCancel(t *testing.T) {
 
 	done := make(chan error, 1)
 	go func() {
-		_, err := a.web.page(ctx)
+		_, err := a.web.page(ctx, true)
 		done <- err
 	}()
 	// Simulate the UI goroutine cancelling ctx and destroying a.web right before

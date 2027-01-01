@@ -50,6 +50,8 @@ type Client struct {
 	appFeedMu                  sync.Mutex
 	appFeedGuest, appFeedLogin *appFeed     // the App's recommendations (appfeed.go), built on first use
 	appFeedAsLogin             atomic.Bool  // UseLoginInAppFeed
+	appComments                appComments  // comments as the App's guests read them (app_comments.go)
+	likedComments              sync.Map     // comment ID to whether the user liked it here
 	web                        Web          // the app's Douyin page, which writes go through (write.go)
 	imSeq                      atomic.Int32 // the IM requests' sequence
 	imRefreshFor               string       // session whose next manual send needs fresh identity, under writeGate
@@ -62,6 +64,8 @@ type Client struct {
 	// returned ErrVerify so SearchGeneralElseVideos goes straight to /search/item/
 	// instead of repeatedly poking the more strictly rate-limited general endpoint.
 	generalVerifyUntil  atomic.Int64
+	watchedPageUntil    atomic.Int64 // a UnixNano time: videos watched are told from the page alone till then (Watched)
+	searchPageAfter     atomic.Int64 // a UnixNano time: the page was held back from a search till then (getSearch)
 	replyCooldown       time.Duration
 	nowFunc             func() time.Time
 	needAnon            atomic.Bool
@@ -110,10 +114,11 @@ func (c *Client) KeepReplyPage() {
 }
 
 // onPage tells whether reads go through the page (KeepReplyPage). Out of
-// it, a read held back for verification, other than comments and replies, is
-// ErrVerify without asking the page: its hidden view, 0x0, would bring up the
-// captcha at that size, which Douyin's captcha keeps and fails as [5014][502]
-// (#34). The app's verification asks it from a page laid out instead.
+// it, a read held back for verification, other than comments, replies and
+// searches, is ErrVerify without asking the page. A view of 0x0, as a hidden
+// one is until the window lays it out, would bring up the captcha at that size,
+// which Douyin's captcha keeps and fails as [5014][502] (#34): a search waits
+// for a page with a size (waitForViewJS), and is ErrVerify without one.
 func (c *Client) onPage() bool { return c.now().UnixNano() < c.replyPageUntil.Load() }
 
 // RepliesOnPage is onPage for the app, which keeps the page while it lasts.
@@ -911,15 +916,6 @@ func (c *Client) guardFilePath() (string, error) {
 		return "", err
 	}
 	return filepath.Join(dir, "guard.json"), nil
-}
-
-// cookieFile is where the login's cookies are kept, as the app's page has them.
-func cookieFile() (string, error) {
-	dir, err := defaultConfigDir()
-	if err != nil {
-		return "", err
-	}
-	return filepath.Join(dir, "cookies.json"), nil
 }
 
 // SignedIn reports whether the client holds a saved user login session.
@@ -2031,6 +2027,48 @@ func (s searchStatus) heldBack() bool {
 	return s.Nil.Type == "verify_check" || s.Nil.Item == "verify_check"
 }
 
+// searchPagePause is how long a search is not asked of the page after the page
+// was held back as well: 综合 falls back to 视频 then, and the accounts found are
+// asked beside them, which would each wait for it before the verification shows.
+const searchPagePause = time.Minute
+
+// getSearch is getJSONOrPage for a search, where held back is ErrVerify. Held
+// back from the client, it is asked of the app's page, which Douyin answers far
+// more often, and only held back there too is the verification shown (#425).
+func (c *Client) getSearch(path, q string, v interface {
+	code() int
+	heldBack() bool
+}) error {
+	told := func(err error) error {
+		if err == nil && v.heldBack() {
+			return ErrVerify
+		}
+		return err
+	}
+	ask := func() error {
+		b, err := c.pageGet(path, q)
+		return told(decodeReply(path, b, err, v))
+	}
+	if c.web != nil && c.onPage() {
+		return ask()
+	}
+	usedPage, err := c.getJSONOrPageTracked(path, q, v)
+	err = told(err)
+	if errors.Is(err, ErrVerify) && !usedPage && c.web != nil && c.now().UnixNano() >= c.searchPageAfter.Load() {
+		reflect.ValueOf(v).Elem().SetZero()
+		if perr := ask(); perr != nil {
+			log.Printf("dy: %s: held back, and the page too: %v", path, perr)
+			c.searchPageAfter.Store(c.now().Add(searchPagePause).UnixNano())
+			return err
+		}
+		usedPage, err = true, nil
+	}
+	if err == nil && usedPage {
+		c.KeepReplyPage()
+	}
+	return err
+}
+
 // SearchFilterRow is a row of the search page's 筛选: the query key it sets
 // and its options, each its label and the value Douyin's page sends; the
 // first is 不限. Always rows go in 综合's filter_selected even at 不限.
@@ -2380,11 +2418,8 @@ func searchPager[T any](c *Client, path string, query func(offset int) string, k
 		if id != "" {
 			q += "&search_id=" + url.QueryEscape(id)
 		}
-		if err := c.getJSONOrPage(path, q, &r); err != nil {
+		if err := c.getSearch(path, q, &r); err != nil {
 			return nil, false, err
-		}
-		if r.heldBack() {
-			return nil, false, ErrVerify
 		}
 		out := keep(append(r.Data, r.List...))
 		if len(out) == 0 {
@@ -2442,11 +2477,8 @@ func (c *Client) searchUsers(keyword string) ([]User, bool, error) {
 		} `json:"user_list"`
 	}
 	q := "search_channel=aweme_user_web&search_source=normal_search&query_correct_type=1&is_filter_search=0&from_group_id=&offset=0&count=10&keyword=" + url.QueryEscape(keyword)
-	if err := c.getJSONOrPage("/aweme/v1/web/discover/search/", q, &r); err != nil {
+	if err := c.getSearch("/aweme/v1/web/discover/search/", q, &r); err != nil {
 		return nil, false, err
-	}
-	if r.heldBack() {
-		return nil, false, ErrVerify
 	}
 	out := make([]User, len(r.List))
 	for i, x := range r.List {
@@ -3143,42 +3175,8 @@ func (c *Client) Comments(videoID string) Pager[Comment] {
 // CommentsAt requests a specific comment on the first page. The server may
 // omit it, for example after deletion. Later pages use the usual cursor.
 func (c *Client) CommentsAt(videoID, target string) Pager[Comment] {
-	const path = "/aweme/v1/web/comment/list/"
-	cursor := 0
-	return pager(func() ([]Comment, bool, error) {
-		var r struct {
-			status
-			List    []comment `json:"comments"`
-			Cursor  int       `json:"cursor"`
-			HasMore int       `json:"has_more"`
-		}
-		id := ""
-		if cursor == 0 {
-			id = target
-		}
-		q := fmt.Sprintf("aweme_id=%s&cursor=%d&count=20&item_type=0&insert_ids=%s&whale_cut_token=&cut_version=1&rcFT=", url.QueryEscape(videoID), cursor, url.QueryEscape(id))
-		usedPage, err := c.getJSONOrPageTracked(path, q, &r)
-		if errors.Is(err, ErrVerify) && !usedPage && c.web != nil {
-			// As for Replies, the page may still be answered where the client is
-			// held back: only held back there too is the verification shown (#1507).
-			usedPage = true
-			var b []byte
-			b, err = c.pageGet(path, q)
-			err = decodeReply(path, b, err, &r)
-		}
-		if err != nil {
-			return nil, false, err
-		}
-		if usedPage {
-			c.KeepReplyPage()
-		}
-		out := make([]Comment, len(r.List))
-		for i, x := range r.List {
-			out[i] = x.comment()
-		}
-		more := r.HasMore != 0 && r.Cursor > cursor
-		cursor = r.Cursor
-		return out, more, nil
+	return c.commentPager(videoID, "", target, func(cursor int, page bool) (commentPage, error) {
+		return c.webComments(videoID, target, cursor, page)
 	})
 }
 
@@ -3194,87 +3192,88 @@ func (c *Client) Replies(videoID, commentID string) Pager[Comment] {
 
 // RepliesAt asks for target within commentID's thread on the first page.
 func (c *Client) RepliesAt(videoID, commentID, target string) Pager[Comment] {
+	return c.commentPager(videoID, commentID, target, func(cursor int, page bool) (commentPage, error) {
+		return c.webReplies(videoID, commentID, target, cursor, page)
+	})
+}
+
+// webReplies reads a page of the replies to a comment from the web, and from
+// the app's page too if page.
+func (c *Client) webReplies(videoID, commentID, target string, cursor int, page bool) (r commentPage, err error) {
 	const path = repliesPath
-	cursor := 0
-	return pager(func() ([]Comment, bool, error) {
-		q := fmt.Sprintf("item_id=%s&comment_id=%s&cut_version=1&cursor=%d&count=20&item_type=0", url.QueryEscape(videoID), url.QueryEscape(commentID), cursor)
-		if cursor == 0 && target != "" {
-			q += "&insert_ids=" + url.QueryEscape(target)
+	q := fmt.Sprintf("item_id=%s&comment_id=%s&cut_version=1&cursor=%d&count=20&item_type=0", url.QueryEscape(videoID), url.QueryEscape(commentID), cursor)
+	if cursor == 0 && target != "" {
+		q += "&insert_ids=" + url.QueryEscape(target)
+	}
+	if !page {
+		h, err := c.guardHeaders(path, c.now())
+		if err != nil {
+			return r, err
 		}
-		var b []byte
-		for try := 0; try < 2 && len(b) == 0; try++ {
-			if c.onPage() {
-				var err error
+		b, err := c.call("GET", path, q, "", h)
+		return r, decodeReply(path, b, err, &r)
+	}
+	var b []byte
+	for try := 0; try < 2 && len(b) == 0; try++ {
+		if c.onPage() {
+			var err error
+			if b, err = c.pageGet(path, q); err != nil {
+				return r, err
+			}
+			break
+		}
+		h, err := c.guardHeaders(path, c.now())
+		if err == nil {
+			if b, err = c.call("GET", path, q, "", h); err != nil {
+				if !errors.Is(err, ErrVerify) || c.web == nil {
+					return r, err
+				}
+				// Douyin holds back every reply the client asks once it wants
+				// its verification (2026-12-06: 6 of 6, verifyFp or not), and
+				// gives them to the page that passed it, in this run or one
+				// before: the page is asked, and only held back there too is
+				// it ErrVerify, the verification shown (#256). A captcha
+				// that comes up in the hidden page is no harm: pageGet tells
+				// it, and verify shows a page of its own.
+				c.KeepReplyPage()
 				if b, err = c.pageGet(path, q); err != nil {
-					return nil, false, err
+					return r, err
 				}
 				break
 			}
-			h, err := guardHeaders(path, c.now())
-			if err == nil {
-				if b, err = c.call("GET", path, q, "", h); err != nil {
-					if !errors.Is(err, ErrVerify) || c.web == nil {
-						return nil, false, err
-					}
-					// Douyin holds back every reply the client asks once it wants
-					// its verification (2026-12-06: 6 of 6, verifyFp or not), and
-					// gives them to the page that passed it, in this run or one
-					// before: the page is asked, and only held back there too is
-					// it ErrVerify, the verification shown (#256). A captcha
-					// that comes up in the hidden page is no harm: pageGet tells
-					// it, and verify shows a page of its own.
+		} else if !errors.Is(err, errNoGuard) {
+			return r, err
+		}
+		if len(b) == 0 && try == 0 {
+			if err := c.RefreshGuard(); err != nil {
+				if c.web != nil {
 					c.KeepReplyPage()
 					if b, err = c.pageGet(path, q); err != nil {
-						return nil, false, err
+						return r, err
 					}
 					break
 				}
-			} else if !errors.Is(err, errNoGuard) {
-				return nil, false, err
-			}
-			if len(b) == 0 && try == 0 {
-				if err := c.RefreshGuard(); err != nil {
-					if c.web != nil {
-						c.KeepReplyPage()
-						if b, err = c.pageGet(path, q); err != nil {
-							return nil, false, err
-						}
-						break
-					}
-					return nil, false, err
-				}
+				return r, err
 			}
 		}
-		if len(b) == 0 && c.web != nil {
-			c.KeepReplyPage()
-			var err error
-			if b, err = c.pageGet(path, q); err != nil {
-				return nil, false, err
-			}
+	}
+	if len(b) == 0 && c.web != nil {
+		c.KeepReplyPage()
+		var err error
+		if b, err = c.pageGet(path, q); err != nil {
+			return r, err
 		}
-		if len(b) == 0 {
-			return nil, false, errors.New("抖音没给回复，可能要重新扫码登录")
-		}
-		var r struct {
-			status
-			List    []comment `json:"comments"`
-			Cursor  int       `json:"cursor"`
-			HasMore int       `json:"has_more"`
-		}
-		if err := json.Unmarshal(b, &r); err != nil {
-			return nil, false, fmt.Errorf("dy: %s: %w", path, err)
-		}
-		if r.Code != 0 {
-			return nil, false, fmt.Errorf("dy: %s: status %d", path, r.Code)
-		}
-		out := make([]Comment, len(r.List))
-		for i, x := range r.List {
-			out[i] = x.comment()
-		}
-		more := r.HasMore != 0 && r.Cursor > cursor
-		cursor = r.Cursor
-		return out, more, nil
-	})
+	}
+	if len(b) == 0 {
+		return r, errors.New("抖音没给回复，可能要重新扫码登录")
+	}
+	if err := json.Unmarshal(b, &r); err != nil {
+		return r, fmt.Errorf("dy: %s: %w", path, err)
+	}
+	if r.Code != 0 {
+		return r, fmt.Errorf("dy: %s: status %d", path, r.Code)
+	}
+	return r, nil
 }
 
 // Tab is a category of 精选, as its row of tabs names them.

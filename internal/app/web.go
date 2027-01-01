@@ -10,6 +10,7 @@ import (
 	"runtime"
 	"slices"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -78,6 +79,8 @@ var errPageHeld = errors.New("抖音页面正在登录或验证，请完成后�
 const (
 	douyinHome = dy.LoginURL // no video plays there; logged out, it shows the login
 	webIdle    = 10 * time.Second
+
+	webW, webH = 1280, 800 // the page's size while nothing shows it
 )
 
 // safariUA ends WebKit's own user agent as Safari's, which Douyin's pages
@@ -125,6 +128,17 @@ func (a *app) call(fn func()) {
 	<-done
 }
 
+// douyinWebRules keep the page from loading video and sound, which the app plays
+// itself: 首页 would decode its previews out of sight (#426). Codes, captchas
+// and Douyin's security scripts load as ever.
+var douyinWebRules = sync.OnceValues(func() (*mygo.ContentRules, error) {
+	return mygo.CompileContentRules("mydouyin-web-media", `[
+		{"trigger":{"url-filter":".*","resource-type":["media"]},"action":{"type":"block"}},
+		{"trigger":{"url-filter":"^https?://[^/]*douyinvod\\.com/"},"action":{"type":"block"}},
+		{"trigger":{"url-filter":"^https?://pull-"},"action":{"type":"block"}}
+	]`)
+})
+
 // open makes the page at url, unless there is one: there it goes to url.
 func (w *web) open(url string) error {
 	if w.closed {
@@ -146,7 +160,13 @@ func (w *web) open(url string) error {
 		return errors.New("窗口还没打开")
 	}
 	wv2.PrepareRuntime()
-	v, err := newWebView(w.a.win, mygo.WebViewOptions{URL: url, Page: mygo.PageOptions{UserAgentSuffix: safariUA, Session: w.session.Load(), PreloadScript: pointerSeenJS}})
+	opts := mygo.PageOptions{UserAgentSuffix: safariUA, Session: w.session.Load(), PreloadScript: pointerSeenJS}
+	if rules, err := douyinWebRules(); err != nil {
+		log.Printf("douyin: the hidden page may load videos: %v", err)
+	} else {
+		opts.ContentRules = []*mygo.ContentRules{rules}
+	}
+	v, err := newWebView(w.a.win, mygo.WebViewOptions{URL: url, Page: opts})
 	if err != nil {
 		return err
 	}
@@ -155,7 +175,27 @@ func (w *web) open(url string) error {
 	w.a.attachWebContextMenu(v.Page())
 	w.v = v
 	w.signOnly = false
+	w.a.win.Invalidate() // the next frame gives it a size (view)
 	return nil
+}
+
+// show puts the page in the window, out of sight, but for the login, which lays
+// it out itself.
+func (w *web) show(c *ui.Context) {
+	if w.v == nil || w.a.loginOpen {
+		return
+	}
+	if w.layout {
+		// Laid out for a script, under the app: the rows paint over it.
+		ui.WebView(c.Key("bg-web"), w.v).Absolute().Top(0).Left(0).Right(0).Bottom(0).ZIndex(-2)
+		return
+	}
+	// A window's size, which Douyin signs: it holds back a page of 0x0 (#425).
+	// One pixel of it is in the window, so that it takes no click meant for the
+	// app, and disabled, no Tab.
+	ui.Box(c.Key("bg-web-clip")).Absolute().Top(0).Left(0).Size(1, 1).Clip().ZIndex(-3).Children(func() {
+		ui.WebView(c.Key("bg-web"), w.v).Absolute().Top(0).Left(0).Size(webW, webH).Opacity(0).Disabled(true)
+	})
 }
 
 // touch puts off letting the page go.
@@ -206,7 +246,7 @@ func (w *web) warm() {
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 		defer cancel()
-		w.page(ctx)
+		w.page(ctx, true)
 	}()
 }
 
@@ -250,6 +290,15 @@ if (st.state === "starting") return "wait";
 return "fallback";
 `
 
+// readPageCheckJS is signPageCheckJS for a read that bdms alone signs. Without a
+// login signPage never gets its ticket guard ready, which took such a read to
+// the full page (#425).
+const readPageCheckJS = `
+if (!location.hostname.endsWith("douyin.com") || document.readyState !== "complete") return "wait";
+if (typeof window.bdms !== "object" || window.__mdSignPage && window.__mdSignReady !== true) return "wait";
+return "ready";
+`
+
 // fullPageCheckJS rejects the lightweight signPage so callers that navigated to
 // a full Douyin page (verify, Load, signPage fallback) wait until WebKit commits
 // the real page rather than evaluating against the dying signPage context.
@@ -261,17 +310,17 @@ return typeof window.bdms === "object" ? "ready" : "wait";
 
 const signPageTimeout = 6 * time.Second
 
-// page returns the signing page once its security SDKs are ready. When no page
-// exists yet it loads signPage first, falling back to full douyinHome if the
-// lightweight host cannot initialize ticket-guard signing.
-func (w *web) page(ctx context.Context) (*mygo.Page, error) {
+// page returns the signing page once its security SDKs are ready; with guard,
+// its ticket guard too, which writes and a login's replies take. When no page
+// exists yet it loads signPage first, and goes on to the full douyinHome if the
+// lightweight host cannot initialize what is asked of it.
+func (w *web) page(ctx context.Context, guard bool) (*mygo.Page, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
 	var p *mygo.Page
 	var err error
-	var startedSign bool
-	var wantFull bool
+	var light bool // on signPage, which may not do
 	w.a.call(func() {
 		if err = ctx.Err(); err != nil {
 			return
@@ -279,12 +328,11 @@ func (w *web) page(ctx context.Context) (*mygo.Page, error) {
 		if w.v == nil {
 			if err = w.open(""); err == nil {
 				w.signOnly = true
-				startedSign = true
 				w.v.Page().LoadHTML(signPage, douyinHome)
 			}
 		}
 		if err == nil {
-			wantFull = !w.signOnly
+			light = w.signOnly
 			w.touch()
 			p = w.v.Page()
 		}
@@ -295,40 +343,29 @@ func (w *web) page(ctx context.Context) (*mygo.Page, error) {
 	startAt := time.Now()
 	fallbackAt := startAt.Add(signPageTimeout)
 	for {
-		checkJS := signPageCheckJS
-		if wantFull {
-			checkJS = fullPageCheckJS
+		checkJS := fullPageCheckJS
+		switch {
+		case light && guard:
+			checkJS = signPageCheckJS
+		case light:
+			checkJS = readPageCheckJS
 		}
 		var state any
 		var err error
 		if w.docs.Load() >= w.docWant.Load() {
 			state, err = p.EvalContext(ctx, checkJS)
 		}
-		if err == nil {
-			switch state {
-			case "ready":
-				if pointerWarmJS != "" {
-					// Fails only with the document going, which the script after it finds.
-					_, _ = p.EvalContext(ctx, pointerWarmJS)
-				}
-				return p, nil
-			case "fallback":
-				if startedSign && ctx.Err() == nil {
-					startedSign = false
-					wantFull = true
-					w.a.call(func() {
-						if ctx.Err() == nil {
-							_ = w.open(douyinHome)
-						}
-					})
-				}
+		if err == nil && state == "ready" {
+			if pointerWarmJS != "" {
+				// Fails only with the document going, which the script after it finds.
+				_, _ = p.EvalContext(ctx, pointerWarmJS)
 			}
+			return p, nil
 		}
-		if startedSign && time.Now().After(fallbackAt) && ctx.Err() == nil {
-			startedSign = false
-			wantFull = true
+		if light && (err == nil && state == "fallback" || time.Now().After(fallbackAt)) && ctx.Err() == nil {
+			light = false
 			w.a.call(func() {
-				if ctx.Err() == nil {
+				if ctx.Err() == nil && w.signOnly { // else another script took it there
 					_ = w.open(douyinHome)
 				}
 			})
@@ -350,7 +387,7 @@ func (w *web) Eval(ctx context.Context, js string) ([]byte, error) {
 		return w.evalFn(ctx, js)
 	}
 	defer w.use()()
-	p, err := w.page(ctx)
+	p, err := w.page(ctx, !strings.Contains(js, dy.UnsignedReadJS))
 	if err != nil {
 		return nil, err
 	}
@@ -411,7 +448,7 @@ func (w *web) Load(ctx context.Context, url string, layout bool) error {
 	if err != nil || url == "" || there {
 		return err
 	}
-	_, err = w.page(ctx)
+	_, err = w.page(ctx, true)
 	return err
 }
 

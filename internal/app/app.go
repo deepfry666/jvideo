@@ -6423,6 +6423,7 @@ func (a *app) attachDouyinClient(c *dy.Client) {
 	}
 	a.feed = &page{title: "推荐", next: c.Feed}
 	c.UseLoginInAppFeed(a.appFeedLogin)
+	c.EnableAppComments()
 	a.appFeed = &page{title: "App 推荐", next: c.AppRecommend(), restart: c.AppRecommend}
 	a.picks = picksPage(c, "精选", 0)
 	a.tabPages[0] = a.picks

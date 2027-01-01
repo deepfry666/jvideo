@@ -617,35 +617,43 @@ func TestVerifyHeldBack(t *testing.T) {
 // recorded 2026-11-29: status 0, nothing found, and the verification header.
 const searchHeld = `{"status_code":0,"aweme_list":null,"has_more":0,"cursor":10,"search_nil_info":{"search_nil_type":"verify_check","is_load_more":"first_flush","search_nil_item":"verify_check","text_type":9},"data":[]}`
 
-// A search held back for Douyin's verification is ErrVerify, not a search
-// that found nothing: from the client, without asking the page before it
-// passed (#34), and from the page while it is held back too. Once the page
-// has passed, its results come.
+// A search held back from the client is asked of the page (#425), which answers
+// it with no verification shown, and the next searches straight away. Held back
+// there too it is ErrVerify, and the page is not asked again for a while: 综合,
+// 视频 and the accounts found would each wait for it.
 func TestSearchHeldBack(t *testing.T) {
+	now, direct := time.Unix(1_700_000_000, 0), 0
 	c := &Client{http: &http.Client{Transport: funcRT(func(*http.Request) (*http.Response, error) {
+		direct++
 		h := http.Header{"X-Vc-Bdturing-Parameters": {"eyJ0eXBlIjoidmVyaWZ5In0="}}
 		return &http.Response{StatusCode: 200, Status: "200 OK", Header: h, Body: io.NopCloser(strings.NewReader(searchHeld))}, nil
-	})}, signer: sign.New(ua)}
+	})}, signer: sign.New(ua), nowFunc: func() time.Time { return now }}
 	c.login.Store(&login{cookie: "sessionid=s"})
-	if _, err := c.Search("猫", SearchFilter{})(); !errors.Is(err, ErrVerify) {
+	search := func() ([]Video, error) { return c.Search("猫", SearchFilter{})() }
+	if _, err := search(); !errors.Is(err, ErrVerify) {
 		t.Fatalf("client held back: %v", err)
 	}
 	w := &fakeWeb{replies: []string{reply(searchHeld),
 		reply(`{"status_code":0,"data":[{"aweme_info":{"aweme_id":"7","desc":"猫","video":{"play_addr":{"url_list":["https://x/aweme/v1/play/?7"]}}}}],"has_more":0,"cursor":10}`)}}
 	c.SetWeb(w)
-	if _, err := c.Search("猫", SearchFilter{})(); !errors.Is(err, ErrVerify) || len(w.scripts) != 0 {
-		t.Fatalf("held back, not passed yet: %v, the page asked %d times", err, len(w.scripts))
+	for range 2 {
+		if _, err := search(); !errors.Is(err, ErrVerify) || len(w.scripts) != 1 || c.RepliesOnPage() {
+			t.Fatalf("held back in the page too: %v, the page asked %d times", err, len(w.scripts))
+		}
 	}
-	c.KeepReplyPage() // what the app does once the page passed
-	if _, err := c.Search("猫", SearchFilter{})(); !errors.Is(err, ErrVerify) {
-		t.Fatalf("page held back: %v", err)
-	}
-	vs, err := c.Search("猫", SearchFilter{})()
-	if err != nil || len(vs) != 1 || vs[0].ID != "7" {
-		t.Fatalf("page passed: %v %v", vs, err)
+	if !strings.Contains(w.scripts[0], "innerWidth > 0") { // at 0x0 the captcha fails (#34)
+		t.Fatal("the page is asked before it has a size")
 	}
 	if want, _ := json.Marshal(SearchVerifyPath("猫", SearchFilter{})); !strings.Contains(w.scripts[0], strings.Trim(string(want), `"`)) {
 		t.Fatalf("page asked %q", w.scripts[0])
+	}
+	now = now.Add(searchPagePause)
+	if vs, err := search(); err != nil || len(vs) != 1 || vs[0].ID != "7" || !c.RepliesOnPage() {
+		t.Fatalf("the page answers: %v %v", vs, err)
+	}
+	direct = 0
+	if vs, err := search(); err != nil || len(vs) != 1 || direct != 0 {
+		t.Fatalf("the next search: %v %v, the client asked %d times", vs, err, direct)
 	}
 }
 
@@ -843,7 +851,7 @@ func testGuard(t *testing.T) {
 	}
 	b, _ := json.Marshal(guard{Ticket: "t", TsSign: "ts.2.x", PrivateKey: string(pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: der})),
 		ServerCert: string(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: cert}))})
-	f, err := guardFile()
+	f, err := (&Client{}).guardFilePath()
 	if err == nil {
 		err = writePrivate(f, b)
 	}
@@ -1096,7 +1104,7 @@ func TestRepliesEmptyDirectFallsBackToPage(t *testing.T) {
 
 	// Reset cooldown and test when RefreshGuard succeeds with valid guard, second direct call still returns empty.
 	c.ResetReplyPage()
-	guardRaw, err := os.ReadFile(func() string { f, _ := guardFile(); return f }())
+	guardRaw, err := os.ReadFile(func() string { f, _ := (&Client{}).guardFilePath(); return f }())
 	if err != nil {
 		t.Fatal(err)
 	}
