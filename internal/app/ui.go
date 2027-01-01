@@ -655,10 +655,7 @@ func (a *app) view(c *ui.Context) {
 			if chat := a.liveChat; chat != nil && chat.view != nil {
 				ui.WebView(c.Key("live-web"), chat.view).Absolute().Top(0).Left(0).Size(4, 4).ZIndex(-3)
 			}
-			if a.web.v != nil && a.web.layout && !a.loginOpen { // the login lays it out itself
-				// Laid out for a script, under the app: the rows paint over it.
-				ui.WebView(c.Key("bg-web"), a.web.v).Absolute().Top(0).Left(0).Right(0).Bottom(0).ZIndex(-2)
-			}
+			a.web.show(c)
 			a.mainVideo.background(c, pal.bg)
 			if p.order.hot() {
 				p.order.rank(p, nil, true)

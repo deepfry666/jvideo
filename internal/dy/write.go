@@ -487,6 +487,21 @@ func (c *Client) pageGet(path, query string) ([]byte, error) {
 	return c.pageFetch("GET", path, query)
 }
 
+// UnsignedReadJS marks a script whose read needs bdms alone, as a search does:
+// the page need not hold the login's ticket guard for it, so that the
+// lightweight one will do (Web.Eval).
+const UnsignedReadJS = "/* unsigned read */\n"
+
+// waitForViewJS waits for the page to have a size, which the window gives a
+// hidden one in its next frame. Minimized, it draws none: nothing is asked then,
+// as Douyin signs the size too and holds back a page of 0x0 (#34).
+const waitForViewJS = `
+for (const start = Date.now(); !(innerWidth > 0 && innerHeight > 0);) {
+  if (Date.now() - start >= 1500) return { http: 200, text: "", verify: true };
+  await new Promise(resolve => setTimeout(resolve, 50));
+}
+`
+
 const repliesPath = "/aweme/v1/web/comment/list/reply/"
 
 // pageFetch is pageGet with any method, and no body.
@@ -503,6 +518,9 @@ func (c *Client) pageFetch(method, path, query string) ([]byte, error) {
 	wait, timeout := waitForPageJS, 20*time.Second
 	if path == repliesPath && imSession(c.cookies()) != "" {
 		wait, timeout = waitForPageJS+waitForSigningJS, 30*time.Second
+	}
+	if strings.Contains(path, "/search/") {
+		wait = UnsignedReadJS + wait + waitForViewJS
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), timeout)
 	defer cancel()
@@ -706,7 +724,11 @@ func (c *Client) SetCommentLiked(videoID, cid string, reply, on bool) error {
 	}
 	q := url.Values{"cid": {cid}, "aweme_id": {videoID}, "digg_type": {digg}, "channel_id": {"0"}, "app_name": {"aweme"},
 		"item_type": {"0"}, "level": {level}, "enter_from": {"video_detail"}, "previous_page": {"video_detail"}}
-	return c.post("/aweme/v1/web/comment/digg", q.Encode(), "", form)
+	err := c.post("/aweme/v1/web/comment/digg", q.Encode(), "", form)
+	if err == nil {
+		c.likedComments.Store(c.likedKey(cid), on)
+	}
+	return err
 }
 
 // Watched tells Douyin the user watched the video with the given ID, as its
