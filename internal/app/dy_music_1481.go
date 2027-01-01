@@ -194,6 +194,10 @@ func (a *app) playDyMusic(m dy.Music, s *slot, p *page) {
 	if open == nil {
 		return
 	}
+	if len(m.URLs) == 0 && s != nil && a.c != nil && !s.musicAsked {
+		a.askMusic(s) // App 推荐 names a video's music without its address
+		return
+	}
 	if len(m.URLs) == 0 {
 		a.toast = "这首音乐已下架或没有版权，听不了"
 		return
@@ -237,6 +241,28 @@ func (a *app) playDyMusic(m dy.Music, s *slot, p *page) {
 				audio.Play()
 			}
 			go a.watchDyMusic(pl)
+		})
+	}()
+}
+
+// askMusic asks Douyin where the music of s is, and plays it if s still shows.
+func (a *app) askMusic(s *slot) {
+	s.musicAsked = true
+	client, id := a.c, s.v.Music.ID
+	go func() {
+		m, _, err := client.MusicInfo(id)
+		a.post(func() {
+			if err != nil {
+				log.Printf("douyin: music %s: %v", id, err)
+				s.musicAsked = false
+				a.toast = "音乐没加载出来，请稍后再试"
+				return
+			}
+			s.v.Music.URLs, s.v.Music.Duration = m.URLs, m.Duration
+			s.v.Music.Cover = firstNonEmptyStr(s.v.Music.Cover, m.Cover)
+			if a.mode == modeDouyin && a.shownVideo() == s && a.dyMusic.now == nil {
+				a.playDyMusic(s.v.Music, s, nil)
+			}
 		})
 	}()
 }
@@ -385,7 +411,7 @@ func (a *app) musicChip(c *ui.Context, s *slot, hovered *bool) {
 	playing := pl != nil && pl.slot == s
 	text := musicLine(m)
 	ui.Row(c.Key("music")).Height(22).Margin(-2, 0).Padding(0, 2, 0, 8).Gap(1).Radius(11).AlignItems(ui.Center).
-		Shrink(1).MinWidth(onOff[float32](playing, 86, 64)).MaxWidth(320).Background(ui.RGBA(255, 255, 255, 0.14)).Children(func() {
+		Shrink(1).MinWidth(onOff[float32](playing, 108, 86)).MaxWidth(320).Background(ui.RGBA(255, 255, 255, 0.14)).Children(func() {
 		b := ui.ButtonBase(c.Key("music-play")).Height(22).Gap(5).AlignItems(ui.Center).Shrink(1).MinWidth(0).FocusRing(false).
 			Label(tl(onOff(playing, "停止听配乐", "听配乐"))).Tooltip(rawStr(text))
 		b.Children(func() {
@@ -396,6 +422,13 @@ func (a *app) musicChip(c *ui.Context, s *slot, hovered *bool) {
 		saved := a.musicSaved(m)
 		star := iconButton(c.Key("music-save"), iconStar, 12, onOff(saved, starColor, white), onOff(saved, "取消收藏音乐", "收藏音乐")).Size(22, 22)
 		*hovered = *hovered || b.Hovered() || star.Hovered()
+		if a.c != nil {
+			same := iconButton(c.Key("music-videos"), iconLayers, 12, white, "同音乐作品").Size(22, 22).Tooltip(tl("同音乐作品"))
+			*hovered = *hovered || same.Hovered()
+			if same.Clicked() {
+				a.openMusicVideos(m)
+			}
+		}
 		switch {
 		case star.Clicked():
 			a.toggleMusicSaved(m)
@@ -545,6 +578,9 @@ func (a *app) dyMusicRow(c *ui.Context, p *page, m dy.Music) {
 			} else {
 				a.playDyMusic(m, nil, p)
 			}
+		}
+		if a.c != nil && iconButton(c.Key("videos"), iconLayers, 15, pal.faint, "同音乐作品").Tooltip(tl("同音乐作品")).Clicked() {
+			a.openMusicVideos(m)
 		}
 		saved := a.musicSaved(m)
 		if iconButton(c.Key("save"), iconStar, 15, onOff(saved, starColor, pal.faint), onOff(saved, "取消收藏音乐", "收藏音乐")).Clicked() {
