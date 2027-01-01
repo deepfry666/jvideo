@@ -3120,6 +3120,7 @@ var enText = map[string]string{
 	"红果接口和视频直连":                  "Connect directly to Hongguo APIs and videos",
 	"红果服务初始化失败：%s":               "Hongguo service failed to start: %s",
 	"红果服务未就绪：%s":                 "Hongguo service isn't ready: %s",
+	"红果没有确认，先别重发，稍后看看它有没有出现":     "Hongguo did not confirm it. Don't resend yet; check later whether it shows up",
 	"红果没有确认这条弹幕，先别重发，稍后看看它有没有出现": "Hongguo didn't confirm this danmaku. Don't resend yet; check later whether it shows up",
 	"红果清晰度":                      "Hongguo quality",
 	"红果热搜":                       "Hongguo trending",
