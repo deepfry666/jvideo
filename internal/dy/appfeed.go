@@ -7,8 +7,10 @@ import (
 	"log"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
+	"time"
 
 	"douyin/internal/media"
 
@@ -26,6 +28,7 @@ import (
 // the web /tab/feed/ does not have.
 type appFeed struct {
 	client *osdk.Client
+	room   func(ctx context.Context, roomID, secUID string) (Video, error) // a room on air by its ID, with its web_rid
 
 	mu      sync.Mutex
 	session *osdk.FeedSession
@@ -75,7 +78,7 @@ func (f *appFeed) page(l login, refresh bool) ([]Video, error) {
 		if err != nil {
 			return nil, appFeedError(err, l.signedIn)
 		}
-		if vs := appVideos(p.Items); len(vs) > 0 {
+		if vs := f.videos(p.Items); len(vs) > 0 {
 			return vs, nil
 		}
 		next = s.Next
@@ -123,7 +126,7 @@ func (c *Client) appFeedSource(signedIn bool) (*appFeed, error) {
 	if err != nil {
 		return nil, err
 	}
-	*at = &appFeed{client: sdk}
+	*at = &appFeed{client: sdk, room: c.liveRoomReflowPreview}
 	return *at, nil
 }
 
@@ -155,6 +158,40 @@ func (c *Client) AppRecommend() Pager[Video] {
 	}
 }
 
+// appRoomWait is how long a page waits for its rooms' addresses.
+const appRoomWait = 3 * time.Second
+
+// videos decodes a page's entries. The App may give a live room without the
+// web_rid that its chat, 弹幕 and address on live.douyin.com go by, so that is
+// asked for; a room it is not found for still plays.
+func (f *appFeed) videos(items []omodel.Aweme) []Video {
+	vs := appVideos(items)
+	ctx, cancel := context.WithTimeout(context.Background(), appRoomWait)
+	defer cancel()
+	var wg sync.WaitGroup
+	if f.room == nil {
+		return vs
+	}
+	for _, v := range vs {
+		if v.Live == nil || v.Live.WebRID != "" || v.Live.RoomID == "" {
+			continue
+		}
+		wg.Go(func() {
+			r, err := f.room(ctx, v.Live.RoomID, v.AuthorID)
+			if err != nil {
+				log.Printf("dy: web_rid of live room %s: %v", v.Live.RoomID, err)
+				return
+			}
+			if r.Live == nil {
+				return
+			}
+			v.Live.WebRID, v.Live.OwnerID = r.Live.WebRID, cmp.Or(v.Live.OwnerID, r.Live.OwnerID)
+		})
+	}
+	wg.Wait()
+	return vs
+}
+
 // appVideos decodes the App's entries as the web's lists are (videos), leaving
 // out live rooms without the HLS address their cards play from.
 func appVideos(items []omodel.Aweme) []Video {
@@ -163,6 +200,10 @@ func appVideos(items []omodel.Aweme) []Video {
 		for _, v := range videos([]aweme{webAweme(it)}) {
 			if v.Live != nil && v.Live.HLS == "" {
 				continue
+			}
+			if v.Live != nil && v.Live.RoomID == "" && it.LiveRoom != nil && it.LiveRoom.RoomID != 0 {
+				v.Live.RoomID = strconv.FormatInt(it.LiveRoom.RoomID, 10)
+				v.ID = "live:" + v.Live.RoomID
 			}
 			if v.Live == nil {
 				v.AuthorHandle = it.Author.Handle()
