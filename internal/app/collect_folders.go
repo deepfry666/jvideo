@@ -306,11 +306,13 @@ func (a *app) collectRun(m *collectFolderMenu, job collectJob) {
 			}
 			if added > 0 || (saved && !v.Saved) {
 				a.invalidateSavesFolders()
+				a.markMineDirty("收藏")
 			}
 			switch {
 			case errors.Is(saveErr, dy.ErrNeedLogin) || errors.Is(folderErr, dy.ErrNeedLogin):
 				a.recheckLogin("保存收藏夹")
 			case a.verifyPassport(held, func([]byte) {
+				a.markMineDirty("收藏")
 				if saveErr != nil { // the save landed
 					if !s.v.Saved {
 						s.v.Saved = true

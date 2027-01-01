@@ -472,9 +472,13 @@ func (a *app) relationsFoot(c *ui.Context, l *relationList) {
 // warmLikes asks for 我的喜欢's first page as the account card opens, so its
 // three covers are there before 主页-喜欢 has been entered. It asks only for a
 // page that has nothing yet, nothing in flight and no error: a failed fetch
-// would otherwise be retried every frame the card is open.
+// would otherwise be retried every frame the card is open. Covers gone stale
+// are asked for again.
 func (a *app) warmLikes() {
 	p := a.mine["喜欢"]
+	if a.mineStale("喜欢") && !p.fetching {
+		a.empty(p)
+	}
 	if p == nil || p.next == nil || len(p.list) > 0 || p.fetching || p.done || p.msg != "" {
 		return
 	}

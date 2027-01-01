@@ -236,6 +236,8 @@ type page struct {
 	covers       coverShape   // the shape of the covers Douyin serves this list, which its cards take
 
 	restart func() dy.Pager[dy.Video] // a root's list from the top, as refresh takes it; nil goes on with next
+	dirty   bool                      // a tab of 我的: what it lists changed since it was loaded (#421)
+	seenAt  time.Time                 // and when it was loaded or left, the later of both
 
 	user       *dy.User  // an author's page: their profile atop the videos, once loaded
 	users      []dy.User // a search's: the accounts found, atop the videos
@@ -1427,6 +1429,12 @@ func (a *app) showMine(name string) {
 		if name == "观看历史" && a.pages[0] != p {
 			a.freshHistory()
 		}
+		if a.mineStale(name) {
+			a.empty(p)
+			if p.savesFolders != nil {
+				p.savesFolders.dirty = true
+			}
+		}
 		from := a.mineFrom // a tab of 我的 pressed in it keeps where 我的 came from
 		if !a.isMine(a.cur()) {
 			from = a.pages
@@ -1450,6 +1458,7 @@ func (a *app) backMine() {
 	for _, s := range a.cur().list { // as root does: 我的's videos stop
 		a.release(s)
 	}
+	a.mineLeft(a.pages[0])
 	a.mineFrom = nil
 	a.sheet = nil
 	a.pages = pages
@@ -1780,7 +1789,9 @@ func (a *app) sendWrite(s *slot, busy, on *bool, n *int, send func(string, bool)
 		err := send(id, want)
 		a.post(func() {
 			*busy = false
+			tab := onOff(what == "收藏", "收藏", "喜欢")
 			if err == nil {
+				a.markMineDirty(tab)
 				if *on != want { // pressed again meanwhile
 					a.sendWrite(s, busy, on, n, send, what, want)
 				}
@@ -1793,6 +1804,7 @@ func (a *app) sendWrite(s *slot, busy, on *bool, n *int, send func(string, bool)
 				a.recheckLogin(onOff(want, "", "取消") + what)
 			case a.verifyPassport(err, func([]byte) {
 				turn(on, n, want)
+				a.markMineDirty(tab)
 				a.toast = "验证通过，已" + onOff(want, "", "取消") + what
 			}):
 			}
@@ -2357,10 +2369,12 @@ func (a *app) toggleLater(v dy.Video) {
 						a.later = map[string]bool{}
 					}
 					a.later[v.ID] = on
+					a.markMineDirty("稍后再看")
 					a.toast = onOff(on, "已加入稍后再看", "已移出稍后再看")
 				})
 				return
 			}
+			a.markMineDirty("稍后再看")
 			a.toast = onOff(on, "已加入稍后再看", "已移出稍后再看")
 		})
 	}()
@@ -4340,6 +4354,9 @@ func (a *app) more(p *page) {
 		return
 	}
 	p.fetching = true
+	if len(p.list) == 0 {
+		p.dirty = false // what changes from here on may be missed by this read
+	}
 	next, gen := p.next, p.gen
 	go func() {
 		vs, err := next()
@@ -4377,6 +4394,9 @@ func (a *app) more(p *page) {
 			}
 			p.msg, p.done, p.verified, p.verifyHold = "", len(vs) == 0, false, false
 			prevLen := len(p.list)
+			if prevLen == 0 {
+				p.seenAt = a.clockNow()
+			}
 			existing := make(map[string]bool, len(p.list))
 			for _, s := range p.list {
 				if s.v.ID != "" {
@@ -4681,6 +4701,7 @@ func (a *app) root(r *page) {
 	switched := a.pages[0] != r
 	pages := []*page{r}
 	if switched {
+		a.mineLeft(a.pages[0])
 		if a.stacks == nil {
 			a.stacks = map[*page][]*page{}
 		}
@@ -4727,6 +4748,7 @@ func (a *app) empty(p *page) {
 	p.verified = false
 	p.emptyBatches = 0
 	p.skipRun = 0
+	p.seenAt = time.Time{}
 	for _, s := range p.list {
 		a.release(s)
 	}
