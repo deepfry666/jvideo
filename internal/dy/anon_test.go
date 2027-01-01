@@ -85,7 +85,7 @@ func TestNewCorruptCookiesBackup(t *testing.T) {
 			setIsolatedConfigDir(t)
 			calls := blockDefaultNetwork(t)
 
-			p, err := cookieFile()
+			p, err := (&Client{}).cookieFilePath()
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -130,7 +130,7 @@ func TestNewCorruptCookiesBackup(t *testing.T) {
 func TestNewReadErrorDoesNotDeleteOrRename(t *testing.T) {
 	setIsolatedConfigDir(t)
 	blockDefaultNetwork(t)
-	p, err := cookieFile()
+	p, err := (&Client{}).cookieFilePath()
 	if err != nil {
 		t.Fatal(err)
 	}

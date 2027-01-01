@@ -14,7 +14,6 @@ import (
 	"fmt"
 	"net/http"
 	"os"
-	"path/filepath"
 	"time"
 )
 
@@ -33,38 +32,38 @@ type guard struct {
 	TsSign     string `json:"ts_sign"`
 	PrivateKey string `json:"private_key"` // PEM, PKCS #8
 	ServerCert string `json:"server_cert"` // PEM
+	Session    string `json:"session"`     // imSession of the login it is of, "" from before 2027
 }
 
 var errNoGuard = errors.New("dy: no ticket guard material")
 
-// guardFile is where RefreshGuard saves the material, beside the cookies.
-func guardFile() (string, error) {
-	f, err := cookieFile()
+// loadGuard is the material RefreshGuard saved beside the cookies.
+func (c *Client) loadGuard() (g guard, err error) {
+	file, err := c.guardFilePath()
 	if err != nil {
-		return "", err
-	}
-	return filepath.Join(filepath.Dir(f), "guard.json"), nil
-}
-
-// guardHeaders signs a request to path, at now, as the page would.
-func guardHeaders(path string, now time.Time) (http.Header, error) {
-	file, err := guardFile()
-	if err != nil {
-		return nil, err
+		return g, err
 	}
 	raw, err := os.ReadFile(file)
 	if errors.Is(err, os.ErrNotExist) {
-		return nil, errNoGuard
+		return g, errNoGuard
 	}
 	if err != nil {
-		return nil, err
+		return g, err
 	}
-	var g guard
 	if err := json.Unmarshal(raw, &g); err != nil {
-		return nil, err
+		return g, err
 	}
 	if g.Ticket == "" || g.TsSign == "" {
-		return nil, errNoGuard
+		return g, errNoGuard
+	}
+	return g, nil
+}
+
+// guardHeaders signs a request to path, at now, as the page would.
+func (c *Client) guardHeaders(path string, now time.Time) (http.Header, error) {
+	g, err := c.loadGuard()
+	if err != nil {
+		return nil, err
 	}
 	return g.sign(path, now)
 }

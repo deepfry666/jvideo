@@ -10,6 +10,7 @@ import (
 	"runtime"
 	"slices"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -127,6 +128,17 @@ func (a *app) call(fn func()) {
 	<-done
 }
 
+// douyinWebRules keep the page from loading video and sound, which the app plays
+// itself: 首页 would decode its previews out of sight (#426). Codes, captchas
+// and Douyin's security scripts load as ever.
+var douyinWebRules = sync.OnceValues(func() (*mygo.ContentRules, error) {
+	return mygo.CompileContentRules("mydouyin-web-media", `[
+		{"trigger":{"url-filter":".*","resource-type":["media"]},"action":{"type":"block"}},
+		{"trigger":{"url-filter":"^https?://[^/]*douyinvod\\.com/"},"action":{"type":"block"}},
+		{"trigger":{"url-filter":"^https?://pull-"},"action":{"type":"block"}}
+	]`)
+})
+
 // open makes the page at url, unless there is one: there it goes to url.
 func (w *web) open(url string) error {
 	if w.closed {
@@ -149,6 +161,11 @@ func (w *web) open(url string) error {
 	}
 	wv2.PrepareRuntime()
 	opts := mygo.PageOptions{UserAgentSuffix: safariUA, Session: w.session.Load(), PreloadScript: pointerSeenJS}
+	if rules, err := douyinWebRules(); err != nil {
+		log.Printf("douyin: the hidden page may load videos: %v", err)
+	} else {
+		opts.ContentRules = []*mygo.ContentRules{rules}
+	}
 	v, err := newWebView(w.a.win, mygo.WebViewOptions{URL: url, Page: opts})
 	if err != nil {
 		return err

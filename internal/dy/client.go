@@ -64,6 +64,7 @@ type Client struct {
 	// returned ErrVerify so SearchGeneralElseVideos goes straight to /search/item/
 	// instead of repeatedly poking the more strictly rate-limited general endpoint.
 	generalVerifyUntil  atomic.Int64
+	watchedPageUntil    atomic.Int64 // a UnixNano time: videos watched are told from the page alone till then (Watched)
 	searchPageAfter     atomic.Int64 // a UnixNano time: the page was held back from a search till then (getSearch)
 	replyCooldown       time.Duration
 	nowFunc             func() time.Time
@@ -909,15 +910,6 @@ func (c *Client) guardFilePath() (string, error) {
 		return "", err
 	}
 	return filepath.Join(dir, "guard.json"), nil
-}
-
-// cookieFile is where the login's cookies are kept, as the app's page has them.
-func cookieFile() (string, error) {
-	dir, err := defaultConfigDir()
-	if err != nil {
-		return "", err
-	}
-	return filepath.Join(dir, "cookies.json"), nil
 }
 
 // SignedIn reports whether the client holds a saved user login session.
@@ -3197,7 +3189,7 @@ func (c *Client) webReplies(videoID, commentID, target string, cursor int, page 
 		q += "&insert_ids=" + url.QueryEscape(target)
 	}
 	if !page {
-		h, err := guardHeaders(path, c.now())
+		h, err := c.guardHeaders(path, c.now())
 		if err != nil {
 			return r, err
 		}
@@ -3213,7 +3205,7 @@ func (c *Client) webReplies(videoID, commentID, target string, cursor int, page 
 			}
 			break
 		}
-		h, err := guardHeaders(path, c.now())
+		h, err := c.guardHeaders(path, c.now())
 		if err == nil {
 			if b, err = c.call("GET", path, q, "", h); err != nil {
 				if !errors.Is(err, ErrVerify) || c.web == nil {

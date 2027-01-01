@@ -73,7 +73,7 @@ func TestLogoutBlocksLateSyncCookies(t *testing.T) {
 	if got := c.cookies().cookie; got != "" {
 		t.Fatalf("late SyncCookies restored memory login: %q", got)
 	}
-	file, err := cookieFile()
+	file, err := (&Client{}).cookieFilePath()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -104,7 +104,7 @@ func TestLogoutBlocksSubsequentSyncCookies(t *testing.T) {
 	if got := c.cookies().cookie; got != "" {
 		t.Fatalf("SyncCookies after Logout restored memory login: %q", got)
 	}
-	file, err := cookieFile()
+	file, err := (&Client{}).cookieFilePath()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -125,7 +125,7 @@ func TestLogoutRemoveErrorStillClearsMemory(t *testing.T) {
 	if err := c.SaveCookies(oldCookies); err != nil {
 		t.Fatal(err)
 	}
-	file, err := cookieFile()
+	file, err := (&Client{}).cookieFilePath()
 	if err != nil {
 		t.Fatal(err)
 	}

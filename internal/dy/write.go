@@ -7,7 +7,9 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"log"
+	"net/http"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -646,6 +648,16 @@ return { ticket: sd.ticket, ts_sign: sd.ts_sign, private_key: cd.ec_privateKey, 
 	if err := json.Unmarshal(b, &g); err != nil || g.Ticket == "" || g.PrivateKey == "" || g.ServerCert == "" {
 		return errors.New("抖音页面里没有签名素材，可能没登录")
 	}
+	if cs, err := c.web.Cookies(); err == nil {
+		for _, k := range cs {
+			if k.Name == "sessionid" {
+				g.Session = imSession(login{cookie: "sessionid=" + k.Value})
+			}
+		}
+	}
+	if b, err = json.Marshal(g); err != nil {
+		return err
+	}
 	file, err := c.guardFilePath()
 	if err != nil {
 		return err
@@ -736,16 +748,97 @@ func (c *Client) SetCommentLiked(videoID, cid string, reply, on bool) error {
 // recommend feed brings back what was watched here (2026-11-19).
 // authorUID is the author's numeric ID (Video.AuthorUID), awemeType its
 // Video.AwemeType.
+//
+// The client tells it itself while it holds the login's ticket guard, so that
+// no page is made for it, as each time the window loses focus (#426). The page's
+// own scripts bind neither of the two requests to the device, unlike a like or a
+// comment. Refused once, it is the page's to tell for a while.
 func (c *Client) Watched(id, authorUID string, awemeType int) error {
 	q := url.Values{"author_id": {authorUID}, "aweme_id": {id}}
-	if err := c.sendOpt("/aweme/v1/web/history/write/", "", q.Encode(), form, 3, false, false); err != nil {
+	stats := url.Values{"aweme_type": {strconv.Itoa(awemeType)}, "item_id": {id}, "play_delta": {"1"}, "source": {"0"}}
+	direct := c.now().UnixNano() >= c.watchedPageUntil.Load()
+	if direct {
+		err := c.postGuarded(historyWritePath, q.Encode())
+		if err == nil {
+			_, _ = c.call("POST", "/aweme/v2/web/aweme/stats/", "", stats.Encode())
+			return nil
+		}
+		if !errors.Is(err, errNoGuard) {
+			log.Printf("dy: %v; the page tells what was watched", err)
+			c.watchedPageUntil.Store(c.now().Add(watchedPageFor).UnixNano())
+		}
+	}
+	if err := c.sendOpt(historyWritePath, "", q.Encode(), form, 3, false, false); err != nil {
 		return err
 	}
 	// Best effort, once: Douyin answers most videos' play with nothing, its
 	// own page's too (2026-11-19, 3 of 4 from www.douyin.com, fetch and XHR).
-	q = url.Values{"aweme_type": {strconv.Itoa(awemeType)}, "item_id": {id}, "play_delta": {"1"}, "source": {"0"}}
-	c.sendOpt("/aweme/v2/web/aweme/stats/", "", q.Encode(), form, 1, false, false)
+	c.sendOpt("/aweme/v2/web/aweme/stats/", "", stats.Encode(), form, 1, false, false)
+	if who := imSession(c.cookies()); direct && who != "" {
+		if g, err := c.loadGuard(); err == nil && g.Session == who {
+			return nil
+		}
+		if c.RefreshGuard() != nil { // while the page is there: the next ones go without it
+			c.watchedPageUntil.Store(c.now().Add(watchedPageFor).UnixNano())
+		}
+	}
 	return nil
+}
+
+const historyWritePath = "/aweme/v1/web/history/write/"
+
+// watchedPageFor is how long the page tells what was watched after Douyin
+// refused the client.
+const watchedPageFor = 30 * time.Minute
+
+// postGuarded posts body to path of the write host from the client, signed with
+// the login's own ticket guard; it is errNoGuard without that. Only for what the
+// page sends without x-tt-session-dtrait: Douyin logs out a login whose like or
+// comment comes without it (waitForSigningJS).
+func (c *Client) postGuarded(path, body string) error {
+	l := c.requestCookies()
+	g, err := c.loadGuard()
+	if err != nil {
+		return err
+	}
+	if !l.signedIn || g.Session == "" || g.Session != imSession(l) {
+		return errNoGuard
+	}
+	h, err := g.sign(path, c.now())
+	if err != nil {
+		return err
+	}
+	q := baseQuery + "&msToken=" + url.QueryEscape(firstNonEmpty(l.msToken, randString(107, token)))
+	q += "&a_bogus=" + url.QueryEscape(c.signer.Sign(q, body))
+	req, err := http.NewRequest(http.MethodPost, writeHost+path+"?"+q, strings.NewReader(body))
+	if err != nil {
+		return err
+	}
+	req.Header = h
+	req.Header.Set("Content-Type", form)
+	req.Header.Set("User-Agent", ua)
+	req.Header.Set("Origin", "https://www.douyin.com")
+	req.Header.Set("Referer", "https://www.douyin.com/")
+	req.Header.Set("Accept", "application/json, text/plain, */*")
+	req.Header.Set("Cookie", l.cookie)
+	if l.uifid != "" {
+		req.Header.Set("uifid", l.uifid)
+		req.Header.Set("x-tt-argus", "1")
+	}
+	resp, err := c.http.Do(req)
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+	b, err := io.ReadAll(resp.Body)
+	if err != nil {
+		return err
+	}
+	if resp.StatusCode != http.StatusOK {
+		return fmt.Errorf("dy: %s HTTP %d", path, resp.StatusCode)
+	}
+	var r status
+	return decodeReply(path, b, nil, &r)
 }
 
 func b2i(b bool) int {

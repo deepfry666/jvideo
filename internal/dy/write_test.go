@@ -194,7 +194,7 @@ func TestSaveCookiesSkipsUnchangedWrite(t *testing.T) {
 	if err := c.SaveCookies(cs); err != nil {
 		t.Fatal(err)
 	}
-	file, err := cookieFile()
+	file, err := (&Client{}).cookieFilePath()
 	if err != nil {
 		t.Fatal(err)
 	}

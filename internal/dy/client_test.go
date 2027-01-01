@@ -851,7 +851,7 @@ func testGuard(t *testing.T) {
 	}
 	b, _ := json.Marshal(guard{Ticket: "t", TsSign: "ts.2.x", PrivateKey: string(pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: der})),
 		ServerCert: string(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: cert}))})
-	f, err := guardFile()
+	f, err := (&Client{}).guardFilePath()
 	if err == nil {
 		err = writePrivate(f, b)
 	}
@@ -1104,7 +1104,7 @@ func TestRepliesEmptyDirectFallsBackToPage(t *testing.T) {
 
 	// Reset cooldown and test when RefreshGuard succeeds with valid guard, second direct call still returns empty.
 	c.ResetReplyPage()
-	guardRaw, err := os.ReadFile(func() string { f, _ := guardFile(); return f }())
+	guardRaw, err := os.ReadFile(func() string { f, _ := (&Client{}).guardFilePath(); return f }())
 	if err != nil {
 		t.Fatal(err)
 	}
