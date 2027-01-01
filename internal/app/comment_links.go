@@ -52,6 +52,8 @@ func (a *app) openDouyinLink(raw string) bool {
 	if m := dyVideoLink.FindStringSubmatch(u.Path + "?" + u.RawQuery); m != nil {
 		if a.c != nil {
 			a.openVideoByID(m[1], a.c.Video)
+		} else {
+			a.toast = "抖音尚未连接，请稍后重试"
 		}
 		return true
 	}

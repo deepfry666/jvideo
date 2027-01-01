@@ -6213,6 +6213,9 @@ func (a *app) search(q string) {
 	if q = strings.TrimSpace(q); q != "" {
 		a.cancelSuggestions()
 		a.query = q
+		if a.openSearchedLink(q) {
+			return
+		}
 		if a.hub != nil {
 			a.hub.RecordSearch(q, a.shortVideoSource())
 		}
