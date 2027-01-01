@@ -1,6 +1,8 @@
 package app
 
 var enTextDyMusic1481 = map[string]string{
+	"同音乐作品":        "Videos with this music",
+	"%s 人使用":       "Used in %s posts",
 	"听配乐":          "Play this music",
 	"停止听配乐":        "Stop this music",
 	"收藏音乐":         "Save music",

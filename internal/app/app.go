@@ -50,6 +50,7 @@ type slot struct {
 	err         error
 	liveFreshAt time.Time // when LiveRoom last refreshed this live slot's streams
 	liveFrom    int       // the first of liveCandidates to open: those before showed no picture
+	musicAsked  bool      // Douyin was asked where its music is (askMusic)
 	saved       string    // what saving to Downloads came to: "" before the click
 
 	liking, saving bool // a like or a save of it on its way to Douyin
@@ -260,6 +261,7 @@ type page struct {
 	query        string          // a Douyin search's keyword, which its 综合/视频 select searches anew (#358)
 	savesFolders *dySavesFolders // 收藏's custom folders filter bar (#1097)
 	music        *dyMusicList    // the music saved, in place of the videos (#1481)
+	musicOf      *dyMusicVideos  // the header of 同音乐作品 (#428)
 }
 
 // stageHUD tracks auto-hide state for the video stage overlays (controls,

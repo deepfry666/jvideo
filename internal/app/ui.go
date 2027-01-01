@@ -857,6 +857,8 @@ func (a *app) pageBody(c *ui.Context, p *page, beside bool) {
 			}
 		case p.dramaMeta != nil:
 			a.dyDramaEpisodeHeader(c, p)
+		case p.musicOf != nil:
+			a.musicVideosHeader(c, p)
 		case len(p.users) > 0:
 			a.usersRow(c.Key("users"), p.users, liveUsers(p.users))
 		}
@@ -1636,6 +1638,10 @@ func (a *app) grid(c *ui.Context, p *page) {
 				ui.Text(c, tl(text)).FontSize(12.5).TextColor(pal.faint)
 				if p.needsLogin() && ui.Button(c.Key("grid-login"), tl("登录抖音")).Clicked() {
 					a.openLogin()
+				}
+				if p.musicOf != nil && p.msg != "" && !p.verifying && ui.Button(c.Key("grid-retry"), tl("重试")).Clicked() {
+					p.msg = ""
+					a.more(p)
 				}
 			})
 			return
@@ -3082,6 +3088,22 @@ func (a *app) controls(c *ui.Context, s *slot, at time.Duration, w, alpha float3
 			})
 			if single && s.v.Music.ID != "" { // always in 更多, which windowButtons draws
 				extra = append(extra, func() {
+					if a.c == nil {
+						return
+					}
+					b := ui.ButtonBase(c.Key("music-videos")).Height(28).PaddingX(6).Gap(6).Radius(8).AlignItems(ui.Center).FocusRing(false).Label(tl("同音乐作品"))
+					if b.Hovered() {
+						b.Background(ui.RGBA(255, 255, 255, 0.1))
+					}
+					b.Children(func() {
+						ui.Icon(c, iconLayers).Size(14, 14).TextColor(white)
+						ui.Text(c, tl("同音乐作品")).FontSize(12.5).TextColor(white).SingleLine()
+					})
+					if b.Clicked() {
+						a.barMoreOpen = false
+						a.openMusicVideos(s.v.Music)
+					}
+				}, func() {
 					if toggleChip(c.Key("music-tag"), "音乐标签", !a.hideMusic).Clicked() {
 						a.hideMusic = !a.hideMusic
 					}

@@ -70,6 +70,9 @@ type Client struct {
 	anonCooldown        time.Duration
 	downloadIdleTimeout time.Duration
 
+	musicVisitorMu    sync.Mutex
+	musicVisitorLogin login // who a music's page is read as without a login (musicVisitor)
+
 	liveTTWIDMu  sync.Mutex
 	liveTTWID    string
 	liveTTWIDExp time.Time
