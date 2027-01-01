@@ -1754,7 +1754,7 @@ func (a *app) hgShowEpisode(h *hgApp, hp *hgPlayer, ep hg.Episode, o hgOpened, r
 	hp.finished = false
 
 	startPos := resume
-	if hg.PlayedThrough(startPos, hp.duration()) {
+	if hg.StartsOver(startPos, hp.duration()) {
 		startPos = 0
 	}
 	hp.applySpeed(a.rateOf(modeHongguo))
