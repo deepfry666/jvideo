@@ -1120,7 +1120,7 @@ func (a *app) destroyTray() {
 	tray := a.tray
 	a.tray = nil
 	a.trayDMCount = 0
-	a.trayDMEnglish = false
+	a.trayDMLang = ""
 	a.trayDMOnly = false
 	tray.Destroy()
 }
@@ -1138,8 +1138,8 @@ func (a *app) refreshTrayMenu() {
 	if a.tray == nil || a.quitting {
 		return
 	}
-	n, english := a.trayDMUnread(), uiEnglish.Load()
-	if n != a.trayDMCount || n > 0 && english != a.trayDMEnglish {
+	n, lang := a.trayDMUnread(), uiLang()
+	if n != a.trayDMCount || n > 0 && lang != a.trayDMLang {
 		if (n > 0) != (a.trayDMCount > 0) {
 			icon := trayPNG
 			if n > 0 {
@@ -1150,7 +1150,7 @@ func (a *app) refreshTrayMenu() {
 			}
 		}
 		a.tray.SetToolTip(a.trayToolTip())
-		a.trayDMCount, a.trayDMEnglish = n, english
+		a.trayDMCount, a.trayDMLang = n, lang
 	}
 }
 

@@ -135,6 +135,7 @@ type Profile[Enhance, TTS, Subtitle any] struct {
 	FQPageAnimation      string    `json:"fqPageAnimation,omitempty"`
 	FQPageMode           string    `json:"fqPageMode,omitempty"`
 	FQSpineStyle         string    `json:"fqSpineStyle,omitempty"`
+	FQTraditional        bool      `json:"fqTraditional,omitempty"` // 正文转为繁体 (#429)
 	FQTapTurn            string    `json:"fqTapTurn,omitempty"`
 	FQCommentsLayout     string    `json:"fqCommentsLayout,omitempty"` // "", "modal", "docked"
 	FQParaBubbles        *bool     `json:"fqParaBubbles,omitempty"`    // nil or true shows inline paragraph comment bubbles
@@ -157,7 +158,7 @@ type Profile[Enhance, TTS, Subtitle any] struct {
 	SubtitleSize         float32   `json:"subtitleSize,omitempty"`        // 字幕大小, a scale of subSizes; 0 for 标准
 	AISub                *Subtitle `json:"aiSub,omitempty"`               // AI 实时字幕用户自填接口配置
 	AISubAuto            bool      `json:"aiSubAuto,omitempty"`           // 无自带字幕时自动启用 AI 字幕
-	Lang                 string    `json:"lang,omitempty"`                // 界面语言: "" for Chinese, "en" for English (#228)
+	Lang                 string    `json:"lang,omitempty"`                // 界面语言: "" for Simplified Chinese, "zh-Hant" for Traditional (#429), "en" for English (#228)
 	SeeThrough           float64   `json:"seeThrough,omitempty"`          // the pinned window's and 小窗's 透明度, 0 to maxSeeThrough
 	PipShape             string    `json:"pipShape,omitempty"`            // 小窗方向: "" follows the picture, "portrait" or "landscape" (#371)
 	CloseAction          string    `json:"closeAction,omitempty"`         // "", "ask", "tray", or "quit"

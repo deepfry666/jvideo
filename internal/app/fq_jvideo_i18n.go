@@ -5,6 +5,9 @@ package app
 func init() {
 	for zh, en := range map[string]string{
 		"免费小说搜索、书架与续读、目录书签与听书": "Free novel search, bookshelf and resume, contents, bookmarks and read-aloud",
+		"正文转为繁体":   "Traditional Chinese text",
+		"正文转为繁体开关": "Traditional Chinese text switch",
+		"番茄小说、微信读书等的章节标题与正文以繁体字显示": "Show chapter titles and text in Traditional characters in Fanqie, WeRead and the like",
 		"Jvideo · 番茄":    "Jvideo · Fanqie",
 		"番茄小说服务未就绪":      "Fanqie service isn't ready",
 		"正在准备番茄小说官网登录页…": "Preparing Fanqie Novel web sign-in page…",

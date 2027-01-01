@@ -18,6 +18,7 @@ Jvideo 由本仓库独立维护。它在 2026-12-03 从 [margbug01/MyDouyin](htt
 | `internal/weread` | 微信读书网页接口（登录、书架、搜索、正文、进度、书评） | 依据上游早期的原生实现和现在的 `internal/plugin/builtin/weread` 插件改写；上游修协议时对照插件的 `api.ts` / `chapter.ts` / `crypto.ts` 手工移植 |
 | `internal/app/wr_*.go` | 微信读书界面 | Jvideo 独有。`wr_reader.go` 把书作为外部书源接进番茄阅读器，其中 `plugin*` 名称是 `fq_*.go` 里上游代码要调用的，不要改名 |
 | `internal/app` | 界面与交互 | 已与上游大幅分化，只挑修复移植 |
+| `internal/hant` | 简体转繁体，界面和阅读器共用 | 与上游保持一致；词典由 `gen.go` 从 OpenCC 生成 |
 | `internal/installer`、`cmd/jvideo-setup` | Windows 安装器 | Jvideo 独有 |
 
 ## 上游雷达
@@ -129,7 +130,7 @@ fork 和原作者、margbug01 的仓库在同一个 GitHub fork 网络里，提�
 ## 许可证
 
 Jvideo 以 Apache-2.0 发布。`LICENSE` 里的 `Copyright 2026 margbug01`、`internal/sign` 注明的
-Evil0ctal/Douyin_TikTok_Download_API 出处、两个依赖 fork 里原作者的 LICENSE 都**必须保留**；可以追加自己的版权行。
+Evil0ctal/Douyin_TikTok_Download_API 出处、两个依赖 fork 里原作者的 LICENSE、`NOTICE` 里 OpenCC 词典（`internal/hant`）的说明都**必须保留**；可以追加自己的版权行。
 
 ## 定期事项
 
