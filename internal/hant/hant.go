@@ -37,11 +37,12 @@ var load = sync.OnceValue(func() *tables {
 		}
 	}
 	for line := range strings.Lines(phrasesTxt) {
-		n := len(line) / 2 // the line's end is the odd byte
+		line = strings.TrimRight(line, "\r\n") // Git may check it out with either end on Windows
+		n := len(line) / 2
 		first, _ := utf8.DecodeRuneInString(line)
-		t.phrases[line[:n]] = line[n : 2*n]
+		t.phrases[line[:n]] = line[n:]
 		t.longest[first] = max(t.longest[first], n)
-		to := []rune(line[n : 2*n])
+		to := []rune(line[n:])
 		for i, from := range []rune(line[:n]) {
 			if from != to[i] {
 				t.back[to[i]] = from
