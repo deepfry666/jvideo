@@ -178,6 +178,7 @@ func (a *app) fqLoadSettings(s settings) {
 	a.fqPageAnimation = fqChoiceValue(fqPageAnimations, s.FQPageAnimation)
 	a.fqPageMode = normalizeFQPageMode(s.FQPageMode)
 	a.fqSpineStyle = normalizeFQSpineStyle(s.FQSpineStyle)
+	a.fqTraditional = s.FQTraditional
 	a.fqTapTurn = normalizeFQTapTurn(s.FQTapTurn)
 	a.fqCommentScalePct = normalizeFQCommentScale(s.FQCommentScale)
 	a.settingsSave.fqCommentsLayout = normalizeFQCommentsLayout(s.FQCommentsLayout)
@@ -229,6 +230,7 @@ func (a *app) fqPutSettings(s *settings) {
 	s.FQPageAnimation = a.fqPageAnimation
 	s.FQPageMode = onOff(mode == fqDefaultPageMode, "", mode)
 	s.FQSpineStyle = onOff(spine == fqDefaultSpineStyle, "", spine)
+	s.FQTraditional = a.fqTraditional
 	s.FQTapTurn = onOff(tapTurn == fqDefaultTapTurn, "", tapTurn)
 	s.FQCommentsLayout = onOff(layout == fqDefaultCommentsLayout, "", layout)
 	scale := normalizeFQCommentScale(a.fqCommentScalePct)
@@ -267,6 +269,7 @@ func fqSettingsEqual(s, other settings) bool {
 		s.FQReaderFont == other.FQReaderFont && s.FQPageAnimation == other.FQPageAnimation &&
 		normalizeFQPageMode(s.FQPageMode) == normalizeFQPageMode(other.FQPageMode) &&
 		normalizeFQSpineStyle(s.FQSpineStyle) == normalizeFQSpineStyle(other.FQSpineStyle) &&
+		s.FQTraditional == other.FQTraditional &&
 		normalizeFQTapTurn(s.FQTapTurn) == normalizeFQTapTurn(other.FQTapTurn) &&
 		normalizeFQCommentsLayout(s.FQCommentsLayout) == normalizeFQCommentsLayout(other.FQCommentsLayout) &&
 		normalizeFQCommentScale(s.FQCommentScale) == normalizeFQCommentScale(other.FQCommentScale) &&

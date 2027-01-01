@@ -2166,9 +2166,9 @@ func (a *app) settingsBody(c *ui.Context) {
 				})
 			})
 			row("界面语言 · Language", "界面菜单与提示文字语言", func() {
-				wasEn := uiEnglish.Load()
+				was := uiLang()
 				langSegmented(c)
-				if uiEnglish.Load() != wasEn {
+				if uiLang() != was {
 					a.refreshTrayMenu()
 				}
 			})

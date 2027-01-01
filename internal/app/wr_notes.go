@@ -162,7 +162,7 @@ func (a *app) readerNotesSection(c *ui.Context, rd *fqReaderState, rp fqReaderPa
 					FocusRing(false).Label(rawStr(fqFirstNonEmpty(note.Text, note.Note)))
 				jump.Children(func() {
 					if note.Text != "" {
-						rawText(c, note.Text).FontSize(12).LineHeight(1.42).TextColor(rp.text).MaxLines(3)
+						rawText(c, rd.text(note.Text)).FontSize(12).LineHeight(1.42).TextColor(rp.text).MaxLines(3)
 					}
 					if note.Note != "" {
 						rawText(c, note.Note).FontSize(11.5).LineHeight(1.38).TextColor(rp.accent).MaxLines(4)

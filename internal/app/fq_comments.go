@@ -159,13 +159,13 @@ type fqReaderCommentsState struct {
 	allParas  bool
 	authAlert bool
 
-	summary        *fq.ChapterCommentSummary
-	summaryItemID  string
-	summaryLoading bool
-	summaryErr     string
-	summaryGen     int
-	bubbleCache    map[int]fqParaBubbleText
-	bubbleCacheEng bool
+	summary         *fq.ChapterCommentSummary
+	summaryItemID   string
+	summaryLoading  bool
+	summaryErr      string
+	summaryGen      int
+	bubbleCache     map[int]fqParaBubbleText
+	bubbleCacheLang string
 
 	paraThread fqCommentThread
 	chapThread fqCommentThread
@@ -910,10 +910,10 @@ func (a *app) fqReaderCommentsBarButton(c *ui.Context, f *fqApp, rd *fqReaderSta
 }
 
 func (cs *fqReaderCommentsState) paraBubbleText(paraIdx, count int) fqParaBubbleText {
-	eng := uiEnglish.Load()
-	if cs.bubbleCache == nil || cs.bubbleCacheEng != eng {
+	lang := uiLang()
+	if cs.bubbleCache == nil || cs.bubbleCacheLang != lang {
 		cs.bubbleCache = make(map[int]fqParaBubbleText)
-		cs.bubbleCacheEng = eng
+		cs.bubbleCacheLang = lang
 	}
 	if cached, ok := cs.bubbleCache[paraIdx]; ok && cached.count == count {
 		return cached

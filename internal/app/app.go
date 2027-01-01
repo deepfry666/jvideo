@@ -493,7 +493,7 @@ type app struct {
 	dmLaunch        string
 	dmNotify        func(mygo.NotificationOptions)
 	trayDMCount     int
-	trayDMEnglish   bool
+	trayDMLang      string
 	trayDMOnly      bool
 
 	favoriteStickers *dmStickerPage
@@ -892,6 +892,7 @@ type app struct {
 	fqPageAnimation      string
 	fqPageMode           string // "", "scroll", "paged", "double"
 	fqSpineStyle         string
+	fqTraditional        bool   // 正文转为繁体 (#1866)
 	fqTapTurn            string // "", "off", "lr", "lcr"
 	fqCacheLimitMB       int    // default 100 (0..2048); paired with fqCacheLimitSet
 	fqCacheLimitSet      bool   // true once explicitly configured (keeps 0 distinct from default)
