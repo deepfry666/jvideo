@@ -358,6 +358,16 @@ func (e WatchEntry) HasWatched(id string, index int) bool {
 type historyFile struct {
 	Entries []WatchEntry         `json:"entries"`
 	Hidden  map[string]time.Time `json:"hidden,omitempty"`
+
+	WatchTime watchTime `json:"watchTime,omitzero"`
+}
+
+// watchTime is how long episodes played here (#1903): in all, and on Day, the
+// last local date one did.
+type watchTime struct {
+	Day   string        `json:"day"`
+	Today time.Duration `json:"today"`
+	Total time.Duration `json:"total"`
 }
 
 type HistoryStore struct {
@@ -374,6 +384,8 @@ type HistoryStore struct {
 	saving   bool
 	saveDone chan struct{}
 	writeFn  func(path string, data []byte) error
+
+	watched watchTime
 }
 
 func NewHistoryStore(path string) (*HistoryStore, error) {
@@ -419,7 +431,34 @@ func NewHistoryStore(path string) (*HistoryStore, error) {
 	for id, at := range payload.Hidden {
 		s.hidden[id] = at
 	}
+	s.watched = payload.WatchTime
 	return s, nil
+}
+
+// AddWatchTime counts d more of an episode played. It goes to disk with the
+// progress saved every few seconds of playback, or at Flush.
+func (s *HistoryStore) AddWatchTime(d time.Duration) {
+	if d <= 0 {
+		return
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if day := s.now().Format(time.DateOnly); s.watched.Day != day {
+		s.watched.Day, s.watched.Today = day, 0
+	}
+	s.watched.Today += d
+	s.watched.Total += d
+	s.dirty = true
+}
+
+// WatchTime is how long episodes played here today, and in all.
+func (s *HistoryStore) WatchTime() (today, total time.Duration) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	if s.watched.Day == s.now().Format(time.DateOnly) {
+		today = s.watched.Today
+	}
+	return today, s.watched.Total
 }
 
 func (s *HistoryStore) RecordProgress(series Series, ep Episode, pos time.Duration) error {
@@ -778,12 +817,13 @@ func (s *HistoryStore) flushOnce() error {
 		entries = append(entries, cloneWatchEntry(entry))
 	}
 	hidden := maps.Clone(s.hidden)
+	watched := s.watched
 	s.dirty = false
 	writeFn := s.writeFn
 	s.mu.Unlock()
 
 	sortEntriesNewestFirst(entries)
-	data, err := json.Marshal(historyFile{Entries: entries, Hidden: hidden})
+	data, err := json.Marshal(historyFile{Entries: entries, Hidden: hidden, WatchTime: watched})
 	if err != nil {
 		return err
 	}
