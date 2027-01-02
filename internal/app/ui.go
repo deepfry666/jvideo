@@ -1360,9 +1360,8 @@ func (a *app) profileHeader(c *ui.Context, u dy.User, isSelf bool) {
 				ui.Text(c, tl(strings.Join(ids, "   "))).FontSize(12).TextColor(pal.faint).SingleLine()
 			}
 			if u.Signature != "" {
-				// On one line: a signature's blank lines would leave the second empty but for its ellipsis.
-				sig := strings.Join(strings.Fields(u.Signature), " ")
-				a.descText(c, a.cur(), nil, sig, 12.5, pal.faint, pal.strong, nil)
+				sig, mentions := signatureLine(u)
+				a.descText(c, a.cur(), nil, sig, 12.5, pal.faint, pal.strong, nil, mentions...)
 			}
 		})
 	})
