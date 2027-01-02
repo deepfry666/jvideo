@@ -946,7 +946,7 @@ func (bw *biliWindow) ensureOSWindow() {
 	p := paletteFor(a.isDark(), modeBili)
 	bw.winBg = p.bgHex
 	r := a.biliWindowBounds(mygo.Screen.DisplayMatching(a.win.Bounds()).WorkArea)
-	w := mygo.NewWindow(mygo.WindowOptions{
+	w := newWindow(mygo.WindowOptions{
 		Title:           tl(bw.title()),
 		Position:        &mygo.Point{X: r.X, Y: r.Y},
 		Width:           r.Width,

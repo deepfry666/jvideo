@@ -2512,7 +2512,7 @@ func (a *app) closePips() {
 }
 
 func (a *app) openPipWindow(inactive bool) pipWindow {
-	return mygo.NewWindow(a.pipWindowOptions(inactive, workAreaFor(a.win.Bounds())))
+	return newWindow(a.pipWindowOptions(inactive, workAreaFor(a.win.Bounds())))
 }
 
 func (a *app) pipWindowOptions(inactive bool, pipWork mygo.Rectangle) mygo.WindowOptions {
@@ -6801,7 +6801,7 @@ func Run() error {
 		setCrashLog(logDir())
 		a.startMainWatchLoop()
 		healLaunchWindowState(runtime.GOOS)
-		a.win = mygo.NewWindow(mygo.WindowOptions{
+		a.win = newWindow(mygo.WindowOptions{
 			Title:     tl(a.windowTitle()),
 			Hidden:    os.Getenv("DY_LIVE_WRITE") != "",
 			Width:     launchWinW,
