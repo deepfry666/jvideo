@@ -772,6 +772,9 @@ func (l *Live) Play() {
 		VideoDiagf("player play muted=%v rate=%v (restoring)", muted, speed)
 		return
 	}
+	if l.split != nil && l.split.whole {
+		l.split.mp4.proxy.fetchWhole()
+	}
 	waiting := l.split != nil && l.split.waitingAudio
 	muted, speed := l.muted, l.speed
 	vol := l.volumeLocked()
