@@ -8,6 +8,7 @@ import (
 	"io"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -145,5 +146,76 @@ func TestHEVCMP4StreamsHalfAt2x(t *testing.T) {
 		if want := all[p.end/d.step-1]; !bytes.Equal(p.pix, want.pix) {
 			t.Fatalf("at 2x the picture ending at %v is not the one there at 1x", p.end)
 		}
+	}
+}
+
+// While the picture keeps up one decoder does, for each more keeps some 100 MB
+// of a 1080p episode. Where it does not a second one joins in, and the pictures
+// stay the same.
+func TestHEVCMP4HelperOnlyWhenBehind(t *testing.T) {
+	ffmpeg, err := exec.LookPath("ffmpeg")
+	if err != nil {
+		t.Skip("ffmpeg needed to generate the test video")
+	}
+	path := filepath.Join(t.TempDir(), "hevc.mp4")
+	cmd := exec.Command(ffmpeg, "-v", "error", "-f", "lavfi", "-i", "testsrc2=size=128x72:rate=30:duration=8",
+		"-c:v", "libx265", "-x265-params", "log-level=error:keyint=40:min-keyint=40:scenecut=0:bframes=3:open-gop=0", "-tag:v", "hvc1", "-movflags", "+faststart", path)
+	if out, err := cmd.CombinedOutput(); err != nil {
+		if bytes.Contains(out, []byte("Unknown encoder 'libx265'")) {
+			t.Skip("ffmpeg lacks the libx265 encoder")
+		}
+		t.Fatalf("generate HEVC: %v %s", err, out)
+	}
+	d, err := openHEVCMP4(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer d.file.Close()
+	play := func(t *testing.T, each time.Duration) (got [][]byte) {
+		t.Helper()
+		if _, err := d.Seek(0); err != nil {
+			t.Fatal(err)
+		}
+		frames, done := make(chan sourceFrame, 1), make(chan struct{})
+		go func() {
+			defer close(done)
+			d.stream(t.Context().Done(), frames)
+		}()
+		for f := range frames {
+			if f.err == io.EOF {
+				break
+			}
+			if f.err != nil {
+				t.Fatal(f.err)
+			}
+			if f.Duration != d.step {
+				t.Fatalf("picture %d takes %v, want %v", len(got), f.Duration, d.step)
+			}
+			got = append(got, f.Image.(*image.RGBA).Pix)
+			time.Sleep(each)
+		}
+		<-done
+		return got
+	}
+	var want [][]byte
+	synctest.Test(t, func(t *testing.T) { want = play(t, d.step) })
+	if len(want) != 240 || d.helper != nil {
+		t.Fatalf("keeping up: %d pictures, want 240; helper %v", len(want), d.helper != nil)
+	}
+	if !hevcMayHelp {
+		t.Skip("too few cores for a helper")
+	}
+	helped := false
+	for range 20 { // as fast as it goes, the queue runs short sooner or later
+		got := play(t, 0)
+		if !slices.EqualFunc(got, want, bytes.Equal) {
+			t.Fatal("different pictures at full speed")
+		}
+		if helped = d.helper != nil; helped {
+			break
+		}
+	}
+	if !helped {
+		t.Fatal("no helper although the picture fell behind")
 	}
 }

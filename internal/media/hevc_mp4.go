@@ -35,6 +35,7 @@ type hevcMP4 struct {
 	top                   uint8        // the highest temporal layer, which no other refers to
 	drop                  bool         // leave out the pictures of top
 	fast                  *atomic.Bool // stream sets drop from it: playing at 2x or over
+	helper                *hevcMP4     // decodes along with it in stream, nil while not needed
 	buf                   []byte
 }
 
@@ -272,19 +273,27 @@ func (d *hevcMP4) Next() (ui.VideoFrame, error) {
 
 // The decoder runs on one core unless the stream has wavefronts, which
 // Hongguo's has not: about 70 pictures a second of 1080p on a 2024 laptop, half
-// that in busy scenes, where 2x needs 60. So hevcWorkers decoders each take
-// every hevcWorkers-th run between IDR pictures, which refer to nothing outside
-// it (#1992). Each queues up to hevcAhead 4:2:0 pictures, 3 MiB at 1080p, which
-// are converted in display order. From 2x on, they leave out the top temporal
-// layer, every other picture: as many a second still show as at 1x.
-const hevcAhead = 24
+// that in busy scenes, where 2x needs 60. From 2x on it leaves out the top
+// temporal layer, every other picture: as many a second still show as at 1x.
+// Where that is still too slow, a helper takes every other run or so between
+// IDR pictures, which refer to nothing outside it (#1992).
+//
+// Each keeps some 4:2:0 pictures decoded ahead, 3 MiB apiece at 1080p. Three
+// decoders with 24 each came to 319 MB, over the 256 MB main.go sets as the
+// heap's limit, and had the collector run all along. So the helper starts only
+// once the picture is about to fall behind, and stays to the end or a seek.
+const (
+	hevcAhead       = 16
+	hevcHelperAhead = 24
+)
 
-var hevcWorkers = min(3, max(1, runtime.GOMAXPROCS(0)/2))
+var hevcMayHelp = runtime.GOMAXPROCS(0) >= 4
 
 type hevcWorker struct {
-	d        *hevcMP4
-	pictures chan hevcOutput
-	recycle  chan *hevc.Picture // back to d's pool, which only its goroutine touches
+	d     *hevcMP4
+	ahead int                // the most pictures out at once
+	out   int                // those queued or shown, not back yet
+	back  chan *hevc.Picture // to d's pool, which only the worker touches
 }
 
 // hevcOutput is a picture and the place after its own in display order, or why
@@ -293,28 +302,32 @@ type hevcOutput struct {
 	*hevc.Picture
 	next int
 	err  error
+	back chan<- *hevc.Picture // has room for all its worker has out
 }
 
 func (d *hevcMP4) stream(stop <-chan struct{}, frames chan<- sourceFrame) {
 	runs, shown := d.runs(), max(d.output, d.target)
-	workers := make([]hevcWorker, min(hevcWorkers, len(runs)))
+	queues := make([]chan hevcOutput, len(runs))
+	for i := range queues {
+		queues[i] = make(chan hevcOutput, max(hevcAhead, hevcHelperAhead)+1) // never full: all a worker has out, and the end
+	}
+	var next atomic.Int64 // the first run no worker took
 	var wg sync.WaitGroup
+	done := make(chan struct{})
 	defer wg.Wait()
-	for i := range workers {
-		w := hevcWorker{d, make(chan hevcOutput, hevcAhead), make(chan *hevc.Picture, hevcAhead+1)}
-		if i > 0 {
-			w.d = &hevcMP4{file: d.file, meta: d.meta, samples: d.samples, step: d.step, shown: d.shown, top: d.top, fast: d.fast}
-			w.d.limit()
-		}
-		workers[i] = w
+	defer close(done)
+	work := func(d *hevcMP4, ahead int) {
+		w := hevcWorker{d: d, ahead: ahead, back: make(chan *hevc.Picture, ahead)}
 		wg.Go(func() {
-			for r := i; r < len(runs); r += len(workers) {
-				if !w.decode(runs[r], r > 0, stop) {
+			for {
+				r := int(next.Add(1)) - 1
+				if r >= len(runs) || !w.decode(runs[r], r > 0, queues[r], done) {
 					return
 				}
 			}
 		})
 	}
+	work(d, hevcAhead)
 	send := func(f sourceFrame) bool {
 		select {
 		case <-stop:
@@ -323,14 +336,15 @@ func (d *hevcMP4) stream(stop <-chan struct{}, frames chan<- sourceFrame) {
 			return true
 		}
 	}
-	for r := range runs {
-		w := workers[r%len(workers)]
+	d.helper = nil
+	n := 0 // pictures so far: the queue is short at first
+	for r, run := range runs {
 		for {
 			var p hevcOutput
 			select {
 			case <-stop:
 				return
-			case p = <-w.pictures:
+			case p = <-queues[r]:
 			}
 			if p.err == io.EOF {
 				break
@@ -342,10 +356,14 @@ func (d *hevcMP4) stream(stop <-chan struct{}, frames chan<- sourceFrame) {
 			// One also takes the time of those left out before it.
 			f := ui.VideoFrame{Image: hevcRGBA(p.Picture), Duration: time.Duration(p.next-shown) * d.step}
 			shown = p.next
-			// Recycling is optional. Never wait for a decoder that has exited.
-			select {
-			case w.recycle <- p.Picture:
-			default:
+			p.back <- p.Picture
+			// Few queued is no lag when they are all the run has left, which is
+			// half as many as its samples at 2x.
+			n++
+			if hevcMayHelp && d.helper == nil && n > hevcAhead && len(queues[r]) < min(hevcAhead, run[1]-shown)/2-1 {
+				d.helper = &hevcMP4{file: d.file, meta: d.meta, samples: d.samples, step: d.step, shown: d.shown, top: d.top, fast: d.fast}
+				d.helper.limit()
+				work(d.helper, hevcHelperAhead)
 			}
 			if !send(sourceFrame{VideoFrame: f}) {
 				return
@@ -356,8 +374,8 @@ func (d *hevcMP4) stream(stop <-chan struct{}, frames chan<- sourceFrame) {
 }
 
 // decode queues the pictures of run, which the decoder is already in unless
-// restart, and reports whether to go on to the next one.
-func (w hevcWorker) decode(run [2]int, restart bool, stop <-chan struct{}) bool {
+// restart, and reports whether to go on to another.
+func (w *hevcWorker) decode(run [2]int, restart bool, queue chan<- hevcOutput, done <-chan struct{}) bool {
 	var err error
 	if restart {
 		w.d.target = run[0]
@@ -365,29 +383,32 @@ func (w hevcWorker) decode(run [2]int, restart bool, stop <-chan struct{}) bool 
 	}
 	w.d.end = run[1]
 	for {
+		for w.out == w.ahead || len(w.back) > 0 {
+			select {
+			case <-done:
+				return false
+			case p := <-w.back:
+				p.Release()
+				w.out--
+			}
+		}
 		select {
-		case <-stop:
+		case <-done:
 			return false
 		default:
 		}
-		for len(w.recycle) > 0 {
-			(<-w.recycle).Release()
-		}
-		var out hevcOutput
+		out := hevcOutput{back: w.back}
 		if err == nil {
 			w.d.drop = w.d.fast.Load() && w.d.shown != nil && w.d.top > 0
 			out.Picture, err = w.d.nextPicture()
 			out.next = w.d.output
 		}
 		out.err = err
-		select {
-		case <-stop:
-			return false
-		case w.pictures <- out:
-		}
+		queue <- out
 		if err != nil {
 			return err == io.EOF
 		}
+		w.out++
 	}
 }
 
