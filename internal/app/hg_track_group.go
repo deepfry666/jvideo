@@ -630,7 +630,7 @@ func (a *app) hgTrackLayoutToggle(c *ui.Context, h *hgApp) {
 // hgTrackStatus is where a drama, all its released seasons, stands in 我的追剧
 // and 最近观看, its card and its list row alike (#978). It is about watching
 // alone: 已追剧, on the detail page a series followed, is none of these, and a
-// new season reserved is a tag beside it (hgTrackNote, #1519).
+// new season reserved is a tag beside it (trackNote, #1519).
 type hgTrackStatus uint8
 
 const (
@@ -675,10 +675,21 @@ func hgGroupDone(g hgSeasonGroup[hgTrackEntry]) bool {
 	return true
 }
 
-// hgWithNextSeason is g with the later season under way not followed, if there
-// is one, as a season of its own its card speaks for (#1528).
+// hgWithNextSeason is g with the season not followed the user has got to, if
+// there is one, as a season of its own its card speaks for: one under way
+// (#1528), or with all those followed watched, a later one watched too (#1920).
 func hgWithNextSeason(g hgSeasonGroup[hgTrackEntry]) hgSeasonGroup[hgTrackEntry] {
 	i := slices.IndexFunc(g.All, func(m hgSeasonMember[hgTrackEntry]) bool { return m.Item.nextUnderWay() })
+	if i < 0 && hgGroupDone(g) {
+		last := 0
+		for _, m := range g.All {
+			last = max(last, m.SeasonNum)
+		}
+		i = slices.IndexFunc(g.All, func(m hgSeasonMember[hgTrackEntry]) bool {
+			next := m.Item.next
+			return next.EpisodeIndex > 0 && hgParseSeasonInfo(next.Title, "", next.AlbumID).seasonNum > last
+		})
+	}
 	if i < 0 {
 		return g
 	}
@@ -779,27 +790,28 @@ func hgSeasonStatus(e hgTrackEntry) hgTrackStatus {
 	return hgTrackGroupStatus(hgSingleGroup(hgSeasonMember[hgTrackEntry]{Item: e, IsPrimary: true}))
 }
 
-// hgTrackNote is what g's button does not say of a drama whose followed
-// seasons are all watched: the season not followed 继续观看 plays, or that a
-// new one is reserved (#1519).
-func hgTrackNote(g hgSeasonGroup[hgTrackEntry], upcoming []hgParsedSeason) string {
-	if !hgGroupDone(g) {
-		return ""
-	}
+// trackNote is what g's card does not say of its drama: the season not
+// followed 继续观看 plays once those followed are watched, the newest season out
+// (#1920), or that a new one is reserved (#1519).
+func (h *hgApp) trackNote(g hgSeasonGroup[hgTrackEntry]) string {
+	done := hgGroupDone(g)
 	for _, m := range g.All {
-		if next := m.Item.next; m.Item.nextUnderWay() {
+		if next := m.Item.next; done && m.Item.nextUnderWay() {
 			season := hgParseSeasonInfo(next.Title, "", next.AlbumID).seasonLabel
 			return hgFirstNonEmpty(season, "下一季") + " · " + fmt.Sprintf("看到第 %d 集", next.EpisodeIndex)
 		}
 	}
-	if hgNewSeasonReserved(g, upcoming) {
+	if later := h.laterSeason(g); later != "" {
+		return "更新至" + later
+	}
+	if done && hgNewSeasonReserved(g, h.trackCache.upcoming) {
 		return "新季已预约"
 	}
 	return ""
 }
 
 func (h *hgApp) trackNoteTag(c *ui.Context, g hgSeasonGroup[hgTrackEntry]) {
-	if note := hgTrackNote(g, h.trackCache.upcoming); note != "" {
+	if note := h.trackNote(g); note != "" {
 		hgTag(c, note, pal.muted)
 	}
 }
@@ -875,13 +887,16 @@ func hgOrderTrackUnwatchedFirst(groups []hgSeasonGroup[hgTrackEntry]) []hgSeason
 // as an unfollowed later season in 最近观看 or an unstarted followed season in
 // 我的追剧) is unfinished keeps watched counts consistent between 我的追剧 and
 // 最近观看. A later season under way not followed is listed under 未看完 too, as
-// 最近观看 does and the card's 继续观看 says (#1528); 全部 is what is followed, so
-// len(未看完)+len(已看完) is over len(全部) by those seasons alone.
+// 最近观看 does and the card's 继续观看 says (#1528); 全部 counts what is followed,
+// so len(未看完)+len(已看完) is over len(全部) by those seasons alone, and its
+// cards speak for the season the user has got to (hgWithNextSeason).
 func hgSplitTrack(entries []hgTrackEntry) (split [4][]hgTrackEntry, groups [4][]hgSeasonGroup[hgTrackEntry]) {
 	all := hgGroupTrackEntries(entries)
-	split[0], groups[0] = entries, all
+	split[0] = entries
 	for _, g := range all {
-		if whole := hgWithNextSeason(g); !hgGroupDone(whole) {
+		whole := hgWithNextSeason(g)
+		groups[0] = append(groups[0], whole)
+		if !hgGroupDone(whole) {
 			unfin := hgUnfinishedView(whole)
 			groups[1] = append(groups[1], unfin)
 			for _, m := range unfin.Members {
@@ -1488,7 +1503,7 @@ func (a *app) hgTrackWaterfallCard(c *ui.Context, h *hgApp, tab int, g hgSeasonG
 				if onlyHere {
 					hgTag(c, "仅本机", pal.muted)
 				}
-				if note := hgTrackNote(g, h.trackCache.upcoming); note != "" { // no room for the time beside it
+				if note := h.trackNote(g); note != "" { // no room for the time beside it
 					ui.Text(c, tl(note)).FontSize(11).TextColor(pal.muted).SingleLine().Shrink(1).MinWidth(0)
 				} else if !dense && when != "" {
 					ui.Spacer(c)
