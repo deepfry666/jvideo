@@ -136,6 +136,7 @@ type proxyRoute struct {
 	passthrough bool
 	plan        *cencPlan
 	dash        *dashPlan
+	sound       *dashPlan // the audio.ts of a lone fragmented sound (indexSound)
 	sabr        *sabrPlan
 	mkvPlan     *mkvPlan
 	flv         *flvPlan
@@ -2282,11 +2283,15 @@ func (p *streamProxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if route.mp4 != nil && route.mp4.serve(w, r, leaf) {
 		return
 	}
-	if leaf == "audio.ts" && route.split != nil {
+	if leaf == "audio.ts" && (route.split != nil || route.sound != nil) {
 		reqCtx, cancel := context.WithCancel(r.Context())
 		defer cancel()
 		stop := context.AfterFunc(route.ctx, cancel)
 		defer stop()
+		if route.sound != nil {
+			route.sound.serveSplitAudio(reqCtx, w, r)
+			return
+		}
 		route.serveSplitAudio(reqCtx, w, r)
 		return
 	}

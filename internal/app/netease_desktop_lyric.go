@@ -124,7 +124,7 @@ func (a *app) makeDeskLyricWindow(width, height int) deskLyricWindow {
 	if work := workAreaFor(a.win.Bounds()); work.Width > 0 && work.Height > 0 {
 		opts.Position = &mygo.Point{X: work.X + (work.Width-width)/2, Y: work.Y + work.Height - height - 28}
 	}
-	w := mygo.NewWindow(opts)
+	w := newWindow(opts)
 	w.OnClosed(func() {
 		if a.deskLyric.win == deskLyricWindow(w) {
 			a.deskLyric = deskLyric{}
